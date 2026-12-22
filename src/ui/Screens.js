@@ -182,7 +182,7 @@ export class Screens {
       body.firstChild.focus({ preventScroll: true });
     };
     page.refresh = () => page.open(page.tab);
-    this.#keys(page.frame, [['Q', ''], ['E', 'Change tab'], ['← →', 'Adjust'], ['Esc', 'Back']]);
+    this.#keys(page.frame, [['Q E', 'Change tab'], ['← →', 'Adjust'], ['Esc', 'Back']]);
   }
 
   #controls() {

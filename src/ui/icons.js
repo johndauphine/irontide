@@ -50,21 +50,14 @@ export const HITS = {
 /** Damage arc: a tapered crescent at the top of a 400 px circle. The caller rotates it. */
 export const ARC = '<path d="M118 47.600A173 173 0 0 1 282 47.600 214 214 0 0 0 118 47.600Z" fill="rgb(12 4 3)" fill-opacity=".45"/><path d="M124 45.500A173 173 0 0 1 276 45.500 205 205 0 0 0 124 45.500Z" fill="rgb(212 48 30)"/><path d="M152 37.500A170 170 0 0 1 248 37.500 190 190 0 0 0 152 37.500Z" fill="rgb(255 132 104)"/>';
 
-/** Simple silhouettes for weapons that have no rendered icon. */
-const SHAPES = {
-  rifle: 'M2 13h20l3-4h22l2-3h7l1 3h26v-3h3v3h22v3h9v2H88v2H70l-3 3h-6l5 14h-8l-5-13h-6l-4 9h-7l2-10H25L8 24H2z',
-  pistol: 'M34 8h44v9H56l-2 5h-6l-5 14H32l5-16-4-5z',
-  shotgun: 'M2 14h18l6-4h26l2-1h62v4H92v3H62l-3 3h-9l-3 6h-5l1-7H26L8 25H2z',
-};
-const uri = (path) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 118 38'><path d='${path}'/></svg>`)}")`;
-
-/** Icons rendered from the real gun models, by weapon id. See src/ui/tools/icons.js. */
-export const GUN_FILES = new Set();
+/** Icons drawn from the real gun models by tools/ui_icons.py, and the weapon ids or names they fit. */
+const GUNS = [
+  [/battle|dmr/i, 'battle_rifle'], [/lmg|machine.?gun|saw/i, 'lmg'], [/marksman/i, 'marksman'], [/sniper|bolt/i, 'sniper'], [/shot|breach|pump/i, 'pump_shotgun'],
+  [/machine.?pistol/i, 'machine_pistol'], [/smg|sub/i, 'smg'], [/pist|side|hand|service/i, 'pistol'], [/carbine|m4|ar/i, 'carbine'], [/rifle|ak/i, 'rifle'],
+];
 
 /** CSS image for a weapon id, used as a mask. */
 export function gunImage(id = '') {
-  if (GUN_FILES.has(id)) return `url("${new URL(`./assets/ui/guns/${id}.webp`, document.baseURI)}")`;
-  if (/pist|side|hand|9|45/i.test(id)) return uri(SHAPES.pistol);
-  if (/shot|breach|12/i.test(id)) return uri(SHAPES.shotgun);
-  return uri(SHAPES.rifle);
+  const file = GUNS.find(([pattern]) => pattern.test(id))?.[1] ?? 'carbine';
+  return `url("${new URL(`./assets/ui/guns/${file}.webp`, document.baseURI)}")`;
 }
