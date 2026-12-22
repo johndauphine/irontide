@@ -1,0 +1,82 @@
+/**
+ * Mission data for "Cold Harbour". GameMode.js runs it. Change pacing here, not in the code.
+ *
+ * Phase kinds:
+ *   clear    defeat every wave in `waves`
+ *   hold     stand in the zone of `place` for `seconds` while hostiles keep coming
+ *   plant    set a charge at `place`, then defend for `seconds` until it goes off
+ *   extract  reach `place` and stay for `seconds`
+ * `mix` maps enemy types to weights. `flow` is the wait in seconds between two arrivals.
+ */
+
+/** Tuning by difficulty. Enemies may read `ctx.mode.difficulty` for damage, accuracy and reaction. */
+export const DIFFICULTY = {
+  recruit: { id: 'recruit', label: 'recruit', numbers: 0.8, cap: -1, enemyDamage: 0.6, enemyAccuracy: 0.72, reaction: 1.35, score: 0.75 },
+  regular: { id: 'regular', label: 'regular', numbers: 1, cap: 0, enemyDamage: 1, enemyAccuracy: 1, reaction: 1, score: 1 },
+  veteran: { id: 'veteran', label: 'veteran', numbers: 1.25, cap: 2, enemyDamage: 1.5, enemyAccuracy: 1.2, reaction: 0.75, score: 1.5 },
+};
+
+/** Living enemies allowed at once, by quality preset. The director lowers it further when frames get slow. */
+export const LIVING_CAP = { low: 5, medium: 6, high: 8, ultra: 9 };
+
+export const BRIEFING = ['Saltworks depot', 'Kestrel Sound, 17:42', 'Tidewater 1, alone', 'Meridian garrison, company strength'];
+const CONTROL = 'Lighthouse';
+
+export const PHASES = [
+  {
+    id: 'yard', kind: 'clear', title: 'Clear the container yard', objective: 'Clear the container yard',
+    radio: [[CONTROL, 'Tidewater 1, you are inside the wire. Clear the yard before they know how few you are.']],
+    waves: [
+      { count: 5, mix: { rifleman: 1 }, title: 'Contact', text: 'Garrison patrol in the yard' },
+      { count: 7, mix: { rifleman: 3, rusher: 1 }, title: 'Second patrol', text: 'Raiders are closing in between the containers' },
+      { count: 7, mix: { rifleman: 2, rusher: 2 }, title: 'Third patrol', text: 'The street guard heard the shooting' },
+    ],
+    music: 0.5,
+  },
+  {
+    id: 'office', kind: 'hold', title: 'Hold the harbour office', objective: 'Hold the harbour office', place: 'manifest', name: 'Harbour office', letter: 'A',
+    calm: 10, seconds: 65, flow: 3.4, opening: 4, mix: { rifleman: 3, rusher: 2 },
+    radio: [[CONTROL, 'Their shipping records are in the harbour office. Stay close and I will pull them off the network.']],
+    done: [[CONTROL, 'Records copied. The next shipment is guided by the crane, so that is where you go.']],
+    music: 0.6,
+  },
+  {
+    id: 'crane', kind: 'hold', title: 'Hold the crane controls', objective: 'Hold the crane controls', place: 'crane', name: 'Crane controls', letter: 'B',
+    calm: 14, seconds: 75, flow: 3, opening: 5, mix: { rifleman: 3, rusher: 2, marksman: 1 },
+    radio: [[CONTROL, 'Crane controls are in the factory hall. Watch the mezzanine, they have marksmen now.']],
+    done: [[CONTROL, 'Crane is locked. They cannot unload a thing. One more job.']],
+    music: 0.65,
+  },
+  {
+    id: 'relay', kind: 'plant', title: 'Destroy the relay cabinet', objective: 'Plant the charge on the relay cabinet', defend: 'Defend the charge', place: 'comms', name: 'Relay cabinet', letter: 'C',
+    calm: 14, seconds: 70, plantSeconds: 4, flow: 2.7, opening: 5, mix: { rifleman: 3, rusher: 3, marksman: 1, heavy: 0.6 },
+    radio: [[CONTROL, 'The relay cabinet links them to the mainland. Put a charge on it and keep them away until it blows.']],
+    armed: [[CONTROL, 'Charge is live. Seventy seconds. Nobody touches it.']],
+    done: [[CONTROL, 'Relay is down. They are blind, and they are angry.']],
+    music: 0.72,
+  },
+  {
+    id: 'assault', kind: 'clear', title: 'Break the final assault', objective: 'Break the assault at the market', place: 'market', name: 'Market checkpoint', letter: 'D',
+    calm: 18, radio: [[CONTROL, 'Everything they have left is heading for the market street. Fill your magazines and dig in.']],
+    waves: [
+      { count: 10, mix: { rifleman: 3, rusher: 2 }, title: 'Final assault', text: 'First group from both ends of the street' },
+      { count: 12, mix: { rifleman: 2, rusher: 3, marksman: 1 }, title: 'Second group', text: 'Raiders and marksmen' },
+      { count: 13, mix: { rifleman: 2, rusher: 2, marksman: 1, heavy: 2 }, title: 'Last group', text: 'Heavies up front' },
+    ],
+    done: [[CONTROL, 'That broke them. The boat is two minutes out. Get to the quay.']],
+    music: 0.88,
+  },
+  {
+    id: 'extract', kind: 'extract', title: 'Reach the quay', objective: 'Get to the quay', hold: 'Hold until the boat lands', place: 'quay', name: 'Extraction', letter: 'E',
+    calm: 0, seconds: 20, flow: 3.2, opening: 4, mix: { rifleman: 3, rusher: 3 }, music: 0.95,
+    radio: [[CONTROL, 'Smoke is on the quay. Keep moving, do not stop to fight.']],
+  },
+];
+
+/** Where the boat lands, unless the level names its own objective `quay`. */
+export const QUAY = [-2, 0, 29.5];
+
+export const SCORE = { kill: 100, headshot: 50, heavy: 100, marksman: 50, longShot: 50, longShotMetres: 32, grenade: 50, melee: 75, wave: 250, objective: 750, noDeaths: 2000, parSeconds: 900, perSecond: 5 };
+
+/** Weapons offered at the supply points once their phase is reached: [supply id, phase index]. */
+export const REQUISITION_FROM_PHASE = 1;
