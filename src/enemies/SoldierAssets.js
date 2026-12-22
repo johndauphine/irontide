@@ -24,6 +24,21 @@ function describeSupport() {
   return { isWebGPURenderer: false, extensions: { has: (name) => find(name) !== null, get: (name) => context?.getExtension(find(name) ?? name) } };
 }
 
+/**
+ * A little more bounced light on the soldiers, strongest along their outline. Real men in shade are hard to see
+ * against a dark wall, and a player who is shot by a shadow feels cheated. It scales with the light of the place.
+ */
+function liftFromBackground(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float soldierEdge = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
+      outgoingLight += reflectedLight.indirectDiffuse * ( 0.55 + 5.0 * soldierEdge * soldierEdge * soldierEdge );
+      #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'soldier';
+  return material;
+}
+
 export class SoldierAssets {
   constructor(ctx) {
     this.ctx = ctx;
@@ -68,7 +83,7 @@ export class SoldierAssets {
         map.offset.set(0, 0); map.repeat.set(1, 1); // gltfpack adds a transform for its own quantised quads.
       }
       mesh.geometry.dispose();
-      return material;
+      return liftFromBackground(material);
     });
   }
 
@@ -77,7 +92,7 @@ export class SoldierAssets {
     const entry = this.looks[look];
     entry.shades ??= new Map([[0xffffff, entry.materials]]);
     if (!entry.shades.has(colour)) {
-      entry.shades.set(colour, entry.materials.map((source) => { const copy = source.clone(); copy.color.setHex(colour); return copy; }));
+      entry.shades.set(colour, entry.materials.map((source) => { const copy = liftFromBackground(source.clone()); copy.color.setHex(colour); return copy; }));
     }
     return entry.shades.get(colour);
   }
