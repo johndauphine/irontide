@@ -23,9 +23,9 @@ export function paintBlood(canvas) {
       const soft = Math.max(0, edge - 0.4) ** 1.35 * 0.95;
       const t = Math.max(0, Math.min(1, (edge * 0.62 + (n - 0.5) * 1.25 - 0.86) * 5));
       const wet = t * t * (3 - 2 * t);
-      const alpha = Math.min(0.92, soft + wet * 0.42);
+      const alpha = Math.min(0.92, soft + wet * 0.36);
       const i = (y * w + x) * 4;
-      image.data[i] = 46 + 34 * wet * n; image.data[i + 1] = 4; image.data[i + 2] = 4; image.data[i + 3] = alpha * 255;
+      image.data[i] = 40 + 22 * wet * n; image.data[i + 1] = 4; image.data[i + 2] = 4; image.data[i + 3] = alpha * 255;
     }
   }
   g.putImageData(image, 0, 0);

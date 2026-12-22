@@ -65,7 +65,7 @@ export class Minimap {
   build(ctx) {
     try {
       const data = this.#photograph(ctx);
-      if (data) this.#paint(data);
+      if (data) this.#paint(data, ctx.world);
     } catch (error) { log.warn('the map picture could not be made', error); }
   }
 
@@ -124,10 +124,10 @@ export class Minimap {
     return { minX: box.min.x, minZ: box.min.y, sizeX: Math.min(160, box.max.x - box.min.x), sizeZ: Math.min(160, box.max.y - box.min.y) };
   }
 
-  #paint({ width, height, slice, top }) {
+  #paint({ width, height, slice, top }, world) {
     const { canvas } = this;
     canvas.width = width; canvas.height = height;
-    const kind = new Uint8Array(width * height); // 0 outside, 1 floor, 2 roofed floor, 3 low cover, 4 solid
+    const kind = new Uint8Array(width * height); // 0 outside, 1 floor, 2 roofed floor, 3 low cover, 4 solid, 5 closed building
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
         const from = ((height - 1 - y) * width + x) * 4; // GL rows start at the bottom
@@ -141,9 +141,10 @@ export class Minimap {
         kind[y * width + x] = value;
       }
     }
+    this.#fillClosed(kind, width, height, world);
     const g = canvas.getContext('2d');
     const image = g.createImageData(width, height);
-    const colours = [[0, 0, 0, 0], [74, 82, 84, 200], [104, 113, 114, 215], [142, 150, 148, 235], [196, 201, 196, 245]];
+    const colours = [[0, 0, 0, 0], [62, 70, 73, 205], [88, 98, 101, 215], [132, 141, 140, 235], [178, 185, 181, 242], [118, 128, 128, 232]];
     for (let i = 0; i < kind.length; i += 1) {
       const x = i % width;
       const tall = kind[i] >= 3;
@@ -152,6 +153,33 @@ export class Minimap {
       image.data.set(edge ? [238, 240, 236, 255] : c, i * 4);
     }
     g.putImageData(image, 0, 0);
+  }
+
+  /**
+   * Roofed areas that nobody can walk into are solid: closed containers and houses without rooms.
+   * Each connected area is judged as a whole by how much of it the navigation grid covers.
+   */
+  #fillClosed(kind, width, height, world) {
+    if (!world?.playable) return;
+    const seen = new Uint8Array(kind.length); const stack = []; const point = new THREE.Vector3();
+    for (let start = 0; start < kind.length; start += 1) {
+      if (kind[start] !== 2 || seen[start]) continue;
+      const area = []; stack.push(start); seen[start] = 1;
+      while (stack.length) {
+        const i = stack.pop(); area.push(i); const x = i % width;
+        for (const next of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+          if (next >= 0 && next < kind.length && kind[next] === 2 && !seen[next]) { seen[next] = 1; stack.push(next); }
+        }
+      }
+      let open = 0; let count = 0;
+      // Sample well inside the area, because the grid also answers for places just beside it.
+      const deep = area.filter((i) => [6, -6, 6 * width, -6 * width].every((step) => kind[i + step] === 2));
+      for (let k = 0; k < deep.length; k += 1 + Math.floor(deep.length / 200)) {
+        point.set(this.bounds.minX + (deep[k] % width) / PIXELS_PER_METRE, 0, this.bounds.minZ + Math.floor(deep[k] / width) / PIXELS_PER_METRE);
+        count += 1; if (world.playable(point)) open += 1;
+      }
+      if (count && open < count * 0.5) for (const i of area) kind[i] = area.length > 2500 ? 5 : 4;
+    }
   }
 
   /** Show or move an objective or supply mark. Pass null to remove it. */

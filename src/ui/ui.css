@@ -103,7 +103,7 @@
 
 .center { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .crosshair { position: absolute; transition: opacity .09s linear; }
-.crosshair i { position: absolute; background: rgb(var(--paper)); box-shadow: 0 0 0 1px rgb(0 0 0 / .38); will-change: transform; }
+.crosshair i { position: absolute; background: rgb(var(--paper)); box-shadow: 0 0 0 1px rgb(0 0 0 / .5); will-change: transform; }
 .crosshair .v { width: .125rem; height: .62rem; margin: -.31rem 0 0 -.0625rem; }
 .crosshair .h { width: .62rem; height: .125rem; margin: -.0625rem 0 0 -.31rem; }
 .crosshair .dot { width: .14rem; height: .14rem; margin: -.07rem; }
@@ -121,7 +121,7 @@
 .prompt .bar.on { opacity: 1; }
 .key { display: inline-flex; min-width: 1.75rem; height: 1.75rem; padding: 0 .45rem; align-items: center; justify-content: center; font: 600 1.05rem/1 'Barlow C'; color: rgb(var(--ink)); background: rgb(var(--paper)); text-shadow: none; }
 
-.pops { position: absolute; left: 4.6rem; top: -5.4rem; width: 24rem; }
+.pops { text-shadow: 0 0 .12rem rgb(0 0 0 / .85), 0 .05rem .6rem rgb(0 0 0 / .75); position: absolute; left: 4.6rem; top: -5.4rem; width: 24rem; }
 .pops .sum { font: 700 2.3rem/1 'Barlow C'; color: rgb(var(--signal)); opacity: 0; transform-origin: 0 50%; }
 .pops .why { position: relative; margin-top: .2rem; height: 6rem; }
 .pops .why span { position: absolute; left: 0; top: 0; font: 600 1.14rem/1.3 'Barlow C'; white-space: nowrap; opacity: 0; }
