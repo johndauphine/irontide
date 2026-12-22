@@ -11,14 +11,26 @@ export class ScoreKeeper {
     const on = (name, handler) => ctx.events.on(name, (payload) => { if (mode.state === 'playing') handler(payload); });
     on('weapon:fired', ({ hits = [] }) => { this.shots += 1; if (hits.some((hit) => hit?.kind === 'enemy')) this.hits += 1; });
     on('player:damaged', ({ amount = 0 }) => { this.damage += amount; });
+    on('weapon:melee', () => { this.swing = ctx.engine.time; });
     on('enemy:killed', (event) => this.#kill(event));
   }
 
-  reset() { Object.assign(this, { score: 0, kills: 0, headshots: 0, shots: 0, hits: 0, damage: 0, streak: 0, best: 0, deaths: 0, chain: 0, lastKill: -99 }); }
+  reset() { Object.assign(this, { score: 0, kills: 0, headshots: 0, shots: 0, hits: 0, damage: 0, streak: 0, best: 0, deaths: 0, chain: 0, lastKill: -99, swing: -9 }); }
 
   /** Values to return to when the player restarts from a checkpoint. Deaths are kept. */
   snapshot() { const { score, kills, headshots, shots, hits, damage, best } = this; return { score, kills, headshots, shots, hits, damage, best }; }
   restore(values) { Object.assign(this, values, { streak: 0, chain: 0, lastKill: -99 }); }
+
+  /**
+   * How an enemy died: 'grenade', 'melee' or the source as given. Events carry `weapon` when the shooter knows it.
+   * Without it, blasts are known by their bone name and blows by a swing within the last moment.
+   */
+  cause({ source, weapon, bone, enemy }) {
+    if (source !== 'player') return source;
+    if (weapon === 'grenade' || bone === 'spine') return 'grenade';
+    const near = enemy?.position && this.ctx.player?.position?.distanceTo(enemy.position) < 3;
+    return weapon === 'melee' || (near && this.ctx.engine.time - this.swing < 0.5) ? 'melee' : source;
+  }
 
   get accuracy() { return this.shots ? Math.min(1, this.hits / this.shots) : 0; }
 
@@ -28,7 +40,8 @@ export class ScoreKeeper {
     this.ctx.events.emit('mode:score', { points: value, reason, score: this.score });
   }
 
-  #kill({ enemy, headshot, source, point }) {
+  #kill(event) {
+    const { enemy, headshot, point } = event; const source = this.cause(event);
     // Enemies can also die from their own grenades or from the end-of-phase cleanup.
     if (source === 'enemy' || source === 'cleanup') return;
     const { elapsed } = this.mode;

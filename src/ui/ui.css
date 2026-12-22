@@ -84,7 +84,7 @@
 .weapon .mode svg { height: .8rem; width: 1.7rem; }
 .weapon .nades { display: flex; gap: .3rem; align-items: center; }
 .weapon .nades svg { width: 1.25rem; height: 1.55rem; transition: opacity .15s; }
-.weapon .nades svg.used { opacity: .25; }
+.weapon .nades svg.off { display: none; }
 .weapon .alt { font: 500 1.02rem/1 'Barlow C'; color: rgb(var(--paper) / .72); display: flex; gap: .5rem; align-items: center; }
 
 .vitals { position: absolute; left: 0; bottom: 0; width: 17rem; }

@@ -49,7 +49,7 @@ export const PHASES = [
   },
   {
     id: 'relay', kind: 'plant', title: 'Destroy the relay cabinet', objective: 'Plant the charge on the relay cabinet', defend: 'Defend the charge', place: 'comms', name: 'Relay cabinet', letter: 'C',
-    calm: 14, seconds: 70, plantSeconds: 4, flow: 2.7, opening: 5, mix: { rifleman: 3, rusher: 3, marksman: 1, heavy: 0.6 },
+    calm: 14, seconds: 70, plantSeconds: 4, flow: 2.7, opening: 5, mix: { rifleman: 3, rusher: 2, breacher: 1, marksman: 1, heavy: 0.6 },
     radio: [[CONTROL, 'The relay cabinet links them to the mainland. Put a charge on it and keep them away until it blows.']],
     armed: [[CONTROL, 'Charge is live. Seventy seconds. Nobody touches it.']],
     done: [[CONTROL, 'Relay is down. They are blind, and they are angry.']],
@@ -60,8 +60,8 @@ export const PHASES = [
     calm: 18, radio: [[CONTROL, 'Everything they have left is heading for the market street. Fill your magazines and dig in.']],
     waves: [
       { count: 10, mix: { rifleman: 3, rusher: 2 }, title: 'Final assault', text: 'First group from both ends of the street' },
-      { count: 12, mix: { rifleman: 2, rusher: 3, marksman: 1 }, title: 'Second group', text: 'Raiders and marksmen' },
-      { count: 13, mix: { rifleman: 2, rusher: 2, marksman: 1, heavy: 2 }, title: 'Last group', text: 'Heavies up front' },
+      { count: 12, mix: { rifleman: 2, rusher: 2, breacher: 1.5, marksman: 1 }, title: 'Second group', text: 'Breachers and marksmen' },
+      { count: 13, mix: { rifleman: 2, rusher: 1.5, breacher: 1, marksman: 1, heavy: 2 }, title: 'Last group', text: 'Heavies up front' },
     ],
     done: [[CONTROL, 'That broke them. The boat is two minutes out. Get to the quay.']],
     music: 0.88,

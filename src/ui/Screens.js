@@ -40,7 +40,7 @@ export class Screens {
     const last = this.back.pop();
     if (!last) return false;
     this.#swap(last[0]); last[1]?.focus?.({ preventScroll: true });
-    this.#sound('ui_back');
+    this.#sound('ui.back');
     return true;
   }
 
@@ -64,8 +64,8 @@ export class Screens {
     const node = el('button', `item ${className}`, menu); node.type = 'button';
     el('span', 'lab', node, label);
     node.addEventListener('mouseenter', () => node.focus({ preventScroll: true }));
-    node.addEventListener('focus', () => this.#sound('ui_move'));
-    node.addEventListener('click', () => { this.#sound('ui_select'); act?.(); });
+    node.addEventListener('focus', () => this.#sound('ui.hover'));
+    node.addEventListener('click', () => { this.#sound(className === 'deploy' ? 'ui.start' : 'ui.click'); act?.(); });
     return node;
   }
 
@@ -319,7 +319,7 @@ export class Screens {
     else if (name === 'down') go(1);
     else if (name === 'left' || name === 'right') {
       const step = name === 'left' ? -1 : 1;
-      if (document.activeElement?.$adjust) { document.activeElement.$adjust(step); this.#sound('ui_move'); } else if (this.name === 'report') go(step);
+      if (document.activeElement?.$adjust) { document.activeElement.$adjust(step); this.#sound('ui.hover'); } else if (this.name === 'report') go(step);
     } else if (name === 'previous' || name === 'next') { if (page.open) page.open(page.tab + (name === 'next' ? 1 : -1)); }
     else if (name === 'select') document.activeElement?.click?.();
     else if (name === 'back') { if (!this.goBack() && this.name === 'pause') this.actions.resume(); }

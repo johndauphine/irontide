@@ -16,7 +16,7 @@ const MAX_TICKS = 60;
 const ARCS = 6;
 const AIM_RANGE = 90;
 /** Readable enemy names by type id. */
-const FOES = { rifleman: 'Rifleman', assault: 'Rifleman', rusher: 'Raider', flanker: 'Raider', smg: 'Raider', marksman: 'Marksman', sniper: 'Marksman', heavy: 'Heavy', gunner: 'Heavy', grenadier: 'Grenadier', shotgunner: 'Breacher' };
+const FOES = { rifleman: 'Rifleman', assault: 'Rifleman', rusher: 'Raider', flanker: 'Raider', smg: 'Raider', marksman: 'Marksman', sniper: 'Marksman', heavy: 'Heavy', gunner: 'Heavy', grenadier: 'Grenadier', breacher: 'Breacher' };
 export const foeName = (type) => FOES[type] ?? (type ? type[0].toUpperCase() + type.slice(1) : 'Hostile');
 
 export class Hud {
@@ -107,10 +107,11 @@ export class Hud {
   #listen() {
     const on = (name, handler) => this.ctx.events.on(name, handler);
     on('enemy:hit', ({ headshot, enemy, source }) => { if (this.#byPlayer(source) && enemy?.alive !== false) this.hitMarker(headshot ? 'head' : 'normal'); });
-    on('enemy:killed', ({ enemy, headshot, source }) => {
+    on('enemy:killed', (event) => {
+      const { enemy, headshot, source } = event;
       if (!this.#byPlayer(source)) return;
       this.hitMarker('kill');
-      this.kill(foeName(enemy?.type), this.source.weapons?.current?.id, headshot, source);
+      this.kill(foeName(enemy?.type), this.source.weapons?.current?.id, headshot, this.ctx.mode?.stats?.cause?.(event) ?? source);
     });
     on('enemy:fired', ({ enemy, origin }) => {
       const p = enemy?.position ?? origin; if (!p) return;
@@ -275,7 +276,8 @@ export class Hud {
     const mode = String(gun.mode ?? 'auto').toLowerCase();
     if (w.modeId !== mode) { w.modeId = mode; w.modeIcon.innerHTML = MODES[mode] ?? MODES.semi; setText(w.modeName, MODE_NAMES[mode] ?? mode); }
     const nades = weapons.grenades ?? 0;
-    w.nadeNodes.forEach((node, i) => { setOpacity(node, i < nades ? 1 : 0.22); });
+    w.nadeMax = Math.max(w.nadeMax ?? 2, nades);
+    w.nadeNodes.forEach((node, i) => { setClass(node, 'off', i >= w.nadeMax); setOpacity(node, i < nades ? 1 : 0.22); });
     const slots = weapons.slots ?? [];
     const index = slots.findIndex((s) => s && (s.id ?? s) !== gun.id);
     const other = slots[index];
@@ -360,6 +362,7 @@ export class Hud {
     if (now < s.until + 0.3 || !s.queue.length) { setClass(s.root, 'on', false); return; }
     const { who, text, seconds } = s.queue.shift();
     setText(s.who, `${who}:`); setText(s.text, text); setClass(s.root, 'on', true); s.until = now + seconds;
+    this.ctx.audio?.play?.('squelch', { volume: 0.35 });
   }
 
   #updateFps(dt) {

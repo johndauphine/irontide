@@ -27,6 +27,12 @@ export class Supplies {
     return [REQUISITION[point.id], REQUISITION.spare].find((w) => w && !carried.includes(w.id)) ?? null;
   }
 
+  /** True when nothing can be refilled. */
+  #stocked() {
+    const { slots = [], grenades = 0 } = this.ctx.weapons ?? {};
+    return slots.length > 0 && grenades >= 2 && slots.every((s) => s && s.ammo >= s.magazine && s.reserve >= (s.definition?.reserve ?? Infinity));
+  }
+
   /** @returns {boolean} true when a supply prompt is showing, so that others leave the prompt alone. */
   update(dt) {
     const { player, input, ui, weapons } = this.ctx; const from = player?.position;
@@ -34,7 +40,8 @@ export class Supplies {
     const point = this.points.find((p) => Math.abs(p.position.y - from.y) < 1.5 && Math.hypot(p.position.x - from.x, p.position.z - from.z) < REACH);
     if (point !== this.active) { this.active = point; this.held = 0; this.locked = true; }
     if (!point) return false;
-    const now = this.mode.elapsed; const full = now >= point.ready; const offer = full ? null : this.#offer(point);
+    const now = this.mode.elapsed; const stocked = this.#stocked(); const full = now >= point.ready && !stocked; const offer = full ? null : this.#offer(point);
+    if (stocked && !offer) return false;
     if (!full && !offer) { ui?.prompt?.({ key: '–', text: `Crate refills in ${Math.ceil(point.ready - now)} s` }); return true; }
     const holding = input.down('use');
     // A new hold is needed for each action, so nobody swaps a weapon by accident.
@@ -42,8 +49,8 @@ export class Supplies {
     ui?.prompt?.({ text: full ? 'Hold to resupply' : `Hold to take ${offer.name ?? offer.id}`, progress: this.held / HOLD_SECONDS });
     if (this.held < HOLD_SECONDS) return true;
     this.held = 0; this.locked = true;
-    if (full) { weapons?.refill?.(); point.ready = now + REFILL_SECONDS; ui?.notify?.('Ammunition and grenades resupplied'); this.ctx.audio?.play?.('ui_supply', { volume: 0.8 }); }
-    else { weapons.give(offer.id); ui?.notify?.(`Picked up ${offer.name ?? offer.id}`); }
+    if (full) { weapons?.refill?.(); point.ready = now + REFILL_SECONDS; ui?.notify?.('Ammunition and grenades resupplied'); this.ctx.audio?.play?.('ui.pickup', { volume: 0.8 }); }
+    else { weapons.give(offer.id); this.ctx.audio?.play?.('ui.pickup', { volume: 0.8 }); ui?.notify?.(`Picked up ${offer.name ?? offer.id}`); }
     return true;
   }
 }

@@ -76,10 +76,17 @@ export default class GameMode {
     if (spawn && saved.position) { spawn.position.copy(saved.position); spawn.yaw = saved.yaw; }
     this.ctx.player?.respawn?.();
     if (original) { spawn.position.copy(original.position); spawn.yaw = original.yaw; }
-    this.ctx.weapons?.refill?.();
+    this.#rearm(saved.weapons);
     this.#setState('playing');
     this.supplies.place();
     this.#enter(saved.phase, true);
+  }
+
+  /** A respawn hands out the starting loadout. Give back what was carried at the checkpoint. */
+  #rearm(ids) {
+    const { weapons } = this.ctx; if (!weapons) return;
+    ids.forEach((id, i) => { if (id && weapons.slots?.[i]?.id !== id) { weapons.select?.(i); weapons.give?.(id); } });
+    weapons.select?.(0); weapons.refill?.();
   }
 
   pause() { if (this.state === 'playing' && !this.sandbox) this.#setState('paused'); }
@@ -117,6 +124,7 @@ export default class GameMode {
     this.saved = again && this.saved?.phase === index ? this.saved : {
       phase: index, elapsed: this.elapsed, times: this.times.slice(), stats: this.stats.snapshot(),
       position: player?.position?.clone?.() ?? null, yaw: player?.yaw ?? 0,
+      weapons: (this.ctx.weapons?.slots ?? []).map((slot) => slot?.id),
     };
     if (index > 0 && !again) ui?.notify?.('Checkpoint reached');
     this.calm = again ? Math.min(6, phase.calm ?? 0) : phase.calm ?? 0;
@@ -169,8 +177,9 @@ export default class GameMode {
     this.stats.deaths += 1; this.stats.streak = 0;
     const killer = source?.type ? source : from?.type ? from : null;
     const at = killer?.position ?? (from?.isVector3 ? from : null);
+    const foe = { rusher: 'raider' }[killer?.type] ?? killer?.type;
     const distance = at && this.ctx.player?.position ? Math.round(at.distanceTo(this.ctx.player.position)) : 0;
-    this.deathText = killer ? `Killed by a ${killer.type}${distance > 1 ? `, ${distance} m away` : ''}.` : source === 'grenade' || source === 'explosion' ? 'Killed by an explosion.' : 'Killed by the garrison.';
+    this.deathText = killer ? `Killed by a ${foe}${distance > 1 ? `, ${distance} m away` : ''}.` : source === 'grenade' || source === 'explosion' ? 'Killed by an explosion.' : 'Killed by the garrison.';
     this.#setState('dead');
   }
 
