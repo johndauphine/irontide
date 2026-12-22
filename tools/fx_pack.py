@@ -2,7 +2,7 @@
 
     python3 tools/fx_pack.py
 
-Reads /tmp/fx/sims/*.npz (tools/fx_sims.py). Each book becomes, in public/assets/fx:
+Reads /tmp/fx/sims/*.npz (tools/fx_sims.py and fx_sprites.py). Each book becomes, in public/assets/fx:
     <book>_main.webp    256 px tiles: light from the right, heat, light from the left
     <book>_alpha.webp   256 px tiles: opacity
     <book>_low.webp     128 px tiles: light from the top, light from behind

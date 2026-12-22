@@ -39,7 +39,7 @@ void main() {
     // Sun disc and its glare. The disc is far smaller in reality, but glare hides its edge.
     sky += sunColor * ( 900.0 * smoothstep( 0.99990, 0.99996, toward ) + 1.6 * pow( max( toward, 0.0 ), 900.0 ) + 0.35 * pow( max( toward, 0.0 ), 90.0 ) );
     vec4 haze = ironHaze( vec3( 0.0, 2.0, 0.0 ), dir * 700.0 );
-    sky = mix( sky, haze.rgb, 0.85 * smoothstep( 9.0, -1.0, elevation ) );
+    sky = mix( sky, haze.rgb, 0.8 * smoothstep( 9.0, -1.0, elevation ) + 0.2 * smoothstep( 1.0, -0.5, elevation ) );
   }
   gl_FragColor = vec4( sky, 1.0 );
 }`;

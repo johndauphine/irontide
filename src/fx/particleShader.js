@@ -111,6 +111,8 @@ void main() {
   float whole = floor( frame );
   vFrames = vec4( e.x + whole, e.x + ( e.w >= 0.0 ? min( whole + 1.0, e.y - 1.0 ) : mod( whole + 1.0, e.y ) ), frame - whole, h.y );
   vColor = vec4( tint.rgb, tint.a * fade );
+  // Sparks cool from white through orange to a dull red.
+  if ( mode == 1 && e.z > 7.5 ) vColor.rgb *= pow( vec3( 1.0, 0.36, 0.10 ), vec3( u * u * 0.4 + u ) );
   vOptions = vec4( max( g.z, 0.001 ), step( 7.5, e.z ), h.w * f.w * fade, size );
 
   // Lights of muzzles and explosions reach the smoke around them.

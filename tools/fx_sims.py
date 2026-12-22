@@ -9,8 +9,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import time
 from pathlib import Path
+
+# Spinning threads would stall the solver while other jobs share the processor.
+os.environ.setdefault("OMP_WAIT_POLICY", "passive")
+os.environ.setdefault("OMP_NUM_THREADS", "3")
 
 import numpy as np
 from PIL import Image
@@ -62,7 +67,7 @@ def play(gas: Gas, times: np.ndarray, dt: float, before_step, shoot) -> list[np.
 
 def explosion() -> None:
     """A ground burst: a lumpy hot core expands fast, rolls up and cools into dark smoke."""
-    n, depth = 208, 176
+    n, depth = 184, 152
     gas = Gas(n, n, depth, floor=True)
     cx, cy, cz = n / 2, n * 0.20, depth / 2
     lumps = noise(gas.shape, 1, 1.5, 3, 24)
@@ -214,129 +219,7 @@ def wisp() -> None:
     save("wisp", play(gas, times, 1 / 50, advance, lambda gap: march(gas, .16, motion=gap)), n)
 
 
-def blur(field: np.ndarray, sigma: float) -> np.ndarray:
-    """Gaussian blur through the frequency domain."""
-    axes = [np.fft.fftfreq(n) for n in field.shape[:-1]] + [np.fft.rfftfreq(field.shape[-1])]
-    k2 = sum(a ** 2 for a in np.meshgrid(*axes, indexing="ij"))
-    return np.maximum(np.fft.irfftn(np.fft.rfftn(field) * np.exp(-2 * (np.pi * sigma) ** 2 * k2), s=field.shape), 0).astype(np.float32)
-
-
-def spray(name: str, seed: int, count: int, fingers: int, frames: int, seconds: float, spread: float, speed: float,
-          gravity: float, drag: float, sizes: tuple[float, float, float], thickness: float, origin: float,
-          ring: float = 0, trail: float = .5) -> None:
-    """Heavy grains, drops or clods thrown upward in ragged fingers. They fly ballistically and self-shadow.
-
-    `sizes` are the shares of fine, medium and coarse grains. `ring` pushes the fingers toward the rim of
-    the cone, as in a water crown. `trail` is how far a finger stretches between its slow and fast grains.
-    """
-    n, depth = 192, 128
-    rng = np.random.default_rng(seed)
-    gas = Gas(n, n, depth)
-    finger = rng.integers(0, fingers, count)
-    angle, tilt = rng.uniform(0, 2 * np.pi, fingers), spread * np.sqrt(rng.uniform(ring, 1, fingers))
-    power = rng.lognormal(0, .32, fingers) * (1 - .35 * tilt / max(spread, .01))
-    grain = np.stack([np.cos(angle) * np.sin(tilt), np.cos(tilt), np.sin(angle) * np.sin(tilt)], 1)[finger]
-    grain += rng.normal(0, .055, (count, 3)) * rng.uniform(.2, 1.8, fingers)[finger][:, None]
-    fast = 1 - trail * rng.beta(1.3, 1.6, count)
-    v0 = grain * (speed * power[finger] * fast)[:, None]
-    p0 = np.stack([rng.normal(n / 2, 3, count), np.full(count, n * origin), rng.normal(depth / 2, 3, count)], 1)
-    kind = rng.choice(3, count, p=sizes)
-    drags = drag * np.array([2.2, 1.0, .45])[kind] * rng.uniform(.7, 1.3, count)
-    life = seconds * rng.uniform(.45, 1.25, count) * np.array([.75, 1, 1.2])[kind]
-    pictures = []
-    for index in range(frames):
-        t = seconds * ((index + .6) / frames) ** 1.5
-        gap = seconds * (((index + 1.6) / frames) ** 1.5) - t
-        k = drags[:, None]
-        decay = (1 - np.exp(-k * t)) / k
-        fall = np.array([0, -gravity, 0]) / k
-        p = p0 + (v0 - fall) * decay + fall * t
-        v = (v0 - fall) * np.exp(-k * t) + fall
-        weight = np.clip((life - t) / (life * .35), 0, 1)
-        gas.scalars[:] = 0; gas.u[:] = 0; gas.v[:] = 0
-        for size, (sigma, mass) in enumerate(((.7, 5), (1.15, 26), (1.9, 120))):
-            pick = (kind == size) & (weight > 0) & np.all((p > 3) & (p < np.array([n, n, depth]) - 4), 1)
-            cell = np.floor(p[pick]).astype(int); part = p[pick] - cell
-            mass_now = mass * weight[pick] * (.6 + .8 * part[:, 0])
-            layer, lu, lv = (np.zeros(gas.shape, np.float32) for _ in range(3))
-            for corner in range(8):
-                o = np.array([corner & 1, corner >> 1 & 1, corner >> 2])
-                share = np.prod(np.where(o, part, 1 - part), 1) * mass_now
-                at = (cell[:, 2] + o[2], cell[:, 1] + o[1], cell[:, 0] + o[0])
-                np.add.at(layer, at, share); np.add.at(lu, at, share * v[pick, 0]); np.add.at(lv, at, share * v[pick, 1])
-            gas.rho[:] += blur(layer, sigma); gas.u[:] += blur(lu, sigma); gas.v[:] += blur(lv, sigma)
-        gas.u[:] /= gas.rho + 1e-3; gas.v[:] /= gas.rho + 1e-3
-        pictures.append(march(gas, thickness, motion=gap))
-    save(name, pictures, n)
-
-
-def dirt() -> None:
-    """Soil kicked up by a bullet: clods in front, fine grit that slows down behind."""
-    spray("dirt", 7, 5200, 34, 20, .85, .62, 420, 420, 2.6, (.62, .30, .08), .55, .10, trail=.8)
-
-
-def splash() -> None:
-    """Water crown with a central jet."""
-    spray("splash", 11, 6500, 44, 20, .75, .75, 400, 560, 1.9, (.60, .33, .07), .30, .08, ring=.12, trail=.65)
-
-
-def blood() -> None:
-    """A short mist of fine drops, seen from the side."""
-    spray("blood", 13, 4200, 22, 14, .42, 1.15, 330, 160, 5.5, (.80, .18, .02), .34, .42, trail=.9)
-
-
-def flash() -> None:
-    """Muzzle flashes: burning gas from the ports of a flash hider. Eight from the front, eight from the side.
-
-    Each comes from a tiny simulation, so the lobes have the torn edges of real burning gas.
-    """
-    n = 144
-    front, side = [], []
-    for seed in range(8):
-        rng = np.random.default_rng(100 + seed)
-        gas = Gas(n, n, n)  # The barrel points along +X here.
-        cx, cy, cz = n * .16, n / 2, n / 2
-        dx, dy, dz = gas.x - cx, gas.y - cy, gas.z - cz
-        turbulent = swirl(gas.shape, 200 + seed, 7, 1.2)
-        prongs = int(rng.integers(3, 6)); phase = rng.uniform(0, 2 * np.pi)
-        jets = [((1, rng.normal(0, .05), rng.normal(0, .05)), rng.uniform(1.0, 1.5), 4.4)]
-        for i in range(prongs):
-            a = phase + 2 * np.pi * i / prongs + rng.normal(0, .16)
-            jets.append(((rng.uniform(.35, .75), np.cos(a), np.sin(a)), rng.uniform(.45, 1.05), 2.7))
-        ripple = noise(gas.shape, 300 + seed, 1.0, 8, 60)
-
-        def advance(now: float, dt: float) -> None:
-            if now < .020:
-                for direction, power, width in jets:
-                    d = np.array(direction) / np.linalg.norm(direction)
-                    along = dx * d[0] + dy * d[1] + dz * d[2]
-                    off = np.sqrt(np.maximum(dx ** 2 + dy ** 2 + dz ** 2 - along ** 2, 0))
-                    core = np.clip((width - off) / 1.5 + .5, 0, 1) * (along > 0) * (along < 9)
-                    if not core.any():
-                        continue
-                    for field, axis in ((gas.u, 0), (gas.v, 1), (gas.w, 2)):
-                        field[:] = np.where(core > .1, 3400 * power * d[axis] * core + 420 * turbulent[axis], field)
-                    gas.rho[:] = np.maximum(gas.rho, core * (1 + .3 * ripple)); gas.temp[:] = np.maximum(gas.temp, core)
-            gas.div[:] = 60 * np.clip(gas.temp, 0, 1) * np.exp(-now * 60)
-            gas.u += dt * 9000 * turbulent[0] * np.clip(gas.temp, 0, 1); gas.v += dt * 9000 * turbulent[1] * np.clip(gas.temp, 0, 1)
-            gas.w += dt * 9000 * turbulent[2] * np.clip(gas.temp, 0, 1)
-            gas.step(dt, confinement=160, drag=9, iterations=30)
-            gas.temp[:] *= np.exp(-dt * 16)
-            gas.fade_edges()
-
-        play(gas, np.array([.034]), 1 / 900, advance, lambda gap: None)
-        glow = np.clip(gas.temp, 0, 1.4) ** 1.6 * np.clip(gas.rho, 0, 1.4)
-        side.append(glow.sum(0)); front.append(np.flip(glow.sum(2).T, 1))
-    pictures = []
-    for plane in front + side:
-        frame = np.zeros((n, n, 8), np.float32)
-        frame[..., 5] = plane / 9.0  # Optical path in units of the core width. The packer adds the colour.
-        frame[..., 3] = 1
-        pictures.append(frame)
-    save("flash", pictures, n)
-
-
-RECIPES = {f.__name__: f for f in (explosion, puff, billow, fire, wisp, dirt, splash, blood, flash)}
+RECIPES = {f.__name__: f for f in (explosion, puff, billow, fire, wisp)}
 
 
 def main() -> None:

@@ -14,6 +14,8 @@ const random = (a, b) => a + Math.random() * (b - a);
 const Y = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _eye = new THREE.Vector3(), _target = new THREE.Vector3();
 const GROUND = { mask: GROUP.STATIC }, SOLID = { mask: GROUP.STATIC | GROUP.PROP };
+/** Sideways aiming error in metres at the target, on top of the angular spread. */
+const AIM_WANDER = 0.30;
 const VIEW_COSINE = Math.cos(THREE.MathUtils.degToRad(65));
 const RELOAD_SECONDS = 2.5;
 const PLAYER_RADIUS = 0.30;
@@ -310,14 +312,14 @@ export class Brain {
     for (const other of this.soldier.system.list) {
       if (other === this.soldier) continue;
       const x = position.x - other.position.x, z = position.z - other.position.z, d2 = x * x + z * z;
-      if (d2 > 1.7 || Math.abs(other.position.y - position.y) > 1.5) continue;
-      const d = Math.sqrt(d2) + 1e-3, push = (1.3 - d) * (d < 0.6 ? 5 : 1.8);
+      if (d2 > 3.2 || Math.abs(other.position.y - position.y) > 1.5) continue;
+      const d = Math.sqrt(d2) + 1e-3, push = (1.8 - d) * (d < 0.9 ? 4 : 1.6);
       wish.x += x / d * push + z / d * push * 0.3; wish.z += z / d * push - x / d * push * 0.3; // A little sideways, so two men in a door do not lock.
     }
     const player = this.player;
     if (player?.position) {
       const x = position.x - player.position.x, z = position.z - player.position.z, d = Math.hypot(x, z) + 1e-3;
-      if (d < 1.1 && Math.abs(player.position.y - position.y) < 1.5) { wish.x += x / d * (1.1 - d) * 6; wish.z += z / d * (1.1 - d) * 6; }
+      if (d < 2.4 && Math.abs(player.position.y - position.y) < 1.5) { wish.x += x / d * (2.4 - d) * 4; wish.z += z / d * (2.4 - d) * 4; }
     }
   }
 
@@ -379,11 +381,12 @@ export class Brain {
   #fireOne(suppress) {
     const { soldier, player, squad } = this, { stats, ctx, rig, muzzle } = soldier;
     const distance = Math.max(2, this.distance);
-    const settle = clamp(this.visibleFor / 2.4, 0, 1);
+    const settle = clamp(this.visibleFor / 4, 0, 1);
     let spread = lerp(stats.spread[0], stats.spread[1], settle * settle * (3 - 2 * settle));
     const running = Math.hypot(player?.velocity?.x ?? 0, player?.velocity?.z ?? 0);
     spread *= 1 + running * 0.10 + Math.hypot(this.velocity.x, this.velocity.z) * 0.18 + (suppress ? 1.6 : 0);
     if (player?.stance === 'crouch') spread *= 1.12;
+    spread += AIM_WANDER / distance; // Up close nobody holds the barrel perfectly on a man either.
     const aimAt = _target.copy(suppress || !player ? squad.known : player.eye); aimAt.y -= 0.30;
     const from = _eye.copy(soldier.head).lerp(muzzle, 0.5);
     const pellets = stats.pellets ?? 1;
@@ -418,7 +421,7 @@ export class Brain {
         }
       }
     }
-    if (wall && !struck) ctx.fx?.impact?.(wall);
+    if (wall && !struck && !report) ctx.fx?.impact?.(wall); // The first bullet gets its impact from `enemy:fired`.
     ctx.fx?.tracer?.(muzzle, end);
     if (report) ctx.events.emit('enemy:fired', { enemy: soldier, origin: muzzle.clone(), direction: direction.clone(), end: end.clone() });
   }

@@ -34,17 +34,24 @@ class Palette:
     camo_scale: float = 1.0
     skin: float = 0.78
     dust: float = 1.0
+    relief: float = 1.0               # Contrast of painted folds. Plain cloth needs less than camouflage.
 
 
 # Rectangles (x0, y0, x1, y1) on a 1000 x 1000 grid over the UV space of each source body.
 PATCHES = {
     "sm002": [(138, 522, 212, 632), (793, 522, 872, 632), (468, 356, 532, 378), (555, 922, 588, 958)],
     "sm004": [(140, 495, 212, 602), (785, 498, 866, 592), (476, 356, 524, 372), (556, 930, 588, 968)],
-    "sm022": [],
+    "sm022": [(138, 508, 205, 612), (798, 512, 866, 612), (400, 545, 460, 565), (540, 542, 606, 566), (488, 588, 518, 620)],
 }
 VEST = {
     "sm002": [(312, 112, 700, 712), (275, 230, 415, 550), (585, 230, 700, 550)],
     "sm004": [(312, 112, 700, 712), (275, 100, 415, 550), (585, 110, 735, 550), (0, 0, 40, 105), (960, 0, 1000, 105)],
+    "sm022": [],
+}
+# Parts of the vests that still show the printed pattern or a name. Only their normal map gives detail.
+PRINTED = {
+    "sm002": [(275, 230, 412, 550), (588, 230, 700, 550), (464, 350, 536, 382)],
+    "sm004": [(275, 100, 412, 550), (588, 110, 735, 550), (464, 350, 536, 382)],
     "sm022": [],
 }
 
@@ -92,11 +99,9 @@ def paint_body(source: str, folder: str, position: np.ndarray, palette: Palette,
     hands = smooth(0.565, 0.585, arm) * smooth(1.12, 1.08, z)
     skin = smooth(1.45, 1.75, r / (b + 0.02)) * smooth(0.36, 0.40, arm) * (1 - hands) if source == "sm004" else np.zeros_like(x)
     skin = ndimage.median_filter(skin[::4, ::4], 7).repeat(4, 0).repeat(4, 1)
-    skin = blur(skin, 2)
+    skin = smooth(0.35, 0.65, blur(skin, 5))  # A clean hem instead of a smear.
     vest = rectangle_mask(VEST[source]) * (z > 0.9) if VEST[source] else np.zeros_like(x)
     patches = rectangle_mask(PATCHES[source])
-    if source == "sm022":  # Loose name tapes and patches sit on the chest and upper arms of this jacket.
-        patches = rectangle_mask([(150, 530, 215, 650), (790, 530, 860, 650), (390, 560, 610, 700)]) * 0.9
     pads = np.zeros_like(x)
     if source == "sm004":
         pads = rectangle_mask([(168, 205, 252, 300), (750, 205, 832, 300)])
@@ -110,6 +115,8 @@ def paint_body(source: str, folder: str, position: np.ndarray, palette: Palette,
     fine = height - blur(height, 5)
     cavity = np.clip(1 + broad / (broad.std() * 8) + fine / (fine.std() * 13), 0.52, 1.16)
     folds = np.clip(blur(light, 9) / (blur(light, 70) + 1e-3), 0.72, 1.12)
+    cavity = 1 + (cavity - 1) * palette.relief
+    folds = 1 + (folds - 1) * palette.relief
     seams = smooth(0.05, 0.20, light) * 0.6 + 0.4  # Lines darker than any camouflage colour are real seams.
     noise = Noise3(seed + 50)
     weave = np.random.default_rng(seed).normal(0, 1, (SIZE, SIZE)).astype(np.float32)
@@ -118,9 +125,11 @@ def paint_body(source: str, folder: str, position: np.ndarray, palette: Palette,
 
     cloth = camouflage(position, palette, seed) * (cavity ** 0.9 * folds ** 0.8 * seams * fading + weave)[..., None]
     detail = light / (blur(light, 40) + 0.03)
-    calm = np.minimum(light, 0.62)  # White plastic buckles become dark polymer below.
+    detail = mix(detail, np.ones_like(detail), smooth(0.625, 0.600, arm))  # The cuffs show the old pattern.
+    printed = rectangle_mask(PRINTED[source])
+    calm = np.minimum(mix(light, np.clip(blur(light, 14), 0.3, 0.45) * cavity, printed), 0.62)  # White plastic buckles become dark polymer below.
     vest_light = np.clip(calm / 0.50, 0.12, 1.25) ** 0.9
-    white = smooth(0.70, 0.82, light)
+    white = smooth(0.70, 0.82, light) * (1 - printed)
     vest_tone = mix(palette.vest * vest_light[..., None] * (0.75 + 0.25 * cavity)[..., None], srgb(40, 40, 38) * (0.6 + light)[..., None], white)
     glove_tone = palette.gloves * np.clip(detail, 0.35, 1.5)[..., None] * cavity[..., None]
     boot_light = np.clip(light / (blur(light, 120) + 0.03), 0.3, 1.45)
@@ -156,7 +165,8 @@ def paint_body(source: str, folder: str, position: np.ndarray, palette: Palette,
 
     # Flags are embroidered into the normal map too, so flatten it under the patches.
     flat = np.dstack([np.zeros_like(x), np.zeros_like(x), np.ones_like(x)])
-    normal = mix(normal, flat, patches * 0.8)
+    tape = rectangle_mask([(464, 350, 536, 382)]) if source != "sm022" else np.zeros_like(x)
+    normal = mix(normal, flat, np.maximum(patches * 0.8, tape))
     grain = height_to_normal(blur(weave, 0.8), 4.0)
     normal = normal * np.array([1.15, 1.15, 1], np.float32) + grain * np.array([1, 1, 0], np.float32) * (1 - skin)[..., None] * 0.7
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)

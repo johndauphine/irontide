@@ -42,27 +42,34 @@ static inline void vel(const float *u, const float *v, const float *w, Dim d, fl
   o[0] = tri(u, d, x + 0.5f, y, z); o[1] = tri(v, d, x, y + 0.5f, z); o[2] = tri(w, d, x, y, z + 0.5f);
 }
 
-/* Advect f, whose samples sit at cell centre + (ox, oy, oz), into out. tmp is scratch. */
-static void advect(const float *f, float *out, float *tmp, const float *u, const float *v, const float *w,
-                   Dim d, float dt, float ox, float oy, float oz, int sharp) {
+/* Velocity half a step upstream of every sample at cell centre + (ox, oy, oz). m holds three fields. */
+static void trace(float *m, const float *u, const float *v, const float *w, Dim d, float dt, float ox, float oy, float oz) {
+  size_t n = (size_t)d.nx * d.ny * d.nz;
 #pragma omp parallel for schedule(static)
   for (int k = 0; k < d.nz; k++) for (int j = 0; j < d.ny; j++) for (int i = 0; i < d.nx; i++) {
     float x = i + ox, y = j + oy, z = k + oz, a[3], b[3];
+    size_t q = ID(i, j, k);
     vel(u, v, w, d, x, y, z, a);
-    vel(u, v, w, d, x - .5f * dt * a[0], y - .5f * dt * a[1], z - .5f * dt * a[2], b);
-    tmp[ID(i, j, k)] = tri(f, d, x - dt * b[0] - ox, y - dt * b[1] - oy, z - dt * b[2] - oz);
+    if (a[0] * a[0] + a[1] * a[1] + a[2] * a[2] > 1e-4f) vel(u, v, w, d, x - .5f * dt * a[0], y - .5f * dt * a[1], z - .5f * dt * a[2], b);
+    else memcpy(b, a, sizeof b);
+    m[q] = dt * b[0]; m[q + n] = dt * b[1]; m[q + 2 * n] = dt * b[2];
   }
-  if (!sharp) { memcpy(out, tmp, sizeof(float) * d.nx * d.ny * d.nz); return; }
+}
+
+/* MacCormack step of f along the displacement m: go back, come forward again, and correct by half the error. */
+static void advect(const float *f, float *out, float *tmp, const float *m, Dim d) {
+  size_t n = (size_t)d.nx * d.ny * d.nz;
 #pragma omp parallel for schedule(static)
   for (int k = 0; k < d.nz; k++) for (int j = 0; j < d.ny; j++) for (int i = 0; i < d.nx; i++) {
-    float x = i + ox, y = j + oy, z = k + oz, a[3], b[3], lo, hi;
-    vel(u, v, w, d, x, y, z, a);
-    vel(u, v, w, d, x + .5f * dt * a[0], y + .5f * dt * a[1], z + .5f * dt * a[2], b);
-    float back = tri(tmp, d, x + dt * b[0] - ox, y + dt * b[1] - oy, z + dt * b[2] - oz);
-    vel(u, v, w, d, x - .5f * dt * a[0], y - .5f * dt * a[1], z - .5f * dt * a[2], b);
-    size_t c = ID(i, j, k);
-    range(f, d, x - dt * b[0] - ox, y - dt * b[1] - oy, z - dt * b[2] - oz, &lo, &hi);
-    out[c] = clampf(tmp[c] + .5f * (f[c] - back), lo, hi);
+    size_t q = ID(i, j, k);
+    tmp[q] = tri(f, d, i - m[q], j - m[q + n], k - m[q + 2 * n]);
+  }
+#pragma omp parallel for schedule(static)
+  for (int k = 0; k < d.nz; k++) for (int j = 0; j < d.ny; j++) for (int i = 0; i < d.nx; i++) {
+    size_t q = ID(i, j, k);
+    float lo, hi, back = tri(tmp, d, i + m[q], j + m[q + n], k + m[q + 2 * n]);
+    range(f, d, i - m[q], j - m[q + n], k - m[q + 2 * n], &lo, &hi);
+    out[q] = clampf(tmp[q] + .5f * (f[q] - back), lo, hi);
   }
 }
 
@@ -74,7 +81,7 @@ void fluid_step(int nx, int ny, int nz, float *u, float *v, float *w, float *s, 
                 const float *div, float *p, float dt, float confinement, float drag, int iterations, int floor_on) {
   Dim d = {nx, ny, nz};
   size_t n = (size_t)nx * ny * nz, sy = nx, sz = (size_t)nx * ny;
-  float *a = malloc(4 * n), *b = malloc(4 * n), *c = malloc(4 * n), *t = malloc(4 * n);
+  float *a = malloc(4 * n), *b = malloc(4 * n), *c = malloc(4 * n), *t = malloc(4 * n), *m = malloc(12 * n);
 
   /* Vorticity confinement: push velocity around the ridges of |curl|. a, b, c hold the curl, t its length. */
 #pragma omp parallel for schedule(static)
@@ -96,9 +103,9 @@ void fluid_step(int nx, int ny, int nz, float *u, float *v, float *w, float *s, 
     w[q] += l * (gx * b[q] - gy * a[q]);
   }
 
-  advect(u, a, t, u, v, w, d, dt, -.5f, 0, 0, 1);
-  advect(v, b, t, u, v, w, d, dt, 0, -.5f, 0, 1);
-  advect(w, c, t, u, v, w, d, dt, 0, 0, -.5f, 1);
+  trace(m, u, v, w, d, dt, -.5f, 0, 0); advect(u, a, t, m, d);
+  trace(m, u, v, w, d, dt, 0, -.5f, 0); advect(v, b, t, m, d);
+  trace(m, u, v, w, d, dt, 0, 0, -.5f); advect(w, c, t, m, d);
   float keep = expf(-drag * dt);
 #pragma omp parallel for schedule(static)
   for (size_t q = 0; q < n; q++) { u[q] = a[q] * keep; v[q] = b[q] * keep; w[q] = c[q] * keep; }
@@ -131,10 +138,11 @@ void fluid_step(int nx, int ny, int nz, float *u, float *v, float *w, float *s, 
     if (j > 0) v[q] -= p[q] - p[q - sy];
     w[q] -= p[q] - p[q - sz];
   }
+  trace(m, u, v, w, d, dt, 0, 0, 0);
   for (int f = 0; f < ns; f++) {
     float *g = s + n * f;
-    advect(g, a, t, u, v, w, d, dt, 0, 0, 0, 1);
+    advect(g, a, t, m, d);
     memcpy(g, a, 4 * n);
   }
-  free(a); free(b); free(c); free(t);
+  free(a); free(b); free(c); free(t); free(m);
 }

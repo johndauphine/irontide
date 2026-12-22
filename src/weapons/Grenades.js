@@ -74,13 +74,8 @@ export class Grenades {
 
   /** Damage, impulse and events of one blast. */
   explodeAt(position, source = 'player') {
-    const { enemies, player, physics, events } = this.ctx; // fx listens to the event.
+    const { player, physics, events } = this.ctx; // Effects, sound and the soldiers' own damage follow from the event.
     const centre = _aim.copy(position); centre.y += 0.12;
-    for (const enemy of [...(enemies?.list ?? [])]) {
-      const target = enemy.head?.isVector3 ? _d.copy(enemy.head).setY(enemy.head.y - 0.45) : _d.copy(enemy.position).setY(enemy.position.y + 1.1);
-      const share = this.#exposure(centre, target);
-      if (share > 0) enemy.hit?.({ damage: GRENADE.damage * share, point: target.clone(), direction: _n.subVectors(target, centre).normalize().clone(), bone: 'spine', source, explosion: true });
-    }
     if (player?.alive && player.eye) {
       const share = this.#exposure(centre, _d.copy(player.eye).setY(player.eye.y - 0.4));
       if (share > 0) player.damage?.(GRENADE.playerDamage * share, position, source);

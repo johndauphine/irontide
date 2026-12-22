@@ -104,10 +104,10 @@ LOOKS = {
         cloth=[srgb(88, 88, 70), srgb(62, 66, 50), srgb(110, 102, 80), srgb(50, 46, 38), srgb(34, 35, 30)],
         vest=srgb(112, 98, 72), gloves=srgb(62, 58, 50), boots=srgb(74, 60, 46), pads=srgb(66, 66, 58)), 11, rifleman_gear, glasses=True),
     "assaulter": Look("Military_Male_01", "Military_Male_01", "balaclava", Palette(
-        cloth=[srgb(64, 66, 68), srgb(52, 54, 56)], vest=srgb(52, 52, 50), gloves=srgb(40, 40, 40), boots=srgb(44, 42, 40),
-        pads=srgb(42, 42, 42), dirt=srgb(96, 90, 82), dust=0.55), 23, assaulter_gear, goggles=True),
+        cloth=[srgb(86, 88, 88), srgb(72, 74, 74)], vest=srgb(66, 65, 60), gloves=srgb(40, 40, 40), boots=srgb(44, 42, 40),
+        pads=srgb(42, 42, 42), dirt=srgb(88, 85, 80), dust=0.35, relief=0.62), 23, assaulter_gear, goggles=True),
     "heavy": Look("Military_Male_05", "Military_Male_03", "none", Palette(
-        cloth=[srgb(94, 82, 64), srgb(76, 68, 53), srgb(64, 60, 50)], vest=srgb(72, 76, 58), gloves=srgb(70, 60, 46), boots=srgb(66, 52, 40),
+        cloth=[srgb(94, 82, 64), srgb(76, 68, 53), srgb(64, 60, 50)], vest=srgb(76, 72, 56), gloves=srgb(70, 60, 46), boots=srgb(66, 52, 40),
         pads=srgb(54, 56, 46), camo_scale=0.8), 37, heavy_gear, headset=False, glasses=True),
 }
 

@@ -19,7 +19,7 @@ import capture
 
 LOG = logging.getLogger("fx_sheet")
 #: Per effect: camera position and target relative to the set, effect position, normal.
-WALL = ([0.55, 1.45, 1.75], [-0.05, 1.42, 0], [0, 1.4, 0.0], [0, 0, 1])
+WALL = ([1.55, 1.55, 1.75], [0.05, 1.36, 0.2], [0, 1.4, 0.0], [0, 0, 1])
 FLOOR = ([0.9, 1.1, 3.4], [0, 0.32, 1.6], [0, 0, 1.6], [0, 1, 0])
 VIEWS = {
     "dirt": FLOOR, "water": FLOOR, "asphalt": FLOOR,
@@ -29,7 +29,7 @@ VIEWS = {
     "blood": ([1.5, 1.6, 3.2], [0, 1.3, 0.9], [0, 1.35, 1.0], [-0.3, 0, -1]),
     "flash": ([1.1, 1.5, 3.3], [0, 1.4, 1.6], [0, 1.4, 1.6], [0.8, 0, 0.6]),
     "tracer": ([0.4, 1.6, 12.0], [0, 1.4, 0], [0.7, 1.4, 11.0], [-0.05, 0, -1]),
-    "casing": ([0.5, 0.7, 2.6], [0, 0.35, 1.5], [-0.2, 1.0, 1.5], [0.4, 0.5, 0.1]),
+    "casing": ([1.0, 0.55, 2.7], [0.35, 0.2, 1.2], [-0.3, 0.8, 1.5], [0.3, 0.5, -0.1]),
     "wisp": ([0.1, 1.55, 2.3], [0, 1.45, 1.6], [0, 1.4, 1.6], [0, 1, 0]),
 }
 SCRIPT = """
@@ -40,7 +40,7 @@ const box = (w, h, d, x, y, z, color) => {
   mesh.position.set(x, y, z).add(origin); mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh); mesh.updateMatrixWorld(true); physics?.addStatic?.(mesh, 'concrete');
 };
-box(40, 0.2, 40, 0, -0.1, 0, 0x6f6a62); box(5, 3, 0.3, 0, 1.5, -0.15, 0x8d877c); box(9, 5, 0.3, 8, 2.5, -9, 0x77706a);
+box(40, 0.2, 40, 0, -0.1, 0, 0x6f6a62); box(5, 3, 0.3, 0, 1.5, -0.15, 0x5f564c); box(9, 5, 0.3, 8, 2.5, -9, 0x77706a);
 for (const { name, view } of CONFIG.shots) {
   const [from, to, at, normal] = view.map((v) => new T.Vector3(...v));
   game.freeCamera({ position: from.add(origin).toArray(), target: to.add(origin).toArray(), fov: CONFIG.fov, hideViewmodel: !name.startsWith('muzzle') });

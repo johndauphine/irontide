@@ -1,7 +1,7 @@
 {
  "columns": 8,
  "size": 256,
- "layers": 34,
+ "layers": 104,
  "books": {
   "puff": {
    "start": 0,
@@ -10,9 +10,37 @@
    "hot": false,
    "motion": 0.012426065450906753
   },
-  "sprites": {
+  "dirt": {
    "start": 32,
+   "count": 20,
+   "kind": "lit",
+   "hot": false,
+   "motion": 0.07819853553771973
+  },
+  "splash": {
+   "start": 52,
+   "count": 20,
+   "kind": "lit",
+   "hot": false,
+   "motion": 0.08115173707008362
+  },
+  "blood": {
+   "start": 72,
+   "count": 14,
+   "kind": "lit",
+   "hot": false,
+   "motion": 0.048948003149032596
+  },
+  "sprites": {
+   "start": 86,
    "count": 2,
+   "kind": "color",
+   "hot": false,
+   "motion": 0
+  },
+  "flash": {
+   "start": 88,
+   "count": 16,
    "kind": "color",
    "hot": false,
    "motion": 0

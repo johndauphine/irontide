@@ -18,7 +18,7 @@ export const SURFACE_FX = {
   plaster: { dust: [0.68, 0.65, 0.58], puffs: 5, puff: 0.34, density: 0.95, haze: 0.26, spray: 0.32, chips: [9, 0.005, 0.017, 0.35, 1], chip: [0.62, 0.59, 0.53], sparks: [0, 0], hole: 0.10, relief: 0.25 },
   brick: { dust: [0.44, 0.24, 0.16], puffs: 4, puff: 0.31, density: 0.85, haze: 0.20, spray: 0.30, chips: [10, 0.004, 0.015, 0.75, 1], chip: [0.32, 0.12, 0.075], sparks: [1, 5], hole: 0.085, relief: 0.38 },
   asphalt: { dust: [0.24, 0.23, 0.215], puffs: 3, puff: 0.27, density: 0.75, haze: 0.16, spray: 0.36, chips: [10, 0.004, 0.012, 0.8, 1], chip: [0.06, 0.06, 0.06], sparks: [3, 6], hole: 0.075, relief: 0.3 },
-  metal: { dust: [0.30, 0.29, 0.28], puffs: 1, puff: 0.14, density: 0.42, haze: 0.08, spray: 0, chips: [0], sparks: [17, 9], hole: 0.052, relief: 0.32, flash: 1 },
+  metal: { dust: [0.30, 0.29, 0.28], puffs: 1, puff: 0.14, density: 0.42, haze: 0.08, spray: 0, chips: [0], sparks: [26, 9], hole: 0.052, relief: 0.32, flash: 1 },
   wood: { dust: [0.42, 0.30, 0.185], puffs: 2, puff: 0.21, density: 0.55, haze: 0.11, spray: 0.24, chips: [12, 0.0018, 0.0045, 0.6, 7], chip: [0.47, 0.30, 0.15], sparks: [0, 0], hole: 0.075, relief: 0.3, upright: true },
   dirt: { dust: [0.235, 0.17, 0.115], puffs: 3, puff: 0.36, density: 0.8, haze: 0.20, spray: 0.62, chips: [10, 0.005, 0.017, 0.8, 1], chip: [0.10, 0.07, 0.045], sparks: [0, 0], hole: 0.12, relief: 0.22 },
   glass: { dust: [0.70, 0.75, 0.75], puffs: 1, puff: 0.16, density: 0.32, haze: 0.05, spray: 0.18, chips: [15, 0.004, 0.015, 0.12, 1.3], chip: [0.62, 0.74, 0.72], sparks: [0, 0], glints: 9, hole: 0.12, relief: 0.05 },
@@ -29,7 +29,7 @@ export const SURFACE_FX = {
 const _n = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _p = new THREE.Vector3(), _side = new THREE.Vector3();
 const random = (a, b) => a + Math.random() * (b - a);
 /** A white-hot spark that cools to orange. The colours are far above 1 because the picture is HDR. */
-const SPARK = [24, 10.5, 3.2];
+const SPARK = [20, 6.4, 1.1];
 
 /** Random direction in a cone around `axis`. `spread` is the sine of its half angle. */
 export function cone(target, axis, spread) {

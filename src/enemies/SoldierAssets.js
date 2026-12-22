@@ -60,6 +60,7 @@ export class SoldierAssets {
       material.name = `soldier-${name}`;
       material.vertexColors = true;
       material.metalness = 1; material.roughness = 1;
+      material.flatShading = false; // The loader sets it because the map container has no normals.
       material.normalScale.set(1, 1); // The loader flips Y for meshes without tangents. Ours have them.
       material.side = THREE.FrontSide;
       for (const map of [material.map, material.normalMap, material.roughnessMap, material.aoMap]) {
@@ -69,6 +70,16 @@ export class SoldierAssets {
       mesh.geometry.dispose();
       return material;
     });
+  }
+
+  /** Materials of a look in another shade. They share textures and shader programs, and are made once. */
+  tinted(look, colour) {
+    const entry = this.looks[look];
+    entry.shades ??= new Map([[0xffffff, entry.materials]]);
+    if (!entry.shades.has(colour)) {
+      entry.shades.set(colour, entry.materials.map((source) => { const copy = source.clone(); copy.color.setHex(colour); return copy; }));
+    }
+    return entry.shades.get(colour);
   }
 
   #gun(scene) {

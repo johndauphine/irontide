@@ -71,6 +71,7 @@ export class Soldier {
     const stats = TYPES[type];
     this.id = serial += 1;
     this.type = type; this.stats = stats;
+    this.mesh.material = this.assets.tinted(this.look, stats.tint[this.id % stats.tint.length]);
     this.health = this.maxHealth = stats.health; this.alive = true;
     this.position.copy(position); this.velocity.set(0, 0, 0);
     this.gunName = stats.gun; this.gun = this.assets.guns[stats.gun];
@@ -80,7 +81,8 @@ export class Soldier {
     this.scale = stats.scale ?? 1;
     this.level = 0; this.skip = 0; this.pending = 0;
     this.deadFor = 0; this.sinking = 0; this.settled = false;
-    this.ragdoll = null; this.gunBody = null;
+    this.ragdoll = null; this.fall = null;
+    this.gunMesh.matrixAutoUpdate = false;
     this.rig.reset(this.position, yaw);
     this.mesh.visible = true;
     this.ctx.scene.add(this.mesh, this.gunMesh, this.magazineMesh);
@@ -90,6 +92,7 @@ export class Soldier {
   }
 
   remove() {
+    if (this.gunBody) { this.ctx.physics?.removeProp?.(this.gunMesh); this.gunBody = null; }
     this.ragdoll?.dispose(); this.ragdoll = null;
     this.ctx.scene.remove(this.mesh, this.gunMesh, this.magazineMesh);
     this.alive = false;
@@ -132,7 +135,7 @@ export class Soldier {
     if (physics?.createHumanoidRagdoll) {
       for (const [name, bone] of Object.entries(RAGDOLL)) {
         const anchor = this.anchors[name];
-        anchor.position.copy(skeleton.position[bone]).applyQuaternion(_q).add(this.position);
+        anchor.position.copy(skeleton.position[bone]).multiplyScalar(this.scale).applyQuaternion(_q).add(this.position);
         anchor.quaternion.copy(_q).multiply(skeleton.rotation[bone]);
         anchor.updateMatrixWorld(true);
       }
@@ -190,8 +193,8 @@ export class Soldier {
       const { skeleton } = this.rig;
       this.ragdoll.read('pelvis', _v, _q);
       // The mesh follows the pelvis, so that culling keeps working.
-      this.mesh.position.set(_v.x, _v.y - 0.5, _v.z);
-      this.mesh.matrix.makeTranslation(this.mesh.position);
+      this.mesh.position.set(_v.x, _v.y - 0.5 * this.scale, _v.z);
+      this.mesh.matrix.makeScale(this.scale, this.scale, this.scale).setPosition(this.mesh.position);
       skeleton.position[0].set(0, 0.5, 0);
       for (let i = 0; i < FOLLOW.length; i += 1) {
         if (!FOLLOW[i]) continue;
