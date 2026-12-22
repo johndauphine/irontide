@@ -378,7 +378,7 @@ export class PostChain {
       ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
       sunColor: new THREE.Vector3(...SUN_COLOR).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
     }, { vertex: COMPOSITE_VERTEX });
-    this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.003, damage: 0, fxaa: false });
+    this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.0018, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
     // Edges and blend weights need 8 bits only.
     this.smaa._edgesRT.texture.type = this.smaa._weightsRT.texture.type = THREE.UnsignedByteType;
