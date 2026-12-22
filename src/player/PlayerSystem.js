@@ -215,7 +215,7 @@ export default class PlayerSystem {
   }
 
   #feelExplosion({ position, radius = 6 }) {
-    if (!position) return;
+    if (!position || this.ctx.fx?.explosion) return; // The effects system shakes the view itself.
     const near = 1 - this.eye.distanceTo(position) / (radius * 4.5);
     if (near > 0) this.addShake(0.2 + near * 0.75, 0.45 + near * 0.6);
   }

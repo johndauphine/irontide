@@ -447,13 +447,23 @@ check('ragdoll knees and elbows bend the right way', async () => {
 check('bones follow the ragdoll', async () => {
   const b = await Bench.create();
   const bones = soldier(V(2, 0, 1), 0.7);
-  bones.pelvis.parent.scale.setScalar(1);
+  // Like a real import: a chain of nested, turned bones in centimetres under a scaled root.
+  const root = bones.pelvis.parent;
+  for (const bone of Object.values(bones)) bone.rotation.set(0.4, -1.1, 2);
+  root.updateMatrixWorld(true);
+  const unit = new THREE.Object3D(); unit.scale.setScalar(0.01); unit.updateMatrixWorld(true);
+  unit.attach(bones.pelvis);
+  for (const [child, parent] of [['chest', 'pelvis'], ['neck', 'chest'], ['head', 'neck'], ['thighL', 'pelvis'], ['calfL', 'thighL'], ['footL', 'calfL'], ['thighR', 'pelvis'], ['calfR', 'thighR'], ['footR', 'calfR'],
+    ['upperArmL', 'chest'], ['forearmL', 'upperArmL'], ['handL', 'forearmL'], ['upperArmR', 'chest'], ['forearmR', 'upperArmR'], ['handR', 'forearmR']]) bones[parent].attach(bones[child]);
   const doll = b.physics.createHumanoidRagdoll(bones, { velocity: V(1, 0, 1) });
   b.run(3, 60, () => doll.apply());
   const position = V(0, 0, 0); const turn = new THREE.Quaternion();
   doll.read('pelvis', position, turn);
   bones.pelvis.updateWorldMatrix(true, false);
   between('pelvis error', position.distanceTo(V(0, 0, 0).setFromMatrixPosition(bones.pelvis.matrixWorld)), 0, 0.001);
+  let drift = 0;
+  for (const part of doll.parts) { part.node.updateWorldMatrix(true, false); drift = Math.max(drift, part.position.distanceTo(V(0, 0, 0).setFromMatrixPosition(part.node.matrixWorld))); }
+  between('largest bone drift', drift, 0, 0.03);
   between('pelvis turn error', turn.angleTo(bones.pelvis.getWorldQuaternion(new THREE.Quaternion())), 0, 0.01);
   const before = b.physics.info().colliders;
   doll.dispose();
