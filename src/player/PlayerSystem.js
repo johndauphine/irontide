@@ -62,6 +62,8 @@ export default class PlayerSystem {
   get grounded() { return this.motor.grounded; }
   get mantling() { return this.motor.mantle.active; }
   get climbing() { return this.motor.ladder !== null; }
+  /** Horizontal speed in m/s. */
+  get speed() { return this.motor.speed; }
   get motion() { return this.rig.motion; }
   /** Collider to exclude from raycasts. */
   get collider() { return this.motor.body?.collider; }
