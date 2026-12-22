@@ -27,6 +27,9 @@ const _position = new THREE.Vector3();
 const _quaternion = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 
+/** One grey texel, for shaders that need some texture. */
+function blank() { const map = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); map.needsUpdate = true; return map; }
+
 /** All geometries of one material in one draw call. */
 class Batch {
   constructor(entry, bytes, material, instances) {
@@ -83,15 +86,23 @@ export class LevelArt {
     log.info(`art ready: ${data.instances.length} props, ${data.batches.reduce((sum, b) => sum + b.indices / 3, 0)} triangles in the library`);
   }
 
-  /** The baked light. Without it the level falls back to the probe grid. */
+  /** The baked light. Without it the level falls back to the probe grid, so a missing file is not an error. */
   async #bake() {
     const range = new THREE.Vector4(1, 0, 0, 0);
     try {
-      const info = await this.ctx.assets.json('level/light.json');
+      // The dev server answers a missing file with its HTML page, so look before the asset loader reports a failure.
+      const response = await fetch('./assets/level/light.json');
+      if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('no light.json');
+      const info = await response.json();
       const map = await this.ctx.assets.texture('level/light.webp', { flipY: false });
-      map.anisotropy = 2; range.set(info.range, 1, 0, 0);
+      // No mip levels: they would mix charts, and the light is smooth anyway.
+      map.anisotropy = 1; map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;
+      range.set(info.range, 1, 0, 0);
       return { map, range };
-    } catch { return { map: new THREE.Texture(), range }; }
+    } catch (error) {
+      log.warn('no light bake, using the probe grid', error);
+      return { map: blank(), range };
+    }
   }
 
   #build(bytes) {

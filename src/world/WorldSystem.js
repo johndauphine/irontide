@@ -21,6 +21,10 @@ export default class WorldSystem {
     this.spawns = { player: { position: new THREE.Vector3(), yaw: 0 }, enemy: [] };
     this.cover = [];
     this.objectives = [];
+    /** Climbable ladders: [{bottom, top, normal}], the normal points away from the wall. */
+    this.ladders = [];
+    /** Fires, steam and smoke for the effects system: [{type, position, scale}]. */
+    this.fxEmitters = [];
   }
 
   async init() {
@@ -30,6 +34,8 @@ export default class WorldSystem {
     this.spawns = { player: { position: vec(data.spawn.position), yaw: data.spawn.yaw }, enemy: data.enemy.map(vec) };
     this.cover = data.cover.map((c) => ({ position: vec(c.position), normal: vec(c.normal), high: c.high }));
     this.objectives = data.objectives.map((o) => ({ ...o, position: vec(o.position) }));
+    this.ladders = (data.ladders ?? []).map((l) => ({ bottom: vec(l.bottom), top: vec(l.top), normal: vec(l.normal) }));
+    this.fxEmitters = (data.emitters ?? []).map((e) => ({ ...e, position: vec(e.position) }));
     this.navigation = new Navigation(data.nav);
     this.collision = new Collision(data.collision);
     for (const { mesh, surface } of this.collision.meshes) this.ctx.physics?.addStatic?.(mesh, surface);

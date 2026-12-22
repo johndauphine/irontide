@@ -84,7 +84,7 @@ def dress(lay: Layout) -> Layout:
     p("shelf_wide", 1.6, 9.0, 180); p("shelf_wide", 4.1, 9.0, 180); p("rack", 7.0, 9.1, 180); p("rack", 8.0, 9.1, 178); p("shelf_tall", 9.2, 9.15, 180)
     for x, y, name in ((-15.9, .62, "cardboard"), (-15.2, .62, "tote_black"), (-15.6, 1.3, "cardboard"), (-14.9, 1.3, "cardboard"), (-13.3, .62, "tote_blue"), (-12.6, 1.3, "cardboard"), (1.1, 1.3, "cardboard"), (1.8, 1.3, "tote_blue"), (4.4, .62, "cardboard"), (3.7, 1.3, "toolbox")): p(name, x, 9.05, RNG.uniform(-10, 10) + (90 if name == "tote_blue" else 0), y)
     p("drill", -1.6, 8.7, 180); p("desk", -3.6, 8.9, 180); p("vice", -4.3, 8.75, 170, .79); p("toolbox", -3.2, 8.9, 190, .79); p("tool_cart", -.2, 7.9, 60); p("stool", -3.4, 8.0, 20); p("can", -2.8, 8.7, 0, .79); p("oil_tin", -3.9, 9.1, 30, .79)
-    p("cart", 3.4, 4.4, 24); p("tote_black", 3.4, 4.4, 24, .3); p("compressor", -11.2, 4.9, 12); p("welder", 9.9, 3.3, 150); p("hand_truck", -14.9, 5.6, 200)
+    p("cart", 1.2, 6.3, 24); p("tote_black", 1.2, 6.3, 24, .3); p("utility_blue", 4.0, 2.5, 0); p("powerbox", 4.0, 2.95, 0, 1.45); p("compressor", -11.2, 4.9, 12); p("welder", 9.9, 3.3, 150); p("hand_truck", -14.9, 5.6, 200)
     for x, z, yaw, kind in ((-7.6, 3.9, 90, 0), (-4.6, -1.6, 4, 1), (7.4, -1.0, 88, 1), (13.4, 2.8, 8, 0), (17.9, 5.6, 94, 1), (-14.6, -1.4, 85, 0)): p("barrier_striped" if kind == 0 else "barrier", x, z, yaw)
     top = pallets(-1.4, 3.6, 1, 6); bags(-1.4, 3.6, 5, 6, top); top = pallets(-2.9, 3.9, 1, -4); bags(-2.9, 3.9, 3, -4, top); pallets(-1.2, 1.9, 8, 86)
     p("crate_long", 8.6, 5.6, 12); p("crate_long", 8.6, 5.6, 5, .46); p("crate_long", 9.9, 5.8, 84); p("crate_green", 7.4, 5.5, 32); p("crate_green", 7.35, 5.52, 24, .3)
@@ -105,6 +105,10 @@ def dress(lay: Layout) -> Layout:
     p("powerbox", 6.4, -7.72, 0, 4.4); p("powerbox", -2.1, -7.72, 0, 1.5); p("utility_green", -1.0, -7.45, 0); p("utility_blue", .1, -7.45, 0)
     p("crate_wood", 6.7, -9.4, 90); p("crate_wood", 6.7, -9.4, 84, .35); top = pallets(6.9, -11.6, 4, 90); p("cardboard", 6.9, -11.6, 0, top); p("barrel_steel", 14.4, -12.9, 0, dynamic=True); p("trashbag", 14.4, -11.9, 0); p("hand_truck", 14.4, -9.0, -90)
     p("trashbag", -5.3, -9.2, 40); p("extinguisher", -3.55, -12.8, -90)
+
+    # What the objectives and supply points stand for: a relay cabinet and open ammunition crates.
+    p("utility_green", 29.5, 1.2, 0); p("crate_green_open", -7.2, 12.5, 14); p("crate_green", -5.9, 12.4, -6); p("crate_green_open", 16.2, 7.6, 160); p("crate_green", 14.9, 7.8, 172); p("crate_green_open", -21.9, -14.7, 184, SW); p("crate_green", -22.9, -14.7, 176, SW)
+    p("stove_barrel", -39.0, 27.6, 0); p("stove_barrel", 31.2, -33.4, 0)
 
     # ------------------------------------------------------------ rooftops
     for x, z, yaw in ((-12.4, -11.4, 90), (.6, -10.6, 4), (9.6, -11.8, 86), (18.6, -10.8, 0)): sandbags(x, z, yaw, 2.4, 5, 3)

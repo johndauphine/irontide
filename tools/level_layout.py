@@ -13,6 +13,7 @@ Plan, north at the top:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 BOUNDS = (-45.0, 45.0, -35.0, 32.5)  # x0, x1, z0, z1 of the playable area
@@ -92,6 +93,8 @@ class Layout:
     enemy: list = field(default_factory=list)
     objectives: list = field(default_factory=list)
     views: dict = field(default_factory=dict)
+    ladders: list = field(default_factory=list)    # bottom, top, normal
+    emitters: list = field(default_factory=list)   # fires, steam and smoke for the effects system
 
     def box(self, x0, x1, y0, y1, z0, z1, surface="concrete", **kw):
         """Axis-aligned collision box from its limits."""
@@ -102,6 +105,18 @@ class Layout:
 
     def prop(self, name, x, z, yaw=0.0, y=0.0, **kw):
         self.props.append(Prop(name, x, y, z, yaw, **kw))
+
+
+def stair_rails(lay: Layout) -> None:
+    """Collision for the hand rails of the steel stairs. They also keep the navigation from entering at the side."""
+    for r in lay.ramps:
+        if r.surface != "metal": continue
+        run = math.hypot(r.x1 - r.x0, r.z1 - r.z0); fx, fz = (r.x1 - r.x0) / run, (r.z1 - r.z0) / run; n = max(1, round(run / 0.5))
+        for side in (-1, 1):
+            for k in range(n):
+                a, b = k / n, (k + 1) / n; x = r.x0 + (r.x1 - r.x0) * (a + b) / 2 - fz * side * r.w / 2; z = r.z0 + (r.z1 - r.z0) * (a + b) / 2 + fx * side * r.w / 2
+                low, high = r.y0 + (r.y1 - r.y0) * a, r.y0 + (r.y1 - r.y0) * b; along = run / n
+                lay.solids.append(Solid(x, max(low - 0.05, 0), z, along if fx else 0.05, high + 1.0 - max(low - 0.05, 0), along if fz else 0.05, 0.0, "metal", see=True))
 
 
 # ---------------------------------------------------------------- buildings
@@ -181,7 +196,8 @@ def factory(lay: Layout) -> None:
     lay.box(-18, 24, 2.8, 3.0, -7.8, -5.4, "metal")
     lay.ramps.append(Ramp(-8.0, 0, -4.7, -13.5, 3.0, -4.7, 1.3))
     lay.box(-15.2, -13.5, 2.8, 3.0, -5.4, -4.05, "metal")
-    lay.box(-13.5, 22.5, 3.0, 4.05, -5.45, -5.4, "metal", see=True)
+    # The gap holds the top of a ladder.
+    lay.box(-13.5, 2.5, 3.0, 4.05, -5.45, -5.4, "metal", see=True); lay.box(3.5, 22.5, 3.0, 4.05, -5.45, -5.4, "metal", see=True)
     lay.box(-17.6, -15.2, 3.0, 4.05, -5.45, -5.4, "metal", see=True)
     lay.box(-15.25, -15.2, 3.0, 4.05, -5.4, -4.05, "metal", see=True)
     lay.box(-15.2, -13.5, 3.0, 4.05, -4.1, -4.05, "metal", see=True)
@@ -303,6 +319,13 @@ def gameplay(lay: Layout) -> None:
         dict(id="ammo_hall", label="Ammo", position=(15.5, 0, 6.8), radius=1.8, kind="ammo"),
         dict(id="ammo_street", label="Ammo", position=(-21, 0, -15.3), radius=1.8, kind="ammo"),
     ]
+    lay.ladders = [dict(bottom=(19.5, 0.12, -14.2), top=(19.5, 3.92, -14.2), normal=(0, 0, -1)), dict(bottom=(3.0, 0, -5.34), top=(3.0, 3.0, -5.34), normal=(0, 0, 1))]
+    for item in lay.ladders: lay.part("ladder", **item)
+    lay.emitters = [dict(type=t, position=p, scale=s) for t, p, s in (
+        ("barrel", (-6.6, 0.95, -19.3), 1.0), ("barrel", (-39.0, 0.9, 27.6), 1.0), ("barrel", (31.2, 0.9, -33.4), 0.9), ("embers", (-6.6, 1.1, -19.3), 1.0),
+        ("steam", (-20.0, 0.05, -20.0), 0.9), ("steam", (24.0, 0.05, -19.0), 0.8), ("steam", (3.2, 3.9, -8.8), 0.9), ("steam", (29.0, 6.3, 6.2), 0.8), ("steam", (-14.4, 0.2, -34.6), 0.8), ("steam", (-31.0, 3.9, -4.4), 0.8),
+        ("smoke", (-52.4, 1.0, -18.6), 1.3), ("smoke", (54.0, 1.0, -17.6), 1.2), ("haze", (3, 1.5, 1), 1.0), ("haze", (28, 1.0, -4), 1.0), ("haze", (-22, 1.0, 0), 1.0),
+        ("column", (-72, 14, -66), 1.3), ("column", (78, 10, -70), 1.1), ("column", (40, 8, 92), 0.9))]
     v = lambda p, t, fov=68: dict(position=list(p), target=list(t), fov=fov)
     lay.views = {
         "yard": v((-39.5, 1.7, 12.2), (-8, 2.6, 21)),
@@ -343,4 +366,5 @@ def build() -> Layout:
     east_block(lay)
     yard(lay)
     gameplay(lay)
+    stair_rails(lay)
     return lay

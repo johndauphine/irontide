@@ -35,7 +35,7 @@ def structures(lay) -> tuple[list, list]:
     for c in lay.containers: out += parts.container(c)
     out += parts.lined_gates()
     single = dict(roof=parts.roof, hall_shell=parts.hall_shell, annex_shell=parts.annex_shell, mezzanine=parts.mezzanine, stairs=parts.stairs, bridge=parts.bridge, yardwall=parts.yardwall, dock=parts.dock,
-                  stall=parts.stall, awning=parts.awning, pennants=parts.pennants, laundry=parts.laundry, pipebridge=parts.pipebridge)
+                  stall=parts.stall, awning=parts.awning, pennants=parts.pennants, laundry=parts.laundry, ladder=parts.ladder, pipebridge=parts.pipebridge)
     for kind, kw in lay.parts:
         if kind in single: out += single[kind](**kw)
         elif kind == "fence": fence(lay, **kw)

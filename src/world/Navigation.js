@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 
 const STEP = 0.42; // Largest height change between neighbouring cells, the same as in the generator.
-const MAX_EXPANSIONS = 9000;
+const MAX_EXPANSIONS = 40000; // More than the whole grid needs, so a route is always found when there is one.
 const NEIGHBOURS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
 
 export class Navigation {
@@ -125,7 +125,7 @@ export class Navigation {
     let y = this.y[a];
     for (let i = 1; i <= steps; i += 1) {
       const n = this.#nodeAt(Math.round(this.ix[a] + dx * i / steps), Math.round(this.iz[a] + dz * i / steps), y, STEP);
-      if (n < 0 || this.penalty[n] > 0.5) return false;
+      if (n < 0 || this.penalty[n] > 0.3) return false;
       y = this.y[n];
     }
     return Math.abs(y - this.y[b]) < 0.1;

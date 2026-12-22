@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 LOG = logging.getLogger("level.nav")
 CELL = 0.5
 HEAD = 1.85
-RADIUS = 0.36
+RADIUS = 0.40
 STEP = 0.42
 
 
@@ -46,7 +46,7 @@ def build(tree: BVHTree, bounds, seed) -> dict:
     x0, x1, z0, z1 = bounds
     nx, nz = int((x1 - x0) / CELL), int((z1 - z0) / CELL)
     nodes, index = [], {}
-    around = [Vector((math.cos(a), 0, math.sin(a))) for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)]
+    around = [Vector((math.cos(a), 0, math.sin(a))) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
     for iz in range(nz):
         for ix in range(nx):
             x, z = x0 + (ix + 0.5) * CELL, z0 + (iz + 0.5) * CELL

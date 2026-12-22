@@ -227,6 +227,15 @@ def rail(points, height=1.05, posts=1.5, tint=YELLOW, damage=.45) -> Chunk:
     return merge(parts, name="rail")
 
 
+def ladder(bottom, top, normal) -> list[Chunk]:
+    """Fixed steel ladder that the player can climb, with grab rails above its top."""
+    b, t, n = np.asarray(bottom, "f8"), np.asarray(top, "f8"), np.asarray(normal, "f8"); side = np.cross([0, 1.0, 0], n) * .24; kw = dict(tint=YELLOW, under="rust", damage=.5); up = np.array([0, 1.0, 0]); parts = []
+    for s in (-1, 1): parts.append(tube([b + side * s, t + side * s + up * .85, t + side * s + up * 1.0 - n * .12, t + side * s + up * 1.0 - n * .42, t + side * s + up * .85 - n * .52, t + side * s - n * .52], .021, 7, **kw))
+    for k in range(int((t[1] - b[1]) / .3)): parts.append(tube([b - side + up * (.3 * k + .25), b + side + up * (.3 * k + .25)], .014, 6, tint=GALV, under="rust", damage=.5))
+    for y in np.arange(.5, t[1] - b[1], 1.2): parts += [beam(b + side * s + up * y, b + side * s + up * y - n * .18, .035, .012, **kw) for s in (-1, 1)]
+    return [merge(parts, name="ladder")]
+
+
 def stairs(x0, z0, x1, z1, y, w, landing) -> list[Chunk]:
     """Steel stairs with open treads between two points, with rails and a landing."""
     a, b = np.array([x0, 0, z0], "f8"), np.array([x1, y, z1], "f8"); run = b - a; flat = np.array([run[0], 0, run[2]]); flat /= np.linalg.norm(flat); side = np.cross(flat, [0, 1, 0]); steps = round(y / .19); steel = dict(under="rust", tint=STEEL, damage=.45); parts = []
@@ -254,7 +263,7 @@ def deck(x0, x1, z0, z1, y, posts=(), brace=True) -> list[Chunk]:
 
 def mezzanine(x0, x1, z0, z1, y) -> list[Chunk]:
     out = deck(x0, x1, z0, z1, y, [(x, z1 - .1) for x in range(-15, 24, 6)]); out.append(paint(quad([(x0, y - .05, z0), (x1, y - .05, z0), (x1, y - .05, z1), (x0, y - .05, z1)], "tread"), light=("plane", (0, -1, 0)), density=4))
-    return out + [rail([(-13.5, y, z1 - .02), (22.5, y, z1 - .02)]), rail([(-17.5, y, z1), (-15.2, y, z1), (-15.2, y, z1 + 1.33), (-13.55, y, z1 + 1.33)]), rail([(22.6, y, z1 + 1.33), (23.5, y, z1 + 1.33)]), *deck(-15.2, -13.5, -5.4, -4.05, y, [(-15.1, -4.15), (-13.6, -4.15)], False)]
+    return out + [rail([(-13.5, y, z1 - .02), (2.5, y, z1 - .02)]), rail([(3.5, y, z1 - .02), (22.5, y, z1 - .02)]), rail([(-17.5, y, z1), (-15.2, y, z1), (-15.2, y, z1 + 1.33), (-13.55, y, z1 + 1.33)]), rail([(22.6, y, z1 + 1.33), (23.5, y, z1 + 1.33)]), *deck(-15.2, -13.5, -5.4, -4.05, y, [(-15.1, -4.15), (-13.6, -4.15)], False)]
 
 
 def bridge(x0, x1, z0, z1, y) -> list[Chunk]:

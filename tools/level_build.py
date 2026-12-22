@@ -71,14 +71,14 @@ def stage_data() -> None:
     for _, v, t, _ in items:
         verts.append(v); tris.append(t + offset); offset += len(v)
     tree = nav.bvh(np.concatenate(verts), np.concatenate(tris))
-    spawn = dict(position=[-6.5, 0, 15.2], yaw=0)
+    spawn = dict(position=[-6.5, 0, 15.2], yaw=round(math.radians(-72), 3))  # along the dock, with the sun behind
     grid = nav.build(tree, layout.BOUNDS, spawn["position"])
     collision = {}
     for surface, v, t, see in items:
         bucket = collision.setdefault(surface + ("*" if see else ""), dict(position=[], index=[]))
         bucket["index"] += (t + len(bucket["position"]) // 3).ravel().tolist()
         bucket["position"] += v.round(3).ravel().tolist()
-    data = dict(bounds=layout.BOUNDS, views=lay.views, spawn=spawn, enemy=lay.enemy, objectives=lay.objectives,
+    data = dict(bounds=layout.BOUNDS, views=lay.views, spawn=spawn, enemy=lay.enemy, objectives=lay.objectives, ladders=lay.ladders, emitters=lay.emitters,
                 nav=grid, cover=nav.cover(tree, grid), collision=collision)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "level.json").write_text(json.dumps(data, separators=(",", ":")))
