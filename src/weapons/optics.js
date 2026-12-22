@@ -58,7 +58,7 @@ void main() {
   // The exit pupil: the picture darkens toward the rim and turns black when the eye is off the axis.
   float rim = smoothstep( 0.80, 1.0, length( vDisc ) );
   float shade = max( rim * rim, ( 1.0 - aim ) * 0.86 );
-  shade = max( shade, smoothstep( 0.62, 1.02, length( vDisc + a * 1.5 ) ) * 0.55 );
+  shade = max( shade, smoothstep( 0.86, 1.12, length( vDisc + a * 0.6 ) ) * 0.45 );
   vec3 rgb = mix( vec3( 0.0 ), color * glow, dotInk );
   gl_FragColor = vec4( rgb, max( max( ink * 0.94, dotInk ), shade ) );
   #include <colorspace_fragment>
