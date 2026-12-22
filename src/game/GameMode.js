@@ -16,6 +16,7 @@ const log = createLogger('mode');
 const BRIEF_SECONDS = 7.5;
 const WAVE_PAUSE = 7;
 const REVEAL_LAST = 2;
+const STRAGGLER_SECONDS = 70; // Hostiles that nobody finds for this long give up, so a stuck one never blocks the mission.
 const PLACE_HEIGHT = 1.7;
 
 export default class GameMode {
@@ -255,7 +256,7 @@ export default class GameMode {
     if (left > 0) {
       this.#objective(phase.objective, undefined, `Hostiles left: ${left}`);
       this.#reveal(director.queue.length > 0 || left > REVEAL_LAST);
-      step.fighting = true; return;
+      step.fighting = true; this.#dismissStragglers(dt, left); return;
     }
     if (step.fighting) {
       step.fighting = false; this.#reveal(true);
@@ -269,6 +270,16 @@ export default class GameMode {
     const wave = phase.waves[step.wave];
     this.#announce(wave.title, wave.text);
     director.request(this.#count(wave.count), wave.mix, { focus: this.place?.position ?? null, interval: 0.8 });
+  }
+
+  #dismissStragglers(dt, left) {
+    const { step, ctx } = this;
+    if (left !== step.lastLeft || left > REVEAL_LAST) { step.lastLeft = left; step.quiet = 0; return; }
+    step.quiet += dt;
+    if (step.quiet < STRAGGLER_SECONDS) return;
+    step.quiet = STRAGGLER_SECONDS - 5;
+    const eye = ctx.player?.eye ?? ctx.camera.position;
+    for (const enemy of [...(ctx.enemies?.list ?? [])]) if (!ctx.world?.lineOfSight?.(eye, enemy.head ?? enemy.position)) enemy.hit?.({ damage: 1e4, point: enemy.position.clone(), bone: 'torso', source: 'cleanup' });
   }
 
   _hold(dt) {

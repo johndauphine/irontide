@@ -19,7 +19,7 @@ export class Director {
   reset() { this.queue = []; this.wait = 0; this.interval = 1.2; this.focus = null; this.lost = 0; this.recent.length = 0; }
 
   /** Living enemies. */
-  get living() { return this.ctx.enemies?.list?.length ?? 0; }
+  get living() { let count = 0; for (const enemy of this.ctx.enemies?.list ?? []) if (enemy.alive !== false) count += 1; return count; }
   /** Enemies still to come or alive. */
   get remaining() { return this.queue.length + this.living; }
 

@@ -121,7 +121,7 @@ export class Hud {
     on('mode:score', ({ points, reason }) => this.score(points, reason));
   }
 
-  #byPlayer(source) { return source !== 'enemy' && source !== 'world' && !source?.isEnemy && !this.ctx.enemies?.list?.includes?.(source); }
+  #byPlayer(source) { return source !== 'enemy' && source !== 'world' && source !== 'cleanup' && !source?.isEnemy && !this.ctx.enemies?.list?.includes?.(source); }
 
   // ---------- actions ----------
 
