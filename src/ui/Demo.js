@@ -6,11 +6,11 @@ export class Demo {
     this.ctx = ctx; this.hud = hud; this.time = 0;
     const { camera } = ctx;
     if (!ctx.player) { camera.position.set(2, 1.7, 13); camera.lookAt(-3, 1.6, -8); camera.updateMatrixWorld(); }
-    this.gun = { id: 'carbine', name: 'KT-4 Carbine', ammo: 23, reserve: 150, magazine: 30, mode: 'auto', spread: 0.022, reloading: false };
+    this.gun = { id: 'carbine', name: 'KV-4 Harrow', ammo: 23, reserve: 150, magazine: 30, mode: 'auto', spread: 0.022, reloading: false };
     hud.source = {
       camera, settings: ctx.settings, physics: null,
       player: { ads: 0, health: 82, maxHealth: 100, alive: true, sprinting: false },
-      weapons: { current: this.gun, grenades: 2, slots: [this.gun, { id: 'pistol', name: 'P9 Sidearm' }] },
+      weapons: { current: this.gun, grenades: 2, slots: [this.gun, { id: 'pistol', name: 'Talon P9' }] },
       mode: { score: 4350, kills: 27, elapsed: 312, wave: 3 },
     };
     hud.setObjective('Hold the crane control room', 0.42, 'Hostiles nearby: 4');

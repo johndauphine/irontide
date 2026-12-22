@@ -112,7 +112,7 @@ export class Screens {
     const page = this.#page('title');
     const left = el('div', 'left', page.frame);
     this.#wordmark(left);
-    el('p', 'place', left, 'Take the Saltworks depot, hold it against the Meridian garrison, and get out by sea.');
+    el('p', 'place', left, 'Take the Saltworks depot, hold it against the Sable Group, and get out by sea.');
     const menu = el('div', 'menu', left);
     this.#item(menu, 'Deploy', () => this.actions.deploy(), 'deploy');
     const level = this.#item(menu, 'Difficulty', () => this.#difficulty(1));

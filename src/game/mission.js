@@ -19,7 +19,7 @@ export const DIFFICULTY = {
 /** Living enemies allowed at once, by quality preset. The director lowers it further when frames get slow. */
 export const LIVING_CAP = { low: 5, medium: 6, high: 8, ultra: 9 };
 
-export const BRIEFING = ['Saltworks depot', 'Kestrel Sound, 17:42', 'Tidewater 1, alone', 'Meridian garrison, company strength'];
+export const BRIEFING = ['Saltworks depot', 'Kestrel Sound, 17:42', 'Tidewater 1, alone', 'Sable Group garrison, company strength'];
 const CONTROL = 'Lighthouse';
 
 export const PHASES = [
@@ -78,5 +78,9 @@ export const QUAY = [-2, 0, 29.5];
 
 export const SCORE = { kill: 100, headshot: 50, heavy: 100, marksman: 50, longShot: 50, longShotMetres: 32, grenade: 50, melee: 75, wave: 250, objective: 750, noDeaths: 2000, parSeconds: 900, perSecond: 5 };
 
-/** Weapons offered at the supply points once their phase is reached: [supply id, phase index]. */
-export const REQUISITION_FROM_PHASE = 1;
+/** Weapon offered at each supply point, once the first phase is done. `spare` is offered when it is already carried. */
+export const REQUISITION = {
+  fromPhase: 1,
+  ammo_yard: { id: 'shotgun', name: 'Bastion 12' }, ammo_hall: { id: 'smg', name: 'Vesper 9K' }, ammo_street: { id: 'marksman', name: 'Meridian .308' },
+  spare: { id: 'carbine', name: 'KV-4 Harrow' },
+};
