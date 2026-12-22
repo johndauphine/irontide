@@ -267,16 +267,13 @@ export class Character {
     if (!this.#sweep(push, reach + SKIN)) return;
     let walkable = contact.normal.y >= WALKABLE;
     this.groundNormal.copy(contact.normal);
-    if (!walkable) {
-      const { x, y, z } = contact.point;
-      const drop = contact.distance;
-      // An edge gives a slanted normal although the face behind it is flat.
+    if (contact.normal.y < 0.995) {
+      // An edge gives a slanted normal although the face behind it is flat, so ask the face itself.
       const face = this.#faceBehindContact(this.stepHeight, reach + 0.1);
-      walkable = face !== null && Math.abs(face - y) < 0.06 && contact.normal.y > 0.25;
+      const edge = face !== null && Math.abs(face - contact.point.y) < 0.06;
+      if (edge) this.groundNormal.copy(this.#physics.probeHit.normal);
+      walkable ||= edge && contact.normal.y > 0.25;
       if (!walkable) return;
-      contact.point.set(x, y, z);
-      contact.distance = drop;
-      this.groundNormal.set(0, 1, 0);
     }
     if (snap || contact.distance < 0.02) position.y -= contact.distance;
     else return;
