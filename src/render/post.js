@@ -41,16 +41,22 @@ uniform float strength;
 uniform sampler2DShadow sunMap;
 vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * lens.zw * z, - z ); }
 vec3 fetch( vec2 at ) { return place( at, metres( textureLod( depthMap, at, 0.0 ).x ) ); }
+/** Centre of the full-size texel at a place. Positions taken between texels tilt the normals and draw bands. */
+vec2 centre( vec2 at ) { return ( floor( at / texel ) + 0.5 ) * texel; }
 void main() {
-  float depth = textureLod( depthMap, uv, 0.0 ).x;
+  vec2 here = centre( uv + 0.25 * texel );
+  float depth = textureLod( depthMap, here, 0.0 ).x;
   float z = metres( depth );
-  float grain = noise( gl_FragCoord.xy );
+  // Ordered 4 x 4 pattern. The blur pass averages exactly one tile, which removes it completely.
+  ivec2 q = ivec2( gl_FragCoord.xy ) & 3;
+  int b = ( ( q.x ^ q.y ) & 1 ) << 3 | ( q.y & 1 ) << 2 | ( ( ( q.x ^ q.y ) >> 1 ) & 1 ) << 1 | ( q.y >> 1 );
+  float grain = ( float( b ) + 0.5 ) / 16.0;
   float open = 1.0;
-  vec3 p = place( uv, z );
+  vec3 p = place( here, z );
   if ( strength > 0.0 && depth >= GUN && depth < 1.0 && z < 70.0 ) {
     // Normal from the nearer neighbour on each axis, which keeps silhouettes clean.
-    vec3 r = fetch( uv + vec2( texel.x, 0.0 ) ) - p, l = p - fetch( uv - vec2( texel.x, 0.0 ) );
-    vec3 u = fetch( uv + vec2( 0.0, texel.y ) ) - p, d = p - fetch( uv - vec2( 0.0, texel.y ) );
+    vec3 r = fetch( here + vec2( texel.x, 0.0 ) ) - p, l = p - fetch( here - vec2( texel.x, 0.0 ) );
+    vec3 u = fetch( here + vec2( 0.0, texel.y ) ) - p, d = p - fetch( here - vec2( 0.0, texel.y ) );
     vec3 n = normalize( cross( abs( r.z ) < abs( l.z ) ? r : l, abs( u.z ) < abs( d.z ) ? u : d ) );
     p += n * z * 0.002;
     float reach = 0.75;
@@ -59,7 +65,8 @@ void main() {
     for ( int i = 0; i < 10; i ++ ) {
       float k = ( float( i ) + grain ) / 10.0;
       float a = float( i ) * 2.399963 + grain * 6.2831853;
-      vec2 at = uv + vec2( cos( a ), sin( a ) ) * size * ( 0.04 + 0.96 * k * k );
+      vec2 at = centre( here + vec2( cos( a ), sin( a ) ) * size * ( 0.04 + 0.96 * k * k ) );
+      if ( at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0 ) continue; // Nothing is known outside the picture.
       float other = textureLod( depthMap, at, 0.0 ).x;
       if ( other < GUN ) continue;
       vec3 v = place( at, metres( other ) ) - p;
@@ -94,7 +101,7 @@ void main() {
   ivec2 last = textureSize( map, 0 ) - 1;
   float z = texelFetch( map, at, 0 ).z;
   vec3 sum = vec3( 0.0 );
-  // The noise repeats almost exactly every 4 x 4 pixels, so a box of that size removes it.
+  // The noise repeats every 4 x 4 pixels, so a box of that size removes it.
   for ( int y = -2; y < 2; y ++ ) for ( int x = -2; x < 2; x ++ ) {
     vec3 s = texelFetch( map, clamp( at + ivec2( x, y ), ivec2( 0 ), last ), 0 ).xyz;
     float w = exp( - abs( s.z - z ) / ( 0.04 * z + 0.02 ) ) + 1e-4;
@@ -263,7 +270,8 @@ void main() {
     c = mix( c, glow, 0.035 ) + excess * ( 0.09 + 0.35 * textureLod( dirt, uv, 0.0 ).r );
   }
 
-  c *= exposure * ( 1.0 + pulse.x * 3.0 );
+  // White balance between the sun and the sky, so sunlight stays warm and shade turns cool.
+  c *= vec3( 0.955, 1.0, 1.085 ) * exposure * ( 1.0 + pulse.x * 3.0 );
   c = pow( curve( c ), vec3( 1.0 / 2.2 ) );
   c = grade( c );
   c = mix( c, vec3( 1.0, 0.97, 0.92 ), clamp( pulse.x * 0.75, 0.0, 1.0 ) );
@@ -321,7 +329,7 @@ void main() {
   vec2 seed = gl_FragCoord.xy + fract( time * vec2( 7.13, 3.71 ) ) * 331.0;
   float grain = fract( sin( dot( seed, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) + fract( sin( dot( seed, vec2( 39.346, 11.135 ) ) ) * 24634.6345 ) - 1.0;
   float l = luma( col );
-  col += grain * ( 0.006 + 0.022 * sqrt( l ) * ( 1.0 - l ) );
+  col += grain * ( 0.005 + 0.016 * sqrt( l ) * ( 1.0 - l ) );
   color = vec4( col, 1.0 );
 }`;
 
