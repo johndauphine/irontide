@@ -71,8 +71,11 @@ def stage_data() -> None:
     for _, v, t, _ in items:
         verts.append(v); tris.append(t + offset); offset += len(v)
     tree = nav.bvh(np.concatenate(verts), np.concatenate(tris))
-    spawn = dict(position=[-6.5, 0, 15.2], yaw=round(math.radians(-72), 3))  # along the dock, with the sun behind
+    spawn = dict(position=[-9.4, 0, 15.3], yaw=round(math.radians(-77), 3))  # along the dock, with the sun behind
     grid = nav.build(tree, layout.BOUNDS, spawn["position"])
+    nodes = np.array(grid["nodes"], "f8").reshape(-1, 3); nodes = np.stack([layout.BOUNDS[0] + (nodes[:, 0] + .5) * nav.CELL, nodes[:, 2] / 100, layout.BOUNDS[2] + (nodes[:, 1] + .5) * nav.CELL], 1)
+    for spot in [*lay.enemy, *(o["position"] for o in lay.objectives), spawn["position"]]:
+        if np.linalg.norm(nodes - spot, axis=1).min() > .6: LOG.warning("no floor to stand on at %s", spot)
     collision = {}
     for surface, v, t, see in items:
         bucket = collision.setdefault(surface + ("*" if see else ""), dict(position=[], index=[]))

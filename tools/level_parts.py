@@ -40,8 +40,8 @@ APARTMENT = {
 }
 
 
-def module(name: str, which: str, tint, damage: float, tone_low: bool = False) -> list[Chunk]:
-    """Kit module as chunks in kit space."""
+def module(name: str, which: str, tint, damage: float, coat=None) -> list[Chunk]:
+    """Kit module as chunks in kit space. `coat` is the tint of a peeling coat of paint over the brick."""
     out = []
     for p in kit.facade(which)[name]:
         m = p.material.replace(which + "_", ""); layer, under, color, flag, hurt = "brick", None, (1, 1, 1), PLAIN, 0.0
@@ -49,7 +49,8 @@ def module(name: str, which: str, tint, damage: float, tone_low: bool = False) -
             layer, flag = ("windows" if which == F else "objects"), GLASS; shade = float(RNG.choice([0.25, 0.4, 0.55, 1.0], p=[.4, .3, .2, .1])); color = (shade,) * 3
         elif which == F:
             layer = {"trim_01": "trim", "windows": "windows", "garage": "garage", "brick": "brick", "brick_doors": "doors"}[m]
-            if layer == "brick": color, under, hurt = tint, "concrete", damage
+            if layer == "brick" and coat: layer, color, under, hurt = "plaster", coat, "brick", damage   # old paint on brick
+            elif layer == "brick": color, under, hurt = tint, "concrete", damage
             elif layer == "trim": color = tuple(0.5 + 0.5 * t for t in tint)
             elif layer == "windows": color = (0.82, 0.84, 0.80)
         else:
@@ -72,7 +73,7 @@ def facade(f) -> Chunk:
             if f.style == "inner": names = [n for n in names if not n.startswith(("door_", "window_"))]
             if f.style == "annex" and code == "G": names = [n for n in names if not n.startswith("door_")]
             for name in names:
-                for c in module(name, which, f.tint, damage):
+                for c in module(name, which, f.tint, damage if not f.coat else float(RNG.uniform(.42, .8)) - .12 * level, f.coat):
                     if f.style == "hall" and c.flag[0] == GLASS and code in "TUV": continue   # the hall windows get separate see-through glass
                     if f.style == "inner" and which == F: paint(c, "plaster", "brick", f.tint, damage + 0.12, TWO_TONE)
                     parts.append(place(c, -3.0 * i, 3.0 * level, 0))
@@ -94,7 +95,7 @@ def facade(f) -> Chunk:
 
 def container(item) -> list[Chunk]:
     """Shipping container: corrugated skin, frame, corner castings, doors with locking bars."""
-    length, w, h = (6.06 if item.size == 20 else 12.19), 2.44, 2.59; tint = PAINTS[item.color]; tint = tuple(t * float(RNG.uniform(0.86, 1.08)) for t in tint); hurt = float(RNG.uniform(0.28, 0.52))
+    length, w, h = (6.06 if item.size == 20 else 12.19), 2.44, 2.59; tint = PAINTS[item.color]; tint = tuple(t * float(RNG.uniform(0.86, 1.08)) for t in tint); hurt = float(RNG.uniform(0.10, 0.30) if item.color in ("white", "yellow") else RNG.uniform(0.16, 0.46))
     skin = dict(under="rust", tint=tuple(min(t, 1) for t in tint), damage=hurt); parts = []; hx, hz = length / 2, w / 2
     for s in (1, -1):
         parts.append(place(corrugated(length - 0.3, h - 0.27, **skin), 0, 0.15, s * (hz - 0.03), 0 if s > 0 else 180))
@@ -192,7 +193,7 @@ def hall_shell(x0, x1, z0, z1, eave, ridge) -> list[Chunk]:
 
 def annex_shell(x0, x1, z0, z1, y) -> list[Chunk]:
     """Roof, parapets and the two interiors that link the street with the hall."""
-    white, out = srgb(.66, .64, .57), []; roof = quad([(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)], "bitumen", light=("plane", (0, 1, 0)), density=9, name="annex roof", tint=(1.5, 1.45, 1.4)); out.append(roof)
+    white, out = srgb(.66, .64, .57), []; roof = quad([(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)], "asphalt_fine", tile=4.3, under="bitumen", damage=.45, light=("plane", (0, 1, 0)), density=9, name="annex roof", tint=(.36, .355, .36)); out.append(roof)
     for a, b, tint in ((x0, 3.4, (.80, .74, .68)), (5.6, x1, (.80, .74, .68))): out.append(paint(box(a, b, y, y + .9, z1 - .05, z1, "brick", skip="zxXYy"), None, density=8, light=("box",)))
     def room(a, b, za, zb, h, street_hole, hall_hole):
         inner = dict(light=("box",), density=8)
@@ -271,7 +272,7 @@ def bridge(x0, x1, z0, z1, y) -> list[Chunk]:
 
 
 def roof(x0, x1, z0, z1, y, finish="tar", walk=False) -> list[Chunk]:
-    return [quad([(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)], "bitumen", tint=(1.5, 1.45, 1.4), light=("plane", (0, 1, 0)), density=9 if walk else 3, name="roof")]
+    return [quad([(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)], "asphalt_fine", tile=4.3, under="bitumen", tint=(.36, .355, .36), damage=.42, light=("plane", (0, 1, 0)), density=9 if walk else 3, name="roof")]
 
 
 def yardwall(x0, z0, x1, z1, h) -> list[Chunk]:

@@ -9,13 +9,39 @@ import math
 import numpy as np
 
 import level_parts as parts
-from level_layout import Layout
+import level_sets as sets
+from level_layout import Layout, Solid
 
 RNG = np.random.default_rng(23)
 #: Props that we model ourselves with the tileable surfaces.
 OWN = {"pallet": parts.pallet, "rubble_a": lambda: parts.rubble(24, .8), "rubble_b": lambda: parts.rubble(38, 1.35), "planks_a": lambda: parts.plank_pile(6), "planks_b": lambda: parts.plank_pile(11), "sandbag": parts.sandbag}
 OWN_SIZE = {"pallet": (1.2, .144, .8), "rubble_a": (1.4, .25, 1.4), "rubble_b": (2.4, .3, 2.4), "planks_a": (2.2, .2, .7), "planks_b": (2.2, .36, .7), "sandbag": (.62, .17, .34)}
 SW = .12  # side walk height
+
+
+def place_set(lay: Layout, name: str, x: float, z: float, yaw: float = 0, y: float = 0.0, **options) -> None:
+    """Put a set piece of level_sets into the layout, with its collision."""
+    lay.part("set", name=name, x=x, y=y, z=z, yaw=yaw, **options); c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    for bx, by, bz, w, h, d, surface in sets.SETS[name][1]: lay.solids.append(Solid(x + bx * c + bz * s, y + by, z - bx * s + bz * c, w, h, d, yaw, surface))
+
+
+def _set_pieces(lay: Layout) -> None:
+    """Large things that give every space its own shape. They fill the widest gaps in the cover."""
+    put = lambda *a, **k: place_set(lay, *a, **k); p = lay.prop; tarp = lambda r, g, b: parts.srgb(r, g, b)
+    # Yard.
+    put("trailer", 4.3, 16.7, -90); put("scaffold", -32.4, 7.06, 0); put("skip", -41.6, 25.0, 78, tint=tarp(.20, .33, .42)); put("cargo", -8.5, 17.7, 82, seed=1); put("cargo", 42.9, 26.6, 92, seed=2, tint=tarp(.24, .33, .42)); put("cargo", -36.6, 10.0, 4, seed=5, tint=tarp(.44, .40, .30))
+    put("pipes", -31.9, 22.7, 1); put("pipes", 15.3, 23.0, -2, rows=3); put("drum", 31.4, 21.0, 20); put("drum", 32.7, 22.7, 102); put("drum", -3.7, 22.3, 32); put("roof_sign", -36, 6.3, 0, 9.15)
+    put("tank", 26.8, 12.3, 5); put("tank", 28.15, 12.45, -7); put("tank", 26.8, 12.3, 11, 1.19, fill=.3); put("tank", -23.2, 10.1, 12); put("tank", -24.6, 10.0, 3); put("heap", 34.6, 20.0, 0, seed=9, r=1.6, h=.7)
+    # Market Street.
+    put("scaffold", -14.5, -24.93, 0, SW, net=tarp(.24, .36, .44)); put("skip", -20.2, -21.2, 5); put("heap", -14.9, -21.4, 0, seed=4); put("heap", 13.0, -21.2, 0, seed=7, r=2.1, h=1.0); put("gabion", .4, -18.0, 90); put("gabion", 3.0, -21.5, 2)
+    put("cargo", -40.4, -19.4, 96, seed=4); put("drum", 23.4, -19.9, 40); put("drum", -28.6, -18.4, 70); put("gabion", 40.3, -21.0, 90, n=1)
+    # Alleys and court.
+    put("skip", -23.4, -7.4, 86, tint=tarp(.30, .36, .30)); put("reels", 28.6, -13.0, 4); put("tank", 31.0, 13.2, 30, fill=.8); put("pipes", 26.2, -1.9, 88, rows=2, length=4.0); put("heap", -8.6, -30.4, 0, seed=12, r=1.3, h=.6); put("cargo", 40.0, -32.4, 2, seed=8)
+    # Roofs, and wires over the alleys.
+    put("cargo", 13.6, -11.6, 88, 3, seed=11, w=2.2, d=1.4, h=1.15); put("tank", 21.9, -8.9, 4, 3, fill=.4); put("tank", -14.2, -8.9, -5, 3); put("cargo", -39.0, -11.6, 4, 3, seed=13, tint=tarp(.24, .33, .42)); put("drum", -33.4, -6.4, 15, 3)
+    for a, b, sag in (((-27, 5.6, 5.4), (-18, 6.6, 3.8), .5), ((-27, 7.4, .6), (-18, 5.2, -1.4), .6), ((-27, 4.4, -1.4), (-18, 7.2, -4.4), .5), ((24, 6.4, 8.6), (34, 7.2, 5.6), .6), ((24, 5.6, -2.2), (34, 8.0, -3.6), .7), ((24, 7.0, -5.6), (34, 5.4, -8.4), .5), ((-10, 5.4, -27), (-6.5, 6.2, -27.8), .3), ((11.5, 6.6, -28), (15, 5.6, -27.2), .3)): lay.cables.append((a, b, sag))
+    # Hall.
+    put("conveyor", -9.8, -.7, 0); put("press", 10.0, -2.6, 0); put("press", 15.6, 4.3, 180, tint=tarp(.40, .42, .40)); put("reels", -14.2, 6.1, 90); put("cargo", 19.1, -1.3, 8, seed=6, tint=tarp(.42, .38, .30))
 
 
 def dress(lay: Layout) -> Layout:
@@ -50,7 +76,6 @@ def dress(lay: Layout) -> Layout:
                 for row in (-.16, .16) if r < rows - 1 else (0,): p("sandbag", x + d * c + row * s, z - d * s + row * c, yaw + RNG.normal(0, 5), y + .145 * r, scale=float(RNG.uniform(.95, 1.06)))
         lay.solids.append(parts_solid(x, y, z, n * .56, rows * .15, .62, yaw, "dirt"))
 
-    from level_layout import Solid
     def parts_solid(x, y, z, w, h, d, yaw, surface): return Solid(x, y, z, w, h, d, yaw, surface)
 
     # ------------------------------------------------------------ container yard
@@ -84,14 +109,14 @@ def dress(lay: Layout) -> Layout:
     p("shelf_wide", 1.6, 9.0, 180); p("shelf_wide", 4.1, 9.0, 180); p("rack", 7.0, 9.1, 180); p("rack", 8.0, 9.1, 178); p("shelf_tall", 9.2, 9.15, 180)
     for x, y, name in ((-15.9, .62, "cardboard"), (-15.2, .62, "tote_black"), (-15.6, 1.3, "cardboard"), (-14.9, 1.3, "cardboard"), (-13.3, .62, "tote_blue"), (-12.6, 1.3, "cardboard"), (1.1, 1.3, "cardboard"), (1.8, 1.3, "tote_blue"), (4.4, .62, "cardboard"), (3.7, 1.3, "toolbox")): p(name, x, 9.05, RNG.uniform(-10, 10) + (90 if name == "tote_blue" else 0), y)
     p("drill", -1.6, 8.7, 180); p("desk", -3.6, 8.9, 180); p("vice", -4.3, 8.75, 170, .79); p("toolbox", -3.2, 8.9, 190, .79); p("tool_cart", -.2, 7.9, 60); p("stool", -3.4, 8.0, 20); p("can", -2.8, 8.7, 0, .79); p("oil_tin", -3.9, 9.1, 30, .79)
-    p("cart", 1.2, 6.3, 24); p("tote_black", 1.2, 6.3, 24, .3); p("utility_blue", 4.0, 2.5, 0); p("powerbox", 4.0, 2.95, 0, 1.45); p("compressor", -11.2, 4.9, 12); p("welder", 9.9, 3.3, 150); p("hand_truck", -14.9, 5.6, 200)
+    p("cart", 1.2, 6.3, 24); p("tote_black", 1.2, 6.3, 24, .3); p("utility_blue", 4.0, 2.5, 0); p("powerbox", 4.0, 2.95, 0, 1.45); p("compressor", -11.2, 4.9, 12); p("welder", 9.9, 3.3, 150); p("hand_truck", -12.0, 8.9, 200)
     for x, z, yaw, kind in ((-7.6, 3.9, 90, 0), (-4.6, -1.6, 4, 1), (7.4, -1.0, 88, 1), (13.4, 2.8, 8, 0), (17.9, 5.6, 94, 1), (-14.6, -1.4, 85, 0)): p("barrier_striped" if kind == 0 else "barrier", x, z, yaw)
     top = pallets(-1.4, 3.6, 1, 6); bags(-1.4, 3.6, 5, 6, top); top = pallets(-2.9, 3.9, 1, -4); bags(-2.9, 3.9, 3, -4, top); pallets(-1.2, 1.9, 8, 86)
     p("crate_long", 8.6, 5.6, 12); p("crate_long", 8.6, 5.6, 5, .46); p("crate_long", 9.9, 5.8, 84); p("crate_green", 7.4, 5.5, 32); p("crate_green", 7.35, 5.52, 24, .3)
     p("crate_chest", 14.8, -1.9, 0); p("crate_chest", 15.5, -1.8, 7); p("crate_chest", 15.1, -1.85, 95, .46); p("crate_wood", 1.8, -2.3, 14); p("crate_wood", 1.75, -2.3, 28, .35); p("crate_wood", 2.8, -2.2, -20)
     for x, z in ((-12.6, 1.8), (-13.2, 2.4), (12.7, 6.7), (13.4, 6.4), (13.1, 7.2), (20.8, -1.8), (21.4, -2.2)): p(("barrel_steel", "barrel_blue")[int(RNG.integers(0, 2))], x, z, RNG.uniform(0, 360), dynamic=True)
     p("barrel_red", 5.9, 1.9, 30, dynamic=True, explosive=True); p("barrel_red", 12.1, 7.4, 0)
-    cluster("cardboard", ((-9.6, -1.2), (-9.1, -.8), (18.4, 1.3), (18.9, 1.7), (4.8, -2.9)), dynamic=True); cluster("tyre", ((11.4, .1), (-16.5, 6.6)), dynamic=True)
+    cluster("cardboard", ((-9.6, -.7), (-7.4, -.66)), .87, dynamic=True); cluster("cardboard", ((16.6, 1.3), (17.1, 1.8), (4.8, -2.9)), dynamic=True); cluster("tyre", ((11.4, .1), (-16.5, 6.6)), dynamic=True)
     p("extinguisher", -7.0, 9.3, 180); p("extinguisher", 23.1, -1.4, -90); p("ladder", -16.9, 3.6, 90, 0, pitch=-14); p("spade", -17.2, 4.7, 90, .5, pitch=-12); p("broom", 10.4, 9.2, 180, 0); p("trashcan_rust", 11.0, 9.0, 0); p("trashcan_rust", 23.0, 7.6, 60)
     p("sofa", 20.6, 7.9, 200); p("tv", 22.7, 4.6, -90, .8); p("desk", 22.6, 4.9, -90); p("chair_plastic", 21.5, 4.6, 100); p("chair_plastic", 19.4, 6.6, 20)
     for x in (-15, -9, -3, 3, 9, 15, 21): p("lamp_hang", x, -1.6, 0, 7.95); p("lamp_hang", x, 5.2, 0, 7.95)
@@ -126,7 +151,7 @@ def dress(lay: Layout) -> Layout:
         for i, name in enumerate(("crate_plastic_red", "crate_plastic_pink", "wicker", "cardboard")):
             if name != "wicker": p(name, x - .9 + i * .6, z - .05, RNG.uniform(-8, 8) + (0 if i < 2 else 90), SW + .9)
         p("crate_plastic_pink", x + .8, z + .15, 8, SW + .9); p("crate_plastic_red", x - 1.0, z + .95, RNG.uniform(-30, 30), SW); p("crate_plastic_red", x - 1.0, z + .95, RNG.uniform(-30, 30), SW + .26); p("tote_blue", x + 1.1, z - .3, 90, SW)
-    for x, width, colors in ((-41.5, 2.7, ((.24, .34, .44), (.80, .77, .68))), (-20.5, 2.7, ((.62, .20, .16), (.80, .76, .66))), (-13.0, 2.7, ((.26, .40, .32), (.80, .76, .66))), (-5.0, 2.7, ((.66, .46, .16), (.80, .76, .66))), (10.0, 2.7, ((.24, .34, .44), (.80, .77, .68))), (28.5, 2.7, ((.62, .20, .16), (.78, .74, .64))), (37.5, 2.7, ((.24, .38, .30), (.80, .76, .66)))):
+    for x, width, colors in ((-41.5, 2.7, ((.24, .34, .44), (.80, .77, .68))), (-20.5, 2.7, ((.62, .20, .16), (.80, .76, .66))), (-5.0, 2.7, ((.66, .46, .16), (.80, .76, .66))), (10.0, 2.7, ((.24, .34, .44), (.80, .77, .68))), (28.5, 2.7, ((.62, .20, .16), (.78, .74, .64))), (37.5, 2.7, ((.24, .38, .30), (.80, .76, .66)))):
         lay.part("awning", x=x, z=-24.94, width=width, y=2.95 + SW, colors=colors)
     # Shutters in the shop bays marked s / S, with signs above.
     shop = [(-25, "wDsSwsd"), (-10, "sSdSw"), (11.5, "WsDSsW"), (30, "SdSwS"), (45, "sDsWs")]; sign = 0
@@ -145,7 +170,7 @@ def dress(lay: Layout) -> Layout:
     for x in (-37.5, -19.0, -2.2, 16.5, 31.0): p("lamp_post", x, -22.75, 90, SW, scale=1.25)
     for x in (-30.5, -8.0, 23.0): p("lamp_post", x, -15.6, 90, SW, scale=1.25)
     for x, z in ((-39.4, -24.3), (-23.6, -24.4), (1.4, -24.4), (25.2, -24.3), (-1.6, -14.4), (17.8, -14.5)): p("trashcan" if RNG.random() < .5 else "trashcan_rust", x, z, RNG.uniform(0, 360), SW); p("trashbag", x + .62, z + .08, RNG.uniform(0, 360), SW); p("trashbag", x + .95, z - .12, RNG.uniform(0, 360), SW, scale=.85)
-    for x, z, yaw in ((-17.6, -23.5, 60), (-15.6, -23.4, -40), (8.0, -23.6, 80), (34.4, -23.5, 10)): p("bistro", x, z, yaw, SW)
+    for x, z, yaw in ((8.0, -23.6, 80), (34.4, -23.5, 10)): p("bistro", x, z, yaw, SW)
     p("hydrant", -10.4, -22.8, 0, SW); p("hydrant", 22.0, -15.0, 180, SW); p("utility_green", -22.8, -24.7, 0, SW); p("utility_blue", 14.6, -14.35, 180, SW); p("utility_green", 40.0, -24.7, 0, SW); p("payphone", -9.4 + 21.0, -24.88, 0, SW + 1.35)
     p("bench", -35.6, -15.0, 180, SW); p("bench", 2.6, -15.0, 180, SW); p("bench", 36.0, -24.4, 0, SW); p("picnic", -39.8, -16.0 + .9, 90, SW); p("planter", -36.6, -24.5, 0, SW); p("planter", 3.0, -24.6, 0, SW); p("planter", 27.2, -24.5, 0, SW)
     for x in (-36.6, 3.0, 27.2): lay.plants.append(("rooibos", x, SW + .3, -24.5, RNG.uniform(0, 360), .75))
@@ -193,6 +218,7 @@ def dress(lay: Layout) -> Layout:
     for x, z, yaw in ((-52, -18.6, 84), (-56, -20.8, 95), (53, -17.6, 92), (57.5, -20.6, 86)): p("car", x, z, yaw)
     for x, z in ((49, 34), (-48, 36), (12, 38), (-15, 40), (31, 41)): p("pole", x, z, 90)
 
+    _set_pieces(lay)
     _ground_decals(lay, ground, decal)
     _scatter(lay, ground)
     return lay
@@ -241,6 +267,7 @@ def _ground_decals(lay: Layout, ground, decal) -> None:
     for name, x, y, z, normal, w, h in (("spray0", -18.03, 1.7, 7.6, (-1, 0, 0), 2.4, 1.2), ("spray1", -26.97, 1.6, 6.0, (1, 0, 0), 2.0, 1.0), ("spray2", 33.97, 1.8, -5.0, (-1, 0, 0), 2.6, 1.3), ("spray3", -30.0, 1.6, 7.03, (0, 0, 1), 2.4, 1.2), ("spray0", 21.2, 1.7, -34.97, (0, 0, 1), 2.6, 1.3), ("spray2", -12.6, 1.6, -34.97, (0, 0, 1), 2.4, 1.2), ("spray1", 1.0, 1.5, 32.0, (0, 0, -1), .1, .1)): decal(name, x, y, z, normal, w, h, RNG.normal(0, 2))
     for name, x, y, z, normal, s in (("warn1", -26.9, 2.2, 4.8, (1, 0, 0), .34), ("warn3", -6.4, 2.6, 10.03, (0, 0, 1), .55), ("warn0", 18.6, 2.6, 10.03, (0, 0, 1), .55), ("warn1", 33.95, 2.0, 1.1, (-1, 0, 0), .34), ("round", -18.04, 2.3, 3.3, (-1, 0, 0), .55), ("warn2", 24.04, 2.4, 3.4, (1, 0, 0), .4), ("round", 11.4, 2.3, -14.06, (0, 0, -1), .55)): decal(name, x, y, z, normal, s, s)
     for i, (x, z, normal) in enumerate(((-16.4, -14.03, (0, 0, -1)), (-15.7, -14.03, (0, 0, -1)), (3.1, -14.03, (0, 0, -1)), (3.8, -14.03, (0, 0, -1)), (4.5, -14.03, (0, 0, -1)), (-18.03, -9.6, (-1, 0, 0)), (-18.03, -10.3, (-1, 0, 0)), (34 - .03, -12.6, (-1, 0, 0)))): decal(f"poster{i % 6}", x, 1.7, z, normal, .56, .84, RNG.normal(0, 2.5))
+    for name, x, y, z, normal, w in (("mural0", 8.5, 1.72, -14.05, (0, 0, -1), 4.0), ("mural1", -8.0, 1.75, -14.05, (0, 0, -1), 2.7), ("mural2", -44.95, 1.75, 12.5, (1, 0, 0), 4.4), ("mural1", 34 - .04, 3.6, 7.6, (-1, 0, 0), 3.4), ("mural2", 12.6, .5, 12.64, (0, 0, 1), 3.0), ("mural0", -9.98, 7.4, -28.0, (1, 0, 0), 4.4), ("mural0", 15 - .02, 7.4, -28.0, (-1, 0, 0), 4.4)): decal(name, x, y, z, normal, w, w * .3, 0, (.86, .84, .76))
     # Shipping marks.
     for c in lay.containers:
         length = 6.06 if c.size == 20 else 12.19; a = math.radians(c.yaw); tint = (.86, .85, .80) if c.color not in ("white", "yellow") else (.12, .13, .15)

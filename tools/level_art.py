@@ -18,6 +18,7 @@ import level_kit as kit
 import level_layout as layout
 import level_mesh as mesh
 import level_parts as parts
+import level_sets as sets
 from level_textures import noise
 
 LOG = logging.getLogger("level.art")
@@ -38,6 +39,7 @@ def structures(lay) -> tuple[list, list]:
                   stall=parts.stall, awning=parts.awning, pennants=parts.pennants, laundry=parts.laundry, ladder=parts.ladder, pipebridge=parts.pipebridge)
     for kind, kw in lay.parts:
         if kind in single: out += single[kind](**kw)
+        elif kind == "set": out += sets.build(**kw)
         elif kind == "fence": fence(lay, **kw)
         elif kind == "escape": escape(lay, **kw)
     out += parts.pavement(-75, -6.5, -25, -22.4, -22.4) + parts.pavement(-6.5, 75, -25, -22.4, -22.4) + parts.pavement(-75, 75, -16, -14, -16)
@@ -89,7 +91,7 @@ def ground(control: np.ndarray, lay) -> mesh.Chunk:
     hidden = np.zeros(nx * nz, bool); cx, cz = xx[:-1, :-1].ravel() + .5, zz[:-1, :-1].ravel() + .5
     for s in lay.solids:
         if s.yaw == 0 and s.y == 0 and s.h > 2.5 and not s.clip and s.surface in ("brick", "plaster"): hidden |= (abs(cx - s.x) < s.w / 2 - .6) & (abs(cz - s.z) < s.d / 2 - .6)
-    hidden |= (cz > -24.6) & (cz < -22.7) | (cz > -15.7) & (cz < -14.3)
+    hidden |= (cz > -24.6) & (cz < -23.4) | (cz > -14.7) & (cz < -14.3)  # the row under the curb stays, or the sky shows between the stones
     keep = ~hidden; tri = np.concatenate([np.stack([a, d, e], 1)[keep], np.stack([a, e, b], 1)[keep]]); c = mesh.make(pos, np.tile([0, 1.0, 0], (len(pos), 1)), pos[:, [0, 2]], tri, "asphalt", light=("plane", (0, 1, 0)), density=11.5, name="ground")
     return c
 
@@ -183,7 +185,7 @@ def add_prop_solids(lay) -> None:
 
 def dressed_layout():
     """Layout with props and their collision, the same for the data and the art stage."""
-    parts.RNG = np.random.default_rng(11); dressing.RNG = np.random.default_rng(23); lay = dressing.dress(layout.build()); add_prop_solids(lay)
+    parts.RNG = np.random.default_rng(11); sets.RNG = np.random.default_rng(77); dressing.RNG = np.random.default_rng(23); lay = dressing.dress(layout.build()); add_prop_solids(lay)
     return lay
 
 

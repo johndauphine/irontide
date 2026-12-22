@@ -56,6 +56,7 @@ class Facade:
     crown: bool = True
     far: bool = False
     style: str = ""
+    coat: tuple | None = None   # tint of old paint over the brick
 
 
 @dataclass
@@ -158,9 +159,9 @@ def factory(lay: Layout) -> None:
     lay.facades.append(Facade("factory", 24, -8, 90, ["wpGgpw", "wUUUUw", "wVVVVw"], tint=(0.92, 0.84, 0.80), style="hall"))
     lay.facades.append(Facade("factory", -18, -8, 180, ["..............", "wwwwwwwOwwwwww", "mmmmmmmmmmmmmm"], tint=(0.92, 0.84, 0.80), style="hall", y=0))
     # Annex, street front.
-    lay.facades.append(Facade("factory", -18, -14, 180, ["dSspOsWSGgsSpw"], tint=(0.80, 0.74, 0.68), style="annex"))
-    lay.facades.append(Facade("factory", -18, -8, -90, ["wp"], tint=(0.80, 0.74, 0.68), style="annex"))
-    lay.facades.append(Facade("factory", 24, -14, 90, ["pw"], tint=(0.80, 0.74, 0.68), style="annex"))
+    lay.facades.append(Facade("factory", -18, -14, 180, ["dSspOsWSGgsSpw"], tint=(0.80, 0.74, 0.68), style="annex", coat=(.50, .60, .56)))
+    lay.facades.append(Facade("factory", -18, -8, -90, ["wp"], tint=(0.80, 0.74, 0.68), style="annex", coat=(.50, .60, .56)))
+    lay.facades.append(Facade("factory", 24, -14, 90, ["pw"], tint=(0.80, 0.74, 0.68), style="annex", coat=(.50, .60, .56)))
     lay.part("hall_shell", x0=-18, x1=24, z0=-8, z1=10, eave=9.0, ridge=11.6)
     lay.part("annex_shell", x0=-18, x1=24, z0=-14, z1=-8, y=ROOF_Y)
 
@@ -226,12 +227,12 @@ def factory(lay: Layout) -> None:
 
 def west_block(lay: Layout) -> None:
     """Pump house: a low part with a usable roof and a tall part, west of the alley."""
-    tint = (0.78, 0.76, 0.72)
-    lay.facades.append(Facade("factory", -45, -14, 180, ["pSwdSw"], tint=tint, style="pump"))       # street side
-    lay.facades.append(Facade("factory", -27, -14, 90, ["wpdp"], tint=tint, style="pump"))
-    lay.facades.append(Facade("factory", -27, 7, 0, ["pwppGg", "wcwwcw", "cwwcwc"], tint=(0.86, 0.70, 0.60), style="pump"))
-    lay.facades.append(Facade("factory", -27, -2, 90, ["pwd", "wcw", "cwc"], tint=(0.86, 0.70, 0.60), style="pump"))
-    lay.facades.append(Facade("factory", -45, -2, 180, ["......", "wcwwcw", "cwwcwc"], tint=(0.86, 0.70, 0.60), style="pump"))
+    tint = (0.78, 0.76, 0.72); coat = (.86, .80, .68)
+    lay.facades.append(Facade("factory", -45, -14, 180, ["pSwdSw"], tint=tint, style="pump", coat=coat))       # street side
+    lay.facades.append(Facade("factory", -27, -14, 90, ["wpdp"], tint=tint, style="pump", coat=coat))
+    lay.facades.append(Facade("factory", -27, 7, 0, ["pwppGg", "wcwwcw", "cwwcwc"], tint=(0.80, 0.72, 0.64), style="pump"))
+    lay.facades.append(Facade("factory", -27, -2, 90, ["pwd", "wcw", "cwc"], tint=(0.80, 0.72, 0.64), style="pump"))
+    lay.facades.append(Facade("factory", -45, -2, 180, ["......", "wcwwcw", "cwwcwc"], tint=(0.80, 0.72, 0.64), style="pump"))
     lay.box(-45, -27, 0, 3.0, -14, -2, "brick")
     lay.box(-45, -27, 0, 9.5, -2, 7, "brick")
     lay.box(-45, -27, 3.0, 3.9, -14.1, -13.8, "brick")
@@ -246,7 +247,7 @@ def west_block(lay: Layout) -> None:
 
 def east_block(lay: Layout) -> None:
     """Tall warehouse that closes the loading court."""
-    tint = (0.82, 0.74, 0.66)
+    tint = (0.72, 0.68, 0.64)
     lay.facades.append(Facade("factory", 34, 10, -90, ["pGgwpTTd", "wUUwwUUw", "cUUccUUc", "mVVmmVVm"], tint=tint, style="ware"))
     lay.facades.append(Facade("factory", 46, 10, 0, ["wGgw", "wwww", "cwwc", "mccm"], tint=tint, style="ware"))
     lay.facades.append(Facade("factory", 34, -14, 180, ["wSdp", "wwww", "cwwc", "mccm"], tint=tint, style="ware"))
@@ -329,7 +330,8 @@ def gameplay(lay: Layout) -> None:
     v = lambda p, t, fov=68: dict(position=list(p), target=list(t), fov=fov)
     lay.views = {
         "yard": v((-39.5, 1.7, 12.2), (-8, 2.6, 21)),
-        "street": v((-37, 1.7, -17.5), (10, 3.6, -21.5)),
+        "street": v((-31.5, 1.7, -16.4), (10, 3.4, -21.5)),
+        "spawn": v((-9.4, 1.7, 15.3), (8, 2.6, 11.5)),
         "factory": v((-15.8, 1.7, 7.8), (12, 2.4, -3)),
         "alley": v((-22.2, 1.7, 8.8), (-22.4, 3.0, -20)),
         "rooftop": v((-15.5, 4.7, -10.4), (14, 3.2, -19)),

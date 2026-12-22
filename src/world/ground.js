@@ -35,14 +35,18 @@ const GROUND = /* glsl */`
   vec3 control = texture2D( controlMap, ( at - controlArea.xy ) * controlArea.zw ).rgb;
   GroundLayer g = groundLayer( at, dx, dy, LAYER_ASPHALT, 3.2, 0.0 );
   // A second copy, turned and scaled, hides the repetition.
-  float other = smoothstep( 0.40, 0.60, mid.g * 0.6 + broad.r * 0.4 );
-  if ( other > 0.01 ) g = groundMix( g, groundLayer( at + 7.3, dx, dy, LAYER_ASPHALT_FINE, 3.7, 0.9 ), other, 0.5 );
-  g.colour *= vec3( 0.66, 0.66, 0.67 );
+  float other = smoothstep( 0.35, 0.65, mid.g * 0.6 + broad.r * 0.4 );
+  if ( other > 0.01 ) {
+    GroundLayer newer = groundLayer( at + 7.3, dx, dy, LAYER_ASPHALT_FINE, 3.7, 0.9 );
+    newer.colour *= vec3( 0.50, 0.51, 0.51 ); // about the tone of the old layer, or the mix looks like camouflage
+    g = groundMix( g, newer, other, 0.7 );
+  }
+  g.colour *= vec3( 0.88, 0.87, 0.90 );
   if ( control.r > 0.01 ) {
     GroundLayer slab = groundLayer( at, dx, dy, LAYER_SLAB, 3.4, 0.0 );
     GroundLayer slabOther = groundLayer( at + 11.7, dx, dy, LAYER_SLAB, 4.6, 1.5708 );
     slab = groundMix( slab, slabOther, smoothstep( 0.42, 0.58, mid.r ), 0.4 );
-    slab.colour *= vec3( 0.60, 0.575, 0.53 );
+    slab.colour = mix( vec3( 0.30, 0.295, 0.285 ), slab.colour, 0.6 ) * vec3( 0.60, 0.575, 0.53 );
     // Expansion joints every 4 m, filled with dirt.
     vec2 joint = abs( fract( at / 4.0 ) - 0.5 ) * 4.0; vec2 wide = max( fwidth( at ), 0.004 );
     float seam = max( smoothstep( 1.985 - wide.x, 1.99 + wide.x, joint.x ), smoothstep( 1.985 - wide.y, 1.99 + wide.y, joint.y ) );

@@ -31,7 +31,7 @@ SRGB, LINEAR = "R8G8B8_SRGB", "R8G8B8_UNORM"
 
 # name: (source, neutral tone or None, metalness, metres per tile)
 ARCH = [
-    ("brick", "kit:modular_factory_facade_brick", None, 0.0, 3.0), ("trim", "kit:modular_factory_facade_trim_01", None, 0.0, 3.0),
+    ("brick", "kit:modular_factory_facade_brick", "sober", 0.0, 3.0), ("trim", "kit:modular_factory_facade_trim_01", None, 0.0, 3.0),
     ("windows", "kit:modular_factory_facade_windows", None, 0.0, 3.0), ("doors", "kit:modular_factory_facade_doors", None, 0.0, 3.0),
     ("garage", "kit:modular_factory_facade_garage", None, 0.3, 3.0), ("objects", "kit:modular_urban_apartments_facade_objects", None, 0.0, 3.0),
     ("trim_a", "kit:modular_urban_apartments_facade_trim_01", "terracotta", 0.0, 3.0), ("trim_b", "kit:modular_urban_apartments_facade_trim_02", None, 0.0, 3.0),
@@ -91,6 +91,9 @@ def arch_layer(index: int) -> list:
         # The kit paints its plaster orange. Take that hue out, so that every house can have its own colour.
         red = np.clip((color[..., 0] - color[..., 2] - 0.10) / 0.10, 0, 1)[..., None]
         lum = luminance(color)[..., None]; color = color * (1 - red) + red * lum / 0.47 * 0.74
+    elif neutral == "sober":
+        # Less orange, so that brick, rust and red paint do not melt into one colour.
+        lum = luminance(color)[..., None]; color = (lum + (color - lum) * 0.62) * np.array([0.97, 0.96, 0.95], "f4")
     height = load(disp, 1024, "L") if disp and disp.exists() else np.asarray(Image.fromarray((luminance(color) * 255).clip(0, 255).astype("u1")).resize((1024, 1024))) / 255.0
     low, high = np.percentile(height, (1, 99)); height = np.clip((height - low) / max(high - low, 1e-3), 0, 1)
     return [color, normal, np.stack([arm[..., 0], arm[..., 1], height], 2)]
@@ -105,8 +108,12 @@ def source_material(source: str, material: str) -> dict:
     def image(slot, mode):
         if not slot: return None
         return Image.open(path.parent / data["images"][data["textures"][slot["index"]]["source"]]["uri"]).convert(mode)
-    return dict(color=image(pbr.get("baseColorTexture"), "RGBA"), normal=image(m.get("normalTexture"), "RGB"), arm=image(pbr.get("metallicRoughnessTexture"), "RGB"),
-                factor=pbr.get("baseColorFactor", [0.5, 0.5, 0.5, 1]), alpha=m.get("alphaMode", "OPAQUE") != "OPAQUE")
+    color, alpha = image(pbr.get("baseColorTexture"), "RGBA"), m.get("alphaMode", "OPAQUE") != "OPAQUE"
+    if alpha and color.getchannel("A").getextrema() == (255, 255):
+        # The mirror holds JPEGs without the alpha map, but the background is black there, so its edge gives the outline.
+        level = np.asarray(color)[..., :3].max(2).astype("f4") / 255; color.putalpha(Image.fromarray((np.clip((level - .055) / .07, 0, 1) * 255).astype("u1")))
+    return dict(color=color, normal=image(m.get("normalTexture"), "RGB"), arm=image(pbr.get("metallicRoughnessTexture"), "RGB"),
+                factor=pbr.get("baseColorFactor", [0.5, 0.5, 0.5, 1]), alpha=alpha)
 
 
 class Pages:
@@ -218,6 +225,10 @@ def drawn_decals() -> dict[str, Image.Image]:
         im = Image.new("RGBA", (1024, 256), (255, 255, 255, 0)); d = ImageDraw.Draw(im); size = 190
         while font("Inter-Black.otf", size).getlength(word) > 980: size -= 6
         d.text((512, 105), word, font=font("Inter-Black.otf", size), fill=(255, 255, 255, 255), anchor="mm"); d.text((512, 226), sub, font=font("Inter-Bold.otf", 44), fill=(255, 255, 255, 255), anchor="mm"); out[f"brand{i}"] = worn(im, 100 + i, 0.42)
+    for i, (word, sub) in enumerate((("SALTWORKS", "HARBOUR DEPOT  -  EST. 1911"), ("GATE 2", "ALL GOODS REPORT TO OFFICE"), ("KEEP CLEAR", "CRANE MOVEMENT OVERHEAD"))):
+        im = Image.new("RGBA", (1024, 256), (255, 255, 255, 0)); d = ImageDraw.Draw(im); size = 176
+        while font("Inter-Black.otf", size).getlength(word) > 980: size -= 6
+        d.text((512, 100), word, font=font("Inter-Black.otf", size), fill=(255, 255, 255, 255), anchor="mm"); d.text((512, 218), sub, font=font("Inter-Bold.otf", 42), fill=(255, 255, 255, 255), anchor="mm"); out[f"mural{i}"] = worn(im, 160 + i, .55)
     # Spray paint: soft strokes with drips.
     rng = np.random.default_rng(8)
     for i, (word, ink) in enumerate((("TIDE 9", (30, 30, 34)), ("no salt", (170, 40, 34)), ("KRAB", (214, 210, 200)), ("EXIT ->", (190, 60, 30)))):
@@ -321,6 +332,7 @@ def main(table_only: bool = False) -> None:
                 paste(color, m["color"], x, y, size, srgb); paste(normal, m["normal"], x, y, size, (0.5, 0.5, 1)); paste(arm, m["arm"], x, y, size, (1, 0.5, 0))
                 if cut and not m["alpha"]: color[y:y + size, x:x + size, 3] = 1
             if cut:
+                color[0, 0, 3] = 0  # a fully opaque page would be stored without alpha and not fit into the array
                 half = np.asarray(Image.fromarray((normal * 255).astype("u1")).resize((512, 512), Image.LANCZOS)) / 255.0
                 jobs += [(save(fill_transparent(color), WORK / f"cut{page:02}_c.png"), f"cut{page:02}_c", "R8G8B8A8_SRGB", 200, False), (save(np.dstack([half[..., :2], arm[..., 1]]), WORK / f"cut{page:02}_n.png"), f"cut{page:02}_n", LINEAR, 190, False)]
             else:
