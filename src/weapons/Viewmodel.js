@@ -115,9 +115,9 @@ export class Viewmodel {
       anchors[name] = new Anchor(space, position, quaternion, pose);
     };
     const all = [true, true, true, true, true];
-    add('grip', 'gun', d.right, 1, this.right, { closed: POSES.grip, solve: [true, false, true, true, true] });
+    add('grip', 'gun', d.right, 1, this.right, { closed: POSES.grip, solve: [false, false, true, true, true] });
     const { left } = d;
-    if (d.kind === 'pistol') add('guard', 'gun', left, -1, this.left, { closed: POSES.guard, solve: all });
+    if (d.kind === 'pistol') add('guard', 'gun', left, -1, this.left, { closed: POSES[left.pose ?? 'guard'], solve: [!left.pose, true, true, true, true] });
     else { add('guard', left.on === 'pump' ? 'pump' : 'gun', left, -1, this.left, { closed: POSES.guard, solve: all }); anchors.pump = anchors.guard; }
     anchors.support = anchors.guard;
     if (d.leftMag) add('mag', 'mag', d.leftMag, -1, this.left, { closed: POSES.mag, solve: all, which: 'magazine' });
@@ -144,7 +144,7 @@ export class Viewmodel {
     }
     if (d.kind === 'marksman') {
       const [x, y, z] = d.handle;
-      add('bolt', 'boltlift', { at: [x + 0.020, y + 0.006, z + 0.014], fingers: [-0.52, 0.34, -0.78], back: [0.46, 0.88, 0.08] }, 1, this.right, { closed: POSES.bolt });
+      add('bolt', 'boltlift', { at: [x + 0.016, y - 0.004, z + 0.018], fingers: [-0.40, 0.50, -0.77], back: [0.80, 0.60, -0.03] }, 1, this.right, { closed: POSES.bolt });
     }
     // Free anchors in the player's own space.
     add('low', 'view', { at: [-0.17, -0.42, -0.08], fingers: [0.35, 0.25, -0.90], back: [-0.85, 0.35, -0.35] }, -1, this.left, { closed: POSES.relaxed });
