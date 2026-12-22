@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Weapon bench</title>
+<style>body{margin:0;background:#222}</style><canvas id="c"></canvas>
+<script type="module">
+/** Bench for weapon assets: orthographic views with a 5 cm grid. Used by tools/capture.py --page sandbox/weapons.html. */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight); renderer.toneMapping = THREE.AgXToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8d949c);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new THREE.DirectionalLight(0xffe2bd, 3); sun.position.set(-1, 2, 1.4); scene.add(sun);
+let camera = new THREE.OrthographicCamera();
+let model = null; let grid = null;
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const step = () => {};
+window.__game = {
+  ready: true, THREE, scene, step, renderer, logs: () => [],
+  async load(url) { if (model) scene.remove(model); model = (await loader.loadAsync(url)).scene; scene.add(model); return model; },
+  /** side: 'left' | 'right' | 'top' | 'front' | 'back'; centre [x,y,z]; width metres */
+  ortho(side, centre, width) {
+    const h = width * innerHeight / innerWidth;
+    camera = new THREE.OrthographicCamera(-width / 2, width / 2, h / 2, -h / 2, 0.01, 10);
+    const d = { left: [-3, 0, 0], right: [3, 0, 0], top: [0, 3, 0], front: [0, 0, -3], back: [0, 0, 3] }[side];
+    if (side === 'top') camera.up.set(1, 0, 0);
+    camera.position.set(centre[0] + d[0], centre[1] + d[1], centre[2] + d[2]); camera.lookAt(...centre);
+    if (grid) scene.remove(grid);
+    const points = [];
+    for (let i = -20; i <= 20; i += 1) { const t = i * 0.05; points.push(0, t, -1, 0, t, 1, 0, -1, t, 0, 1, t); }
+    grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)),
+      new THREE.LineBasicMaterial({ color: 0xff3010, depthTest: false, transparent: true, opacity: 0.35 }));
+    if (side === 'left' || side === 'right') scene.add(grid);
+  },
+  view(position, target, fov = 40) { if (grid) scene.remove(grid); camera = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.01, 20); camera.position.set(...position); camera.lookAt(...target); },
+  render() { renderer.render(scene, camera); },
+};
+</script>
