@@ -1,0 +1,479 @@
+/**
+ * Everything between the lit HDR image and the canvas.
+ *
+ *   scene (full, 32-bit HDR + depth)
+ *     -> occlusion + light shafts (half) -> depth-aware blur (half)
+ *     -> bloom chain (half to 1/64 and back) -> exposure meter (1 pixel)
+ *     -> composite (full): motion blur, depth of field, occlusion, shafts, bloom, exposure, tone curve, grade
+ *     -> SMAA (3 passes, touches edges only) or FXAA inside the last pass
+ *     -> finish (canvas size): sharpening, colour fringes, vignette, grain, damage effects
+ */
+import * as THREE from 'three';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { Pass, colorTarget } from './fullscreen.js';
+import { shared } from './chunks.js';
+import { THIN } from './shadows.js';
+import { SKY_RADIANCE, SUN_INTENSITY, VIEW_DEPTH_RANGE } from './lighting.js';
+import { SUN_COLOR } from '../shared/constants.js';
+
+const HDR = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type };
+const BLOOM_LEVELS = 6;
+
+/** Depth helpers. The first-person model lives in the front slice of the depth range. */
+const DEPTH = /* glsl */`
+#define GUN ${VIEW_DEPTH_RANGE.toFixed(3)}
+uniform sampler2D depthMap;
+uniform vec4 lens; // near, far, tan(half fov) * aspect, tan(half fov)
+uniform vec2 gunLens; // near, far of the first-person camera
+float metres( float depth ) {
+  if ( depth < GUN ) { depth /= GUN; return gunLens.x * gunLens.y / ( gunLens.y - depth * ( gunLens.y - gunLens.x ) ); }
+  return lens.x * lens.y / ( lens.y - depth * ( lens.y - lens.x ) );
+}
+float noise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
+`;
+
+const OCCLUSION = /* glsl */`
+${DEPTH}
+uniform vec2 texel; // of the full-size depth
+uniform mat4 viewToWorld, sunMatrix;
+uniform vec4 sun; // direction in view space, w: shafts on
+uniform float strength;
+uniform sampler2DShadow sunMap;
+vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * lens.zw * z, - z ); }
+vec3 fetch( vec2 at ) { return place( at, metres( textureLod( depthMap, at, 0.0 ).x ) ); }
+void main() {
+  float depth = textureLod( depthMap, uv, 0.0 ).x;
+  float z = metres( depth );
+  float grain = noise( gl_FragCoord.xy );
+  float open = 1.0;
+  vec3 p = place( uv, z );
+  if ( strength > 0.0 && depth >= GUN && depth < 1.0 && z < 70.0 ) {
+    // Normal from the nearer neighbour on each axis, which keeps silhouettes clean.
+    vec3 r = fetch( uv + vec2( texel.x, 0.0 ) ) - p, l = p - fetch( uv - vec2( texel.x, 0.0 ) );
+    vec3 u = fetch( uv + vec2( 0.0, texel.y ) ) - p, d = p - fetch( uv - vec2( 0.0, texel.y ) );
+    vec3 n = normalize( cross( abs( r.z ) < abs( l.z ) ? r : l, abs( u.z ) < abs( d.z ) ? u : d ) );
+    p += n * z * 0.002;
+    float reach = 0.75;
+    vec2 size = clamp( reach / ( z * lens.zw * 2.0 ), vec2( 0.004 ), vec2( 0.16 ) );
+    float sum = 0.0;
+    for ( int i = 0; i < 10; i ++ ) {
+      float k = ( float( i ) + grain ) / 10.0;
+      float a = float( i ) * 2.399963 + grain * 6.2831853;
+      vec2 at = uv + vec2( cos( a ), sin( a ) ) * size * ( 0.04 + 0.96 * k * k );
+      float other = textureLod( depthMap, at, 0.0 ).x;
+      if ( other < GUN ) continue;
+      vec3 v = place( at, metres( other ) ) - p;
+      float dd = dot( v, v );
+      sum += max( dot( v, n ) - 0.015 - 0.0015 * z, 0.0 ) / sqrt( dd + 1e-4 ) * clamp( 1.4 - 1.4 * dd / ( reach * reach ), 0.0, 1.0 ) * ( 0.7 + 0.6 * k );
+    }
+    open = clamp( 1.0 - sum * 0.1 * 2.6, 0.0, 1.0 );
+    open = mix( 1.0, open * open * ( 1.5 - 0.5 * open ), strength * smoothstep( 70.0, 40.0, z ) );
+  }
+  float shaft = 0.0;
+  if ( sun.w > 0.0 ) {
+    float range = min( z, 34.0 );
+    vec3 ray = place( uv, 1.0 );
+    float len = length( ray );
+    float toward = max( dot( ray / len, sun.xyz ), 0.0 );
+    vec4 from = sunMatrix * vec4( viewToWorld[ 3 ].xyz, 1.0 );
+    vec4 to = sunMatrix * ( viewToWorld * vec4( ray * range, 1.0 ) );
+    for ( int i = 0; i < 10; i ++ ) {
+      vec3 c = mix( from.xyz, to.xyz, ( float( i ) + grain ) * 0.1 );
+      shaft += texture( sunMap, c );
+    }
+    // Forward scattering lobe plus a constant part, times optical depth.
+    shaft *= 0.1 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( 0.10 + 0.9 * pow( toward, 5.0 ) );
+  }
+  color = vec4( open, shaft, z, 1.0 );
+}`;
+
+const SMOOTH = /* glsl */`
+uniform sampler2D map;
+void main() {
+  ivec2 at = ivec2( gl_FragCoord.xy );
+  ivec2 last = textureSize( map, 0 ) - 1;
+  float z = texelFetch( map, at, 0 ).z;
+  vec3 sum = vec3( 0.0 );
+  // The noise repeats almost exactly every 4 x 4 pixels, so a box of that size removes it.
+  for ( int y = -2; y < 2; y ++ ) for ( int x = -2; x < 2; x ++ ) {
+    vec3 s = texelFetch( map, clamp( at + ivec2( x, y ), ivec2( 0 ), last ), 0 ).xyz;
+    float w = exp( - abs( s.z - z ) / ( 0.04 * z + 0.02 ) ) + 1e-4;
+    sum += vec3( s.xy, 1.0 ) * w;
+  }
+  color = vec4( sum.xy / sum.z, z, 1.0 );
+}`;
+
+const DOWN = /* glsl */`
+uniform sampler2D map;
+uniform vec2 texel;
+uniform bool first;
+vec3 tap( float x, float y ) { return min( textureLod( map, uv + vec2( x, y ) * texel, 0.0 ).rgb, vec3( 400.0 ) ); }
+float calm( vec3 c ) { return first ? 1.0 / ( 1.0 + max( c.r, max( c.g, c.b ) ) * 0.35 ) : 1.0; }
+void main() {
+  // 13 taps in five overlapping boxes. The first level weights by brightness, so sparks do not flicker.
+  vec3 a = tap( -2.0, 2.0 ), b = tap( 0.0, 2.0 ), c = tap( 2.0, 2.0 ), d = tap( -2.0, 0.0 ), e = tap( 0.0, 0.0 ), f = tap( 2.0, 0.0 );
+  vec3 g = tap( -2.0, -2.0 ), h = tap( 0.0, -2.0 ), i = tap( 2.0, -2.0 ), j = tap( -1.0, 1.0 ), k = tap( 1.0, 1.0 ), l = tap( -1.0, -1.0 ), m = tap( 1.0, -1.0 );
+  vec3 b0 = ( j + k + l + m ) * 0.25, b1 = ( a + b + d + e ) * 0.25, b2 = ( b + c + e + f ) * 0.25, b3 = ( d + e + g + h ) * 0.25, b4 = ( e + f + h + i ) * 0.25;
+  float w0 = 0.5 * calm( b0 ), w1 = 0.125 * calm( b1 ), w2 = 0.125 * calm( b2 ), w3 = 0.125 * calm( b3 ), w4 = 0.125 * calm( b4 );
+  color = vec4( ( b0 * w0 + b1 * w1 + b2 * w2 + b3 * w3 + b4 * w4 ) / ( w0 + w1 + w2 + w3 + w4 ), 1.0 );
+}`;
+
+const UP = /* glsl */`
+uniform sampler2D map, below;
+uniform vec2 texel;
+uniform float spread;
+void main() {
+  vec3 sum = textureLod( below, uv, 0.0 ).rgb * 4.0;
+  sum += ( textureLod( below, uv + vec2( texel.x, 0.0 ), 0.0 ).rgb + textureLod( below, uv - vec2( texel.x, 0.0 ), 0.0 ).rgb + textureLod( below, uv + vec2( 0.0, texel.y ), 0.0 ).rgb + textureLod( below, uv - vec2( 0.0, texel.y ), 0.0 ).rgb ) * 2.0;
+  sum += textureLod( below, uv + texel, 0.0 ).rgb + textureLod( below, uv - texel, 0.0 ).rgb + textureLod( below, uv + vec2( texel.x, - texel.y ), 0.0 ).rgb + textureLod( below, uv + vec2( - texel.x, texel.y ), 0.0 ).rgb;
+  color = vec4( mix( textureLod( map, uv, 0.0 ).rgb, sum / 16.0, spread ), 1.0 );
+}`;
+
+const METER = /* glsl */`
+uniform sampler2D map, before;
+uniform float rate, key, bias;
+void main() {
+  float sum = 0.0, weight = 0.0;
+  for ( int y = 0; y < 8; y ++ ) for ( int x = 0; x < 12; x ++ ) {
+    vec2 at = ( vec2( x, y ) + 0.5 ) / vec2( 12.0, 8.0 );
+    vec2 c = at - vec2( 0.5, 0.45 );
+    float w = exp( - dot( c, c ) * 5.0 );
+    float l = dot( textureLod( map, at, 0.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+    sum += log2( clamp( l, 0.004, 6.0 ) ) * w; weight += w;
+  }
+  // Half of the difference is corrected, so interiors stay darker than the yard.
+  float target = clamp( key * exp2( -0.5 * ( sum / weight - log2( 0.5 ) ) ), 0.55, 2.6 );
+  float last = texelFetch( before, ivec2( 0 ), 0 ).r;
+  color = vec4( last > 0.0 && rate < 1.0 ? mix( last, target, target < last ? rate * 1.8 : rate ) : target );
+}`;
+
+const COMPOSITE_VERTEX = /* glsl */`
+in vec3 position;
+out vec2 uv;
+flat out float exposure;
+uniform sampler2D meter;
+void main() { uv = position.xy * 0.5 + 0.5; exposure = texelFetch( meter, ivec2( 0 ), 0 ).r; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
+
+const COMPOSITE = /* glsl */`
+flat in float exposure;
+${DEPTH}
+uniform sampler2D scene, halfScene, bloom, extra, dirt;
+uniform vec2 size;
+uniform vec4 use; // occlusion or shafts, bloom, motion blur, depth of field
+uniform vec3 sunColor;
+uniform mat4 reproject;
+uniform vec4 pulse; // flash, damage, blur, desaturate
+uniform vec2 focus; // aim 0..1, focus distance
+
+/** Radius of the blur disc in pixels at 1080 lines: near parts of the gun, and a little of the far distance. */
+float disc( float depth ) {
+  float z = metres( depth );
+  if ( depth < GUN ) return focus.x * 15.0 * smoothstep( 0.30, 0.07, z );
+  return focus.x * 1.7 * smoothstep( focus.y * 1.6 + 6.0, focus.y * 3.0 + 45.0, z );
+}
+
+/** Fitted ACES curve (Stephen Hill), after the usual change of primaries. */
+vec3 curve( vec3 c ) {
+  c = mat3( 0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777 ) * c;
+  c = ( c * ( c + 0.0245786 ) - 0.000090537 ) / ( c * ( 0.983729 * c + 0.4329510 ) + 0.238081 );
+  return clamp( mat3( 1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602 ) * c, 0.0, 1.0 );
+}
+
+vec3 grade( vec3 c ) {
+  float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+  c = mix( vec3( l ), c, 0.94 );
+  // Teal-grey shadows against warm highlights, then a small lift: haze never leaves true black.
+  float dark = 1.0 - smoothstep( 0.0, 0.42, l );
+  float light = smoothstep( 0.35, 0.95, l );
+  c *= mix( vec3( 1.0 ), vec3( 0.93, 1.01, 1.08 ), dark );
+  c *= mix( vec3( 1.0 ), vec3( 1.035, 1.0, 0.935 ), light );
+  // Contrast around middle grey, in display space.
+  vec3 s = c * c * ( 3.0 - 2.0 * c );
+  c = mix( c, s, 0.22 );
+  return c * 0.975 + vec3( 0.014, 0.017, 0.020 );
+}
+
+void main() {
+  float depth = textureLod( depthMap, uv, 0.0 ).x;
+  vec3 c = textureLod( scene, uv, 0.0 ).rgb;
+  float jitter = noise( gl_FragCoord.xy );
+  bool gun = depth < GUN;
+
+  if ( use.z > 0.0 && ! gun ) {
+    vec4 was = reproject * vec4( uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0 );
+    vec2 path = ( uv - ( was.xy / was.w * 0.5 + 0.5 ) ) * use.z;
+    float pixels = length( path * size );
+    if ( pixels > 1.0 ) {
+      path *= min( 1.0, 0.028 * size.x / pixels );
+      float weight = 1.0;
+      for ( int i = 0; i < 7; i ++ ) {
+        vec2 at = uv + path * ( ( float( i ) + jitter ) / 7.0 - 0.5 );
+        if ( textureLod( depthMap, at, 0.0 ).x < GUN ) continue;
+        c += textureLod( scene, at, 0.0 ).rgb; weight += 1.0;
+      }
+      c /= weight;
+    }
+  }
+
+  float softness = pulse.z * 9.0;
+  if ( use.w > 0.0 || softness > 0.01 ) {
+    float unit = size.y / 1080.0;
+    float own = max( disc( depth ), softness );
+    float widest = max( focus.x * 15.0, softness );
+    vec3 sum = c; float weight = 1.0;
+    for ( int i = 0; i < 18; i ++ ) {
+      float r = sqrt( ( float( i ) + jitter ) / 18.0 ) * widest;
+      float a = float( i ) * 2.399963 + jitter * 6.2831853;
+      vec2 at = uv + vec2( cos( a ), sin( a ) ) * r * unit / size;
+      float other = textureLod( depthMap, at, 0.0 ).x;
+      // A sample counts when its own blur reaches this pixel, or when this pixel is itself blurred and the sample is not nearer and sharp.
+      float reach = max( disc( other ), softness );
+      if ( ! ( other < GUN && ! gun && reach < r ) ) reach = max( reach, other < GUN ? min( own, reach + 1.0 ) : own );
+      float w = clamp( reach - r + 1.0, 0.0, 1.0 );
+      sum += ( reach > 2.5 ? textureLod( halfScene, at, 0.0 ).rgb : textureLod( scene, at, 0.0 ).rgb ) * w; weight += w;
+    }
+    c = sum / weight;
+  }
+
+  if ( use.x > 0.0 ) {
+    // Upsample from half size with weights from depth, so silhouettes keep no halo.
+    float z = metres( depth );
+    vec2 at = gl_FragCoord.xy * 0.5 - 0.5;
+    ivec2 base = ivec2( floor( at ) ), last = textureSize( extra, 0 ) - 1;
+    vec2 f = at - vec2( base );
+    vec3 sum = vec3( 0.0 );
+    for ( int i = 0; i < 4; i ++ ) {
+      ivec2 o = ivec2( i & 1, i >> 1 );
+      vec3 s = texelFetch( extra, clamp( base + o, ivec2( 0 ), last ), 0 ).xyz;
+      vec2 b = mix( 1.0 - f, f, vec2( o ) );
+      sum += vec3( s.xy, 1.0 ) * ( b.x * b.y + 0.01 ) / ( 0.02 + abs( s.z - z ) / z );
+    }
+    sum.xy /= sum.z;
+    // Occlusion belongs to ambient light, so it fades on brightly lit surfaces.
+    float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+    if ( ! gun ) c *= mix( sum.x, 1.0, 0.65 * smoothstep( 0.35, 1.8, l ) );
+    c += sunColor * sum.y;
+  }
+
+  if ( use.y > 0.0 ) {
+    vec3 glow = textureLod( bloom, uv, 0.0 ).rgb;
+    float strong = max( glow.r, max( glow.g, glow.b ) );
+    // A thin veil everywhere, and much more around things brighter than sunlit walls.
+    vec3 excess = glow * smoothstep( 1.8, 9.0, strong );
+    c = mix( c, glow, 0.035 ) + excess * ( 0.09 + 0.35 * textureLod( dirt, uv, 0.0 ).r );
+  }
+
+  c *= exposure * ( 1.0 + pulse.x * 3.0 );
+  c = pow( curve( c ), vec3( 1.0 / 2.2 ) );
+  c = grade( c );
+  c = mix( c, vec3( 1.0, 0.97, 0.92 ), clamp( pulse.x * 0.75, 0.0, 1.0 ) );
+  float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+  c = mix( c, vec3( l ) * vec3( 1.02, 0.99, 0.98 ), clamp( pulse.w, 0.0, 1.0 ) * 0.85 );
+  color = vec4( c, 1.0 );
+}`;
+
+const FINISH = /* glsl */`
+uniform sampler2D map;
+uniform vec2 texel;
+uniform vec2 screen;
+uniform float time, sharpness, fringe, damage;
+uniform bool fxaa;
+float luma( vec3 c ) { return dot( c, vec3( 0.299, 0.587, 0.114 ) ); }
+vec3 tap( vec2 at ) { return textureLod( map, at, 0.0 ).rgb; }
+
+/** Short form of FXAA: blend along the edge direction. For presets without SMAA. */
+vec3 smoothEdges( vec2 at ) {
+  float nw = luma( tap( at + vec2( -0.5, 0.5 ) * texel ) ), ne = luma( tap( at + vec2( 0.5, 0.5 ) * texel ) );
+  float sw = luma( tap( at + vec2( -0.5, -0.5 ) * texel ) ), se = luma( tap( at + vec2( 0.5, -0.5 ) * texel ) );
+  vec3 centre = tap( at );
+  float m = luma( centre ), low = min( m, min( min( nw, ne ), min( sw, se ) ) ), high = max( m, max( max( nw, ne ), max( sw, se ) ) );
+  if ( high - low < max( 0.04, high * 0.10 ) ) return centre;
+  vec2 dir = vec2( ( sw + se ) - ( nw + ne ), ( nw + sw ) - ( ne + se ) );
+  float shrink = 1.0 / ( min( abs( dir.x ), abs( dir.y ) ) + max( ( nw + ne + sw + se ) * 0.03, 0.008 ) );
+  dir = clamp( dir * shrink, -8.0, 8.0 ) * texel;
+  vec3 a = 0.5 * ( tap( at + dir * -0.1667 ) + tap( at + dir * 0.1667 ) );
+  vec3 b = a * 0.5 + 0.25 * ( tap( at - dir * 0.5 ) + tap( at + dir * 0.5 ) );
+  float l = luma( b );
+  return l < low || l > high ? a : b;
+}
+
+void main() {
+  vec2 c = uv - 0.5;
+  float edge = dot( c, c ) * 2.0; // 0 in the centre, 1 in the corners
+  vec3 col = fxaa ? smoothEdges( uv ) : tap( uv );
+  // Contrast-adaptive sharpening: weak where the neighbourhood already has contrast.
+  vec3 n = tap( uv + vec2( 0.0, texel.y ) ), s = tap( uv - vec2( 0.0, texel.y ) ), e = tap( uv + vec2( texel.x, 0.0 ) ), w = tap( uv - vec2( texel.x, 0.0 ) );
+  vec3 low = min( col, min( min( n, s ), min( e, w ) ) ), high = max( col, max( max( n, s ), max( e, w ) ) );
+  vec3 amount = sqrt( clamp( min( low, 1.0 - high ) / max( high, 1e-3 ), 0.0, 1.0 ) ) * - sharpness;
+  col = clamp( ( col + ( n + s + e + w ) * amount ) / ( 1.0 + 4.0 * amount ), 0.0, 1.0 );
+  if ( fringe > 0.0 && edge > 0.12 ) {
+    vec2 shift = c * ( edge - 0.12 ) * fringe;
+    float g = col.g;
+    vec3 centre = tap( uv );
+    col.r += tap( uv + shift ).r - centre.r; col.b += tap( uv - shift ).b - centre.b;
+  }
+  col *= 1.0 - 0.30 * smoothstep( 0.18, 1.05, edge );
+  if ( damage > 0.0 ) {
+    float ring = smoothstep( 0.16, 0.95, edge * ( 1.0 + 0.4 * damage ) );
+    col = mix( col, vec3( luma( col ) * 0.55 + 0.05, 0.012, 0.010 ), ring * clamp( damage, 0.0, 1.0 ) * 0.8 );
+  }
+  // Film grain, strongest in the middle tones. It also hides banding in the sky.
+  vec2 seed = gl_FragCoord.xy + fract( time * vec2( 7.13, 3.71 ) ) * 331.0;
+  float grain = fract( sin( dot( seed, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) + fract( sin( dot( seed, vec2( 39.346, 11.135 ) ) ) * 24634.6345 ) - 1.0;
+  float l = luma( col );
+  col += grain * ( 0.006 + 0.022 * sqrt( l ) * ( 1.0 - l ) );
+  color = vec4( col, 1.0 );
+}`;
+
+const DIRT = /* glsl */`
+float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+void main() {
+  // Soft round specks of many sizes with a few smears, stronger toward the edges of the glass.
+  float sum = 0.0;
+  vec2 p = uv * vec2( 16.0, 9.0 );
+  for ( int o = 0; o < 4; o ++ ) {
+    float scale = exp2( float( o ) ) * 0.55;
+    vec2 q = p * scale + float( o ) * 17.3;
+    vec2 cell = floor( q );
+    for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+      vec2 id = cell + vec2( x, y );
+      float r = 0.10 + 0.38 * hash( id + 3.1 );
+      float d = length( q - id - vec2( hash( id ), hash( id + 7.7 ) ) );
+      sum += smoothstep( r, r * 0.72, d ) * step( 0.62, hash( id + 1.9 ) ) * ( 0.10 + 0.25 * hash( id + 5.3 ) );
+    }
+  }
+  float smear = 0.5 + 0.5 * sin( dot( uv, vec2( 23.0, 61.0 ) ) + 4.0 * sin( uv.x * 9.0 ) + 3.0 * sin( uv.y * 13.0 ) );
+  color = vec4( ( sum + 0.16 * smear * smear ) * ( 0.35 + 1.3 * dot( uv - 0.5, uv - 0.5 ) * 2.0 ) );
+}`;
+
+export class PostChain {
+  constructor(renderer) {
+    this.renderer = renderer;
+    const white = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); white.needsUpdate = true;
+    this.lens = new THREE.Vector4(); this.gunLens = new THREE.Vector2();
+    const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens };
+    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, sunMap: null });
+    this.occlusion.u.sunMatrix.value = shared.ironStaticMatrix.value;
+    this.smooth = new Pass(SMOOTH, { map: null });
+    this.down = new Pass(DOWN, { map: null, texel: new THREE.Vector2(), first: false });
+    this.up = new Pass(UP, { map: null, below: null, texel: new THREE.Vector2(), spread: 0.6 });
+    this.meter = new Pass(METER, { map: null, before: null, rate: 1, key: 1, bias: 0 });
+    this.composite = new Pass(COMPOSITE, {
+      ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
+      sunColor: new THREE.Vector3(...SUN_COLOR).multiplyScalar(SUN_INTENSITY * 0.22), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
+    }, { vertex: COMPOSITE_VERTEX });
+    this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.005, damage: 0, fxaa: false });
+    this.smaa = new SMAAPass();
+    this.smaa.renderToScreen = false; this.smaa.clear = true;
+    this.meters = [0, 1].map(() => colorTarget(1, 1, { filter: THREE.NearestFilter }));
+    this.exposureKey = 1;
+    this.snap = 3; // Frames that jump straight to the target exposure.
+    this.makeDirt();
+  }
+
+  /** The SMAA look-up textures decode asynchronously. Wait, so that the first frame is right. */
+  async ready() {
+    await Promise.all([this.smaa._areaTexture.image, this.smaa._searchTexture.image].map((image) => image.decode()));
+    this.smaa._areaTexture.needsUpdate = this.smaa._searchTexture.needsUpdate = true;
+  }
+
+  makeDirt() {
+    this.dirt ??= colorTarget(640, 360, { format: THREE.RedFormat, type: THREE.UnsignedByteType });
+    const pass = new Pass(DIRT);
+    pass.render(this.renderer, this.dirt);
+    pass.material.dispose();
+    this.composite.u.dirt.value = this.dirt.texture;
+  }
+
+  /** Allocate the targets for a render size. */
+  setSize(width, height) {
+    if (this.width === width && this.height === height) return;
+    this.width = width; this.height = height;
+    for (const target of this.targets ?? []) target.dispose();
+    const half = [Math.max(1, width >> 1), Math.max(1, height >> 1)];
+    const depthTexture = new THREE.DepthTexture(width, height, THREE.FloatType);
+    this.scene = new THREE.WebGLRenderTarget(width, height, { ...HDR, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture });
+    this.depthCopy = new THREE.WebGLRenderTarget(width, height, { ...THIN, depthTexture: new THREE.DepthTexture(width, height, THREE.FloatType) });
+    this.extra = [0, 1].map(() => colorTarget(...half, { filter: THREE.NearestFilter }));
+    this.mips = []; this.ups = [];
+    for (let i = 0; i < BLOOM_LEVELS; i += 1) {
+      const w = Math.max(2, width >> (i + 1)), h = Math.max(2, height >> (i + 1));
+      this.mips.push(colorTarget(w, h, HDR));
+      if (i < BLOOM_LEVELS - 1) this.ups.push(colorTarget(w, h, HDR));
+    }
+    const ldr = { type: THREE.UnsignedByteType };
+    this.display = [0, 1].map(() => colorTarget(width, height, ldr));
+    this.smaa.setSize(width, height);
+    this.targets = [this.scene, this.depthCopy, ...this.extra, ...this.mips, ...this.ups, ...this.display];
+    this.occlusion.u.texel.value.set(1 / width, 1 / height);
+    this.composite.u.size.value.set(width, height);
+    this.finish.u.texel.value.set(1 / width, 1 / height);
+    for (const pass of [this.occlusion, this.composite]) pass.u.depthMap.value = depthTexture;
+    this.composite.u.scene.value = this.scene.texture;
+    this.composite.u.halfScene.value = this.mips[0].texture;
+    this.composite.u.bloom.value = this.ups[0].texture;
+    this.composite.u.extra.value = this.extra[1].texture;
+    this.snap = Math.max(this.snap, 1);
+  }
+
+  /**
+   * Turn the HDR scene into the picture on the canvas.
+   * @param {object} frame {options, camera, viewCamera, sunInView, sunMap, reproject, dt, time, mark}
+   */
+  draw(frame) {
+    const { renderer } = this;
+    const { options, camera, viewCamera, mark } = frame;
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / camera.zoom;
+    this.lens.set(camera.near, camera.far, halfTan * camera.aspect, halfTan);
+    this.gunLens.set(viewCamera.near, viewCamera.far);
+
+    const extra = options.ao || options.volumetrics;
+    if (extra) {
+      const { u } = this.occlusion;
+      u.strength.value = options.ao ? 1 : 0;
+      u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
+      u.sunMap.value = frame.sunMap; u.viewToWorld.value.copy(camera.matrixWorld);
+      this.occlusion.render(renderer, this.extra[0]); mark('occlusion');
+      this.smooth.u.map.value = this.extra[0].texture;
+      this.smooth.render(renderer, this.extra[1]); mark('smooth');
+    }
+
+    let source = this.scene;
+    for (let i = 0; i < BLOOM_LEVELS; i += 1) {
+      const { u } = this.down;
+      u.map.value = source.texture; u.texel.value.set(1 / source.width, 1 / source.height); u.first.value = i === 0;
+      this.down.render(renderer, this.mips[i]);
+      source = this.mips[i];
+      if (i === 0 && !options.bloom) { u.first.value = false; } // The meter and the blur still need the chain.
+    }
+    if (options.bloom) for (let i = BLOOM_LEVELS - 2; i >= 0; i -= 1) {
+      const { u } = this.up;
+      u.map.value = this.mips[i].texture; u.below.value = source.texture; u.texel.value.set(1 / source.width, 1 / source.height);
+      this.up.render(renderer, this.ups[i]);
+      source = this.ups[i];
+    }
+    mark('bloom');
+
+    const [before, now] = this.meters;
+    this.meter.u.map.value = this.mips[4].texture; this.meter.u.before.value = before.texture;
+    this.meter.u.key.value = this.exposureKey;
+    this.meter.u.rate.value = this.snap > 0 ? 1 : 1 - Math.exp(-frame.dt * 1.1);
+    this.snap = Math.max(0, this.snap - 1);
+    this.meter.render(renderer, now);
+    this.meters.reverse();
+
+    const { u } = this.composite;
+    u.meter.value = now.texture;
+    u.use.value.set(extra ? 1 : 0, options.bloom ? 1 : 0, frame.blurAmount, u.focus.value.x > 0.01 ? 1 : 0);
+    u.reproject.value.copy(frame.reproject);
+    this.composite.render(renderer, this.display[0]); mark('composite');
+
+    let result = this.display[0];
+    if (options.smaa) { this.smaa.render(renderer, this.display[1], this.display[0]); result = this.display[1]; mark('smaa'); }
+    const f = this.finish.u;
+    f.map.value = result.texture; f.fxaa.value = !options.smaa; f.time.value = frame.time % 10; f.damage.value = u.pulse.value.y;
+    f.sharpness.value = options.smaa ? 0.13 : 0.10;
+    this.finish.render(renderer, null); mark('finish');
+  }
+}
+export { SKY_RADIANCE };
