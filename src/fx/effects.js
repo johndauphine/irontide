@@ -64,7 +64,7 @@ export function muzzle(fx, { position, direction, view = false, scale = 1, suppr
 export function wisp(fx, position, view) {
   const pool = view ? fx.viewPool : fx.pool;
   const p = pool.next('wisp').at(position).move(UP, 0.02);
-  p.angle = 0; p.color([0.62, 0.63, 0.65]); p.opacity = 0.42; p.size = 0.10; p.grow = 0.17; p.anchor = 0.96; p.life = 2.1; p.play = 0.9;
+  p.angle = 0; p.color([0.62, 0.63, 0.65]); p.opacity = 0.22; p.size = 0.10; p.grow = 0.17; p.anchor = 0.96; p.life = 2.1; p.play = 0.9;
   p.fadeIn = 0.12; p.fadeOut = 0.35; p.soft = 0.05;
   pool.emit(p);
 }

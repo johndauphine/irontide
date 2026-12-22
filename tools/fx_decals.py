@@ -207,7 +207,7 @@ def tiles() -> list[tuple[str, tuple]]:
         *(("concrete", crater(s, rim, .075, .20, **concrete)) for s, rim in ((1, .40), (31, .33))),
         *(("metal", metal(s)) for s in (61, 81)),
         *(("wood", wood(s)) for s in (101, 121)),
-        *(("brick", crater(s, rim, .08, .23, (.63, .35, .26), (.06, .035, .028), (.68, .46, .38), 1.2)) for s, rim in ((141, .43), (161, .36))),
+        *(("brick", crater(s, rim, .08, .23, (.78, .50, .39), (.05, .03, .025), (.80, .62, .53), 1.2)) for s, rim in ((141, .43), (161, .36))),
         *(("plaster", crater(s, rim, .085, .14, (.80, .77, .71), (.07, .06, .05), (.88, .86, .82), .55, .5, 46)) for s, rim in ((181, .50), (201, .42))),
         *(("glass", glass(s)) for s in (221, 241)),
         ("dirt", soil(261)),

@@ -14,13 +14,13 @@ import { MODE } from './ParticlePool.js';
  * chips: [count, half sizes (min, max), flatness, length], sparks: [count, speed], hole: half width of the decal.
  */
 export const SURFACE_FX = {
-  concrete: { dust: [0.47, 0.44, 0.39], puffs: 4, puff: 0.30, density: 0.85, haze: 0.20, spray: 0.30, chips: [9, 0.004, 0.014, 0.7, 1], chip: [0.36, 0.34, 0.31], sparks: [2, 5], hole: 0.085, relief: 0.35 },
-  plaster: { dust: [0.68, 0.65, 0.58], puffs: 5, puff: 0.34, density: 0.95, haze: 0.26, spray: 0.32, chips: [9, 0.005, 0.017, 0.35, 1], chip: [0.62, 0.59, 0.53], sparks: [0, 0], hole: 0.10, relief: 0.25 },
-  brick: { dust: [0.42, 0.285, 0.215], puffs: 4, puff: 0.31, density: 0.85, haze: 0.20, spray: 0.30, chips: [10, 0.004, 0.015, 0.75, 1], chip: [0.32, 0.12, 0.075], sparks: [1, 5], hole: 0.085, relief: 0.38 },
-  asphalt: { dust: [0.24, 0.23, 0.215], puffs: 3, puff: 0.27, density: 0.75, haze: 0.16, spray: 0.36, chips: [10, 0.004, 0.012, 0.8, 1], chip: [0.06, 0.06, 0.06], sparks: [3, 6], hole: 0.075, relief: 0.3 },
+  concrete: { dust: [0.38, 0.355, 0.315], puffs: 4, puff: 0.30, density: 0.58, haze: 0.20, spray: 0.30, chips: [9, 0.004, 0.014, 0.7, 1], chip: [0.36, 0.34, 0.31], sparks: [2, 5], hole: 0.085, relief: 0.35 },
+  plaster: { dust: [0.52, 0.495, 0.44], puffs: 5, puff: 0.34, density: 0.62, haze: 0.26, spray: 0.32, chips: [9, 0.005, 0.017, 0.35, 1], chip: [0.62, 0.59, 0.53], sparks: [0, 0], hole: 0.10, relief: 0.25 },
+  brick: { dust: [0.42, 0.285, 0.215], puffs: 4, puff: 0.31, density: 0.55, haze: 0.20, spray: 0.30, chips: [10, 0.004, 0.015, 0.75, 1], chip: [0.32, 0.12, 0.075], sparks: [1, 5], hole: 0.1, relief: 0.38 },
+  asphalt: { dust: [0.24, 0.23, 0.215], puffs: 3, puff: 0.27, density: 0.55, haze: 0.16, spray: 0.36, chips: [10, 0.004, 0.012, 0.8, 1], chip: [0.06, 0.06, 0.06], sparks: [3, 6], hole: 0.075, relief: 0.3 },
   metal: { dust: [0.30, 0.29, 0.28], puffs: 1, puff: 0.14, density: 0.42, haze: 0.08, spray: 0, chips: [0], sparks: [26, 9], hole: 0.052, relief: 0.32, flash: 1 },
   wood: { dust: [0.42, 0.30, 0.185], puffs: 2, puff: 0.21, density: 0.55, haze: 0.11, spray: 0.24, chips: [12, 0.0018, 0.0045, 0.6, 7], chip: [0.47, 0.30, 0.15], sparks: [0, 0], hole: 0.075, relief: 0.3, upright: true },
-  dirt: { dust: [0.235, 0.17, 0.115], puffs: 3, puff: 0.36, density: 0.8, haze: 0.20, spray: 0.62, chips: [10, 0.005, 0.017, 0.8, 1], chip: [0.10, 0.07, 0.045], sparks: [0, 0], hole: 0.12, relief: 0.22 },
+  dirt: { dust: [0.235, 0.17, 0.115], puffs: 3, puff: 0.36, density: 0.6, haze: 0.20, spray: 0.62, chips: [10, 0.005, 0.017, 0.8, 1], chip: [0.10, 0.07, 0.045], sparks: [0, 0], hole: 0.12, relief: 0.22 },
   glass: { dust: [0.70, 0.75, 0.75], puffs: 1, puff: 0.16, density: 0.32, haze: 0.05, spray: 0.18, chips: [15, 0.004, 0.015, 0.12, 1.3], chip: [0.62, 0.74, 0.72], sparks: [0, 0], glints: 9, hole: 0.12, relief: 0.05 },
   water: { dust: [0.62, 0.68, 0.72], puffs: 1, puff: 0.24, density: 0.30, haze: 0.05, splash: 0.52, chips: [0], sparks: [0, 0] },
   fabric: { dust: [0.40, 0.37, 0.32], puffs: 2, puff: 0.18, density: 0.42, haze: 0.10, spray: 0, chips: [3, 0.0015, 0.004, 0.5, 5], chip: [0.35, 0.32, 0.27], sparks: [0, 0], hole: 0.045, relief: 0.15 },
@@ -134,10 +134,10 @@ function splash(fx, point, look) {
   for (let i = 0; i < 2; i += 1) {
     const p = pool.next('splash').at(point).move(_v.set(random(-0.12, 0.12), 1, random(-0.12, 0.12)));
     p.mode = MODE.AXIS; p.color(look.dust, 1.1); p.opacity = 0.85; p.anchor = 0.84; p.size = look.splash * 0.7; p.grow = look.splash * random(0.9, 1.2);
-    p.ease = 0.4; p.life = random(0.55, 0.7); p.play = 0.75; p.fadeIn = 0; p.fadeOut = 0.5; p.soft = 0.14;
+    p.ease = 0.4; p.life = random(0.55, 0.7); p.play = 0.75; p.fadeIn = 0; p.fadeOut = 0.5; p.soft = 0.14; p.ground = point.y - 0.02;
     pool.emit(p);
   }
   const p = pool.next('puff').at(point).move(_v.set(0, 1, 0), 0.8);
-  p.color(look.dust); p.opacity = look.density; p.size = 0.08; p.grow = look.puff * 1.5; p.life = 0.8; p.drag = 3;
+  p.color(look.dust); p.opacity = look.density; p.size = 0.08; p.grow = look.puff * 1.5; p.life = 0.8; p.drag = 3; p.ground = point.y;
   pool.emit(p);
 }
