@@ -19,7 +19,7 @@ const log = createLogger('viewmodel');
 const DEG = Math.PI / 180;
 const VIEW_FOV = 54;
 /** Offsets of the gun in the sprint pose, metres and degrees. Long guns point across the body, pistols go up. */
-const SPRINT = { long: [-0.045, 0.022, 0.010, -7, 36, 16], pistol: [-0.010, -0.035, 0.070, 32, 12, 4] };
+const SPRINT = { long: [-0.045, 0.022, 0.010, -7, 36, 16], pistol: [-0.030, 0.010, 0.020, 30, 18, 6] };
 /** Shoulder places in view space, both given as if for the right side, and where the elbows point. */
 const ARMS = { right: [0.270, -0.350, 0.130], left: [0.170, -0.330, 0.140], pole: [0.8, -0.9, 0.05] };
 const HAND_FORWARD = new THREE.Vector3(), HAND_BACK = new THREE.Vector3();
