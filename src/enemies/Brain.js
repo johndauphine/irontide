@@ -75,7 +75,7 @@ export class Brain {
     this.since += dt; this.wait -= dt;
     this.stunned = Math.max(0, this.stunned - dt);
     this.thinkTimer -= dt;
-    if (this.thinkTimer <= 0) { this.thinkTimer = random(0.12, 0.17); this.#look(0.145); this.#think(); }
+    if (this.thinkTimer <= 0 && this.squad.mayThink()) { this.thinkTimer = random(0.12, 0.17); this.#look(0.145); this.#think(); }
     this.#move(dt);
     this.#aim(dt);
     this.#shoot(dt);

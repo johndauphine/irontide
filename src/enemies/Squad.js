@@ -26,16 +26,19 @@ export class Squad {
     this.claims = new Map();
     this.flankers = new Set();
     this.barks = {};
-    this.paths = 0;
+    this.paths = 0; this.thinkers = 0;
   }
 
   /** Call once per frame before the soldiers think. */
   update(dt) {
-    this.time += dt; this.paths = 1;
+    this.time += dt; this.paths = 1; this.thinkers = 3;
     // A squad that has lost the player gets a rough hint over the radio, so that no fight dies in a search.
     const { player } = this.ctx;
     if (this.known && this.age > 11 && player?.eye && player.alive !== false) this.report(player.eye, 8);
   }
+
+  /** Spread the decisions over frames, so that a whole squad never thinks in the same one. */
+  mayThink() { this.thinkers -= 1; return this.thinkers >= 0; }
 
   get age() { return this.time - this.knownAt; }
 
@@ -87,6 +90,7 @@ export class Squad {
    * @param {'near'|'flank'|'far'} style near the soldier, to the side of the player, or away from him
    */
   findCover(brain, threat, style = 'near') {
+    this.paths = 0; // Sight tests are expensive too. The path can wait for the next frame.
     const { position, stats } = brain.soldier;
     const best = [];
     const [low, high] = stats.range;
