@@ -30,6 +30,8 @@ WORK = Path("/tmp/level")
 SKY = Path("/tmp/render/sky_bake.hdr")  # written by src/render/sky_build.py
 SUN, SUN_COLOR, SUN_POWER, SKY_POWER = (-0.6428, 0.5, 0.5803), (1.0, 0.83, 0.62), 10.0, 0.62
 RANGE = 5.0
+BOUNCE = 1.4  # albedo factor: games light their shadows more than reality, and more bounced colour does it best
+LIFT = (1.28, .84, .025)  # factor, exponent and floor of the final curve, which opens the darkest corners
 
 
 def blender(p: np.ndarray) -> np.ndarray:
@@ -51,7 +53,7 @@ def add_object(name: str, pos: np.ndarray, tri: np.ndarray, color: np.ndarray, m
     me = bpy.data.meshes.new(name); me.vertices.add(len(pos)); me.vertices.foreach_set("co", blender(pos).astype("f4").ravel())
     me.loops.add(tri.size); me.loops.foreach_set("vertex_index", tri.astype("i4").ravel()); me.polygons.add(len(tri)); me.polygons.foreach_set("loop_start", np.arange(0, tri.size, 3, dtype="i4"))
     me.update(calc_edges=True)
-    rgba = np.concatenate([np.clip(color, 0, .85), np.ones((len(color), 1))], 1).astype("f4"); me.color_attributes.new("tone", "FLOAT_COLOR", "POINT").data.foreach_set("color", rgba.ravel())
+    rgba = np.concatenate([np.clip(color, 0, .8), np.ones((len(color), 1))], 1).astype("f4"); me.color_attributes.new("tone", "FLOAT_COLOR", "POINT").data.foreach_set("color", rgba.ravel())
     if uv is not None: me.uv_layers.new(name="light").data.foreach_set("uv", np.stack([uv[:, 0], 1 - uv[:, 1]], 1)[tri.ravel()].astype("f4").ravel())
     me.materials.append(material); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
     return o
@@ -71,20 +73,20 @@ def scene(art: dict):
         nonlocal far
         rest[0].append(pos); rest[1].append(tri + far); rest[2].append(color); far += len(pos)
     for k in lit:
-        color = means[k.layer[:, 0]] * k.color[:, :3] * .85; color[k.flag == mesh.GLASS] = .03
+        color = means[k.layer[:, 0]] * k.color[:, :3] * BOUNCE; color[k.flag == mesh.GLASS] = .03
         near.append(k.pos); uvs.append(k.uv1); tris.append(k.tri[k.bake] + offset); colors.append(color); offset += len(k.pos)
         if (~k.bake).any(): block(k.pos, k.tri[~k.bake], color)
     control = art["control"]; x0, _, z0, _ = level_art.GROUND; ix = np.clip(((ground.pos[:, 0] - x0) * 8).astype(int), 0, control.shape[1] - 1); iz = np.clip(((ground.pos[:, 2] - z0) * 8).astype(int), 0, control.shape[0] - 1); w = control[iz, ix]
-    index = {name: i for i, name in enumerate(art["info"]["arch"])}; tone_g = means[index["asphalt"]] * .62 * np.ones((len(ground.pos), 1)); tone_g += (means[index["slab"]] * .52 - tone_g) * w[:, :1]; tone_g += (means[index["gravel"]] * .75 - tone_g) * w[:, 1:2]
+    index = {name: i for i, name in enumerate(art["info"]["arch"])}; tone_g = means[index["asphalt"]] * .9 * BOUNCE * np.ones((len(ground.pos), 1)); tone_g += (means[index["slab"]] * .58 * BOUNCE - tone_g) * w[:, :1]; tone_g += (means[index["gravel"]] * .85 * BOUNCE - tone_g) * w[:, 1:2]
     near.append(ground.pos); uvs.append(ground.uv1); tris.append(ground.tri + offset); colors.append(tone_g)
     for k in art["chunks"]:
-        if not k.charts: block(k.pos, k.tri, means[k.layer[:, 0]] * k.color[:, :3] * .85)
+        if not k.charts: block(k.pos, k.tri, means[k.layer[:, 0]] * k.color[:, :3] * BOUNCE)
     # Fixed props. The coarsest level of detail is enough, but plants and mesh would block too much.
     for p in art["instances"]:
         if p["dynamic"]: continue
         lod = art["library"][p["name"]][-1]; m = mesh.rotation(p["rot"][0], p["rot"][1], p["rot"][2])
         for part, k in lod.items():
-            if part != "cut": block(k.pos * p["scale"] @ m.T + p["pos"], k.tri, np.full((len(k.pos), 3), .16) * p["tint"])
+            if part != "cut": block(k.pos * p["scale"] @ m.T + p["pos"], k.tri, np.full((len(k.pos), 3), .2) * p["tint"])
     target = add_object("target", np.concatenate(near), np.concatenate(tris), np.concatenate(colors), material, np.concatenate(uvs))
     plain = material.copy(); plain.node_tree.nodes.remove(next(x for x in plain.node_tree.nodes if x.type == "TEX_IMAGE")); add_object("rest", np.concatenate(rest[0]), np.concatenate(rest[1]), np.concatenate(rest[2]), plain)
     world = bpy.data.worlds.new("sky"); s.world = world; world.use_nodes = True; wn, wl = world.node_tree.nodes, world.node_tree.links; env = wn.new("ShaderNodeTexEnvironment"); env.image = bpy.data.images.load(str(SKY)); back = next((x for x in wn if x.type == "BACKGROUND"), None) or wn.new("ShaderNodeBackground"); out = next((x for x in wn if x.type == "OUTPUT_WORLD"), None) or wn.new("ShaderNodeOutputWorld")
@@ -137,7 +139,8 @@ def main() -> None:
     art = pickle.loads((WORK / "art.pkl").read_bytes()); target, image, sun = scene(art); page = image.size[0]
     around = bake(target, image, {"INDIRECT"}); sun.hide_render = True; sky = bake(target, image, {"DIRECT"}); hit = around[..., 0] > -.5
     np.savez(WORK / "light.npz", around=around.astype("f2"), sky=sky.astype("f2"), hit=hit)
-    value = clean(around + sky, hit, charts(art, page), .5); code = np.clip(value / math.sqrt(RANGE), 0, 1)
+    hit &= (around + sky).max(2) > .0015  # black means inside a solid: borrow the light of the nearest free texel
+    value = np.sqrt(LIFT[0] * clean(around + sky, hit, charts(art, page), .5) ** (2 * LIFT[1]) + LIFT[2]); code = np.clip(value / math.sqrt(RANGE), 0, 1)
     LOG.info("irradiance: median %.2f, 5%% below %.3f, %.2f%% clipped", np.median(value[hit]) ** 2, np.percentile(value[hit], 5) ** 2, 100 * (code[hit] >= 1).mean())
     rng = np.random.default_rng(1); Image.fromarray(np.floor(code * 255 + rng.random(code.shape)).clip(0, 255).astype("u1")).save(OUT / "light.webp", quality=95, method=5)
     (OUT / "light.json").write_text(json.dumps(dict(range=RANGE, page=page))); LOG.info("light.webp: %d KB", (OUT / "light.webp").stat().st_size // 1024)

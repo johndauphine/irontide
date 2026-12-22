@@ -39,6 +39,16 @@ class Batch:
         return len(self.items) - 1
 
 
+def split_large(c, limit: float = 13.0) -> None:
+    """Halve long triangles, so that every cell of the near area stays small enough for millimetre positions."""
+    for _ in range(12):
+        p = c.pos[c.tri]; edge = np.linalg.norm(p - np.roll(p, -1, 1), axis=2); mid = p.mean(1); long = (edge.max(1) > limit) & (np.abs(mid[:, 0]) < 60) & (mid[:, 2] > -50) & (mid[:, 2] < 46)
+        if not long.any(): return
+        t, k = c.tri[long], edge[long].argmax(1); row = np.arange(len(t)); a, b, o = t[row, k], t[row, (k + 1) % 3], t[row, (k + 2) % 3]; first = len(c.pos); new = first + row
+        for name in ("pos", "nor", "uv", "uv1", "color"): v = getattr(c, name); setattr(c, name, np.concatenate([v, (v[a] + v[b]) / 2]))
+        c.layer = np.concatenate([c.layer, c.layer[a]]); c.flag = np.concatenate([c.flag, c.flag[a]]); c.tri = np.concatenate([c.tri[~long], np.stack([a, new, o], 1), np.stack([new, b, o], 1)])
+
+
 def cells(batch: Batch, chunks: list) -> None:
     """Regroup the triangles of all chunks into square cells for culling."""
     from level_mesh import merge
@@ -46,7 +56,8 @@ def cells(batch: Batch, chunks: list) -> None:
         group = [c for c in chunks if c.shadow == solid]
         if not group: continue
         uv1 = [c.uv1 if c.uv1 is not None else np.full((len(c.pos), 2), -1.0) for c in group]; lit = merge(group); lit.uv1 = np.concatenate(uv1); lit.light = ("mixed",)
-        mid = lit.pos[lit.tri].mean(1); near = (np.abs(mid[:, 0]) < 52) & (mid[:, 2] > -40) & (mid[:, 2] < 38); size = np.where(near, 15.0, 80.0); key = np.stack([np.floor((mid[:, 0] + 52.5) / size), np.floor((mid[:, 2] + 37.5) / size), near], 1).astype(int)
+        split_large(lit); mid = lit.pos[lit.tri].mean(1); near = (np.abs(mid[:, 0]) < 52) & (mid[:, 2] > -40) & (mid[:, 2] < 38); size = np.where(near, 15.0, 80.0); key = np.stack([np.floor((mid[:, 0] + 52.5) / size), np.floor((mid[:, 2] + 37.5) / size), near], 1).astype(int)
+        used = np.unique(lit.tri[near]); lit.pos[used] = np.round(lit.pos[used], 3)  # one grid for all near cells, or cracks open between them
         for k in np.unique(key, axis=0): batch.add(lit, lit.tri[(key == k).all(1)], far=int(not k[2]))
 
 

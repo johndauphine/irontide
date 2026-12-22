@@ -40,10 +40,10 @@ APARTMENT = {
 }
 
 
-def module(name: str, which: str, tint, damage: float, coat=None) -> list[Chunk]:
+def module(name: str, which: str, tint, damage: float, coat=None, coarse=False) -> list[Chunk]:
     """Kit module as chunks in kit space. `coat` is the tint of a peeling coat of paint over the brick."""
     out = []
-    for p in kit.facade(which)[name]:
+    for p in kit.facade(which, coarse)[name]:
         m = p.material.replace(which + "_", ""); layer, under, color, flag, hurt = "brick", None, (1, 1, 1), PLAIN, 0.0
         if "glass" in m:
             layer, flag = ("windows" if which == F else "objects"), GLASS; shade = float(RNG.choice([0.25, 0.4, 0.55, 1.0], p=[.4, .3, .2, .1])); color = (shade,) * 3
@@ -73,7 +73,7 @@ def facade(f) -> Chunk:
             if f.style == "inner": names = [n for n in names if not n.startswith(("door_", "window_"))]
             if f.style == "annex" and code == "G": names = [n for n in names if not n.startswith("door_")]
             for name in names:
-                for c in module(name, which, f.tint, damage if not f.coat else float(RNG.uniform(.42, .8)) - .12 * level, f.coat):
+                for c in module(name, which, f.tint, damage if not f.coat else float(RNG.uniform(.42, .8)) - .12 * level, f.coat, level >= 2 or f.style == "rear" and level >= 1):
                     if f.style == "hall" and c.flag[0] == GLASS and code in "TUV": continue   # the hall windows get separate see-through glass
                     if f.style == "inner" and which == F: paint(c, "plaster", "brick", f.tint, damage + 0.12, TWO_TONE)
                     parts.append(place(c, -3.0 * i, 3.0 * level, 0))
@@ -81,9 +81,9 @@ def facade(f) -> Chunk:
             trim = "cornice_standard_standard_01" if which == A else "cornice01_standard_standard_01" if level == 0 else None
             if trim and level < len(f.rows) - 1:
                 for i, code in enumerate(row):
-                    if code != ".": parts += [place(c, -3.0 * i, 3.0 * (level + 1) - 0.1, 0) for c in module(trim, which, f.tint, 0)]
+                    if code != ".": parts += [place(c, -3.0 * i, 3.0 * (level + 1) - 0.1, 0) for c in module(trim, which, f.tint, 0, None, level >= 1)]
     if f.crown and f.style != "inner":
-        for i in range(bays): parts += [place(c, -3.0 * i, 3.0 * len(f.rows) - 0.02, 0) for c in module("crown_standard_standard_01", which, f.tint, 0)]
+        for i in range(bays): parts += [place(c, -3.0 * i, 3.0 * len(f.rows) - 0.02, 0) for c in module("crown_standard_standard_01", which, f.tint, 0, None, True)]
         # Parapet above the crown closes the wall towards the roof.
         parts.append(box(-3.0 * bays, 0, 3.0 * len(f.rows), 3.0 * len(f.rows) + (0.75 if which == A else 0.9), -0.28, 0.0, "plaster" if which == A else "brick", skip="y", tint=f.tint, under="rubble" if which == A else None, damage=0.25))
         parts.append(box(-3.0 * bays - 0.02, 0.02, 3.0 * len(f.rows) + (0.73 if which == A else 0.88), 3.0 * len(f.rows) + (0.8 if which == A else 0.96), -0.34, 0.07, "concrete", tint=(.8, .78, .74)))
@@ -134,6 +134,7 @@ def container(item) -> list[Chunk]:
     if opened:
         inner = dict(under="rust", tint=tuple(t * .55 + .16 for t in skin["tint"]), damage=.5)
         for s in (1, -1): parts.append(place(corrugated(length - .3, h - .3, **inner), 0, .15, s * (hz - 0.085), 180 if s > 0 else 0))
+        parts += [box(-hx + .02, hx - .02, h - .24, h - .05, min(s * (hz - .05), s * (hz - .15)), max(s * (hz - .05), s * (hz - .15)), "paint", skip="xX", **inner) for s in (1, -1)]
         parts += [place(corrugated(length - .3, w - .2, .42, .02, **inner), 0, h - .07, -hz + .1, 0, 90), box(-hx + .02, hx - .02, .02, .13, -hz + .08, hz - .08, "planks", skip="y", tint=(.8, .74, .66))]
         if -1 not in opened: parts.append(place(corrugated(w - .28, h - .3, .26, **inner), -hx + .1, .15, 0, 90))
     c = merge(parts, light=("box", item.yaw), density=2.0 if item.far else 9.0, name=f"container {item.x:g} {item.z:g} {item.y:g}")
@@ -296,7 +297,9 @@ def dock(x0, x1, z0, z1, h, ramp) -> list[Chunk]:
 
 def pavement(x0, x1, z0, z1, curb_z, y=.12) -> list[Chunk]:
     """Raised side walk with separate curb stones along `curb_z`."""
-    s = 1 if curb_z > (z0 + z1) / 2 else -1; edge = curb_z - s * .16; a, b = (z0, edge) if s > 0 else (edge, z1); parts = [quad([(x0, y, b), (x1, y, b), (x1, y, a), (x0, y, a)], "pavement", under="gravel", damage=.22)]
+    s = 1 if curb_z > (z0 + z1) / 2 else -1; edge = curb_z - s * .16; a, b = (z0, edge) if s > 0 else (edge, z1); n = round((x1 - x0) / 7); xs = np.linspace(x0, x1, n + 1); parts = [quad([(p, y, b), (q, y, b), (q, y, a), (p, y, a)], "pavement", under="gravel", damage=.22) for p, q in zip(xs, xs[1:])]
+    # Edge of the slab, or the sky would show under it where a curb stone has sunk.
+    parts += [quad([(p, y - .1, edge), (q, y - .1, edge), (q, y, edge), (p, y, edge)][::s], "pavement", tint=(.45, .42, .4)) for p, q in zip(xs, xs[1:])]
     x = x0
     while x < x1 - .01:
         n = min(1.0, x1 - x); d, t = float(RNG.uniform(-.012, .006)), float(RNG.uniform(.78, 1.05)); parts.append(box(x + .004, x + n - .004, -.1, y + d, min(edge, curb_z), max(edge, curb_z), "concrete", skip="y" + ("z" if s > 0 else "Z"), tint=(t, t * .98, t * .95), bevel=.02)); x += n

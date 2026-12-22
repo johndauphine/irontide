@@ -265,9 +265,11 @@ def prop(name: str) -> dict:
     return result
 
 
-def facade(kit: str) -> dict[str, list[Part]]:
-    """All modules of a facade kit around their own origin, flattened where the source only subdivides planes."""
-    cached = CACHE / f"facade_{kit}.pkl"
+def facade(kit: str, coarse: bool = False) -> dict[str, list[Part]]:
+    """All modules of a facade kit around their own origin, flattened where the source only subdivides planes.
+
+    `coarse` gives simpler windows, for floors that nobody sees from close by."""
+    cached = CACHE / f"facade_{kit}{'_coarse' if coarse else ''}.pkl"
     if cached.exists(): return pickle.loads(cached.read_bytes())
     path = find(kit); data, _ = read(path)
     for node in data["nodes"]: node.pop("translation", None)
@@ -275,7 +277,7 @@ def facade(kit: str) -> dict[str, list[Part]]:
     source = nodes(local)
     # Walls are flat grids: collapse them almost losslessly. Windows and trims lose only tiny bevels.
     walls = {k: v for k, v in source.items() if k.startswith("wall")}
-    meshes = simplify(walls, 0.02, 0.0012) | simplify({k: v for k, v in source.items() if k not in walls}, 0.45, 0.004)
+    meshes = simplify(walls, 0.02, 0.0012) | simplify({k: v for k, v in source.items() if k not in walls}, 0.18 if coarse else 0.45, 0.02 if coarse else 0.004)
     CACHE.mkdir(parents=True, exist_ok=True); cached.write_bytes(pickle.dumps(meshes))
     LOG.info("%s: %d modules, %d triangles", kit, len(meshes), sum(triangles(m) for m in meshes.values()))
     return meshes
