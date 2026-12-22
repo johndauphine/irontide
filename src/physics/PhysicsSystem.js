@@ -11,8 +11,10 @@
  * Props:      addProp(mesh, { shape, mass, surface, friction, restitution, velocity, spin, awake, ccd,
  *   instance }) -> Rapier body. `instance` moves one instance of an InstancedMesh.
  *   A prop starts asleep, exactly where it was placed, until something touches it. removeProp(mesh).
- * Explosions: explode(center, radius, impulse) pushes props, ragdolls and debris (N s at the centre).
+ * Explosions: explode(center, radius, impulse) pushes props, ragdolls and debris. `impulse` is the
+ *   speed in m/s that a 30 kg crate gets at the centre: 8 is a light charge, 14 a grenade, 20 a big one.
  *   blastExposure(center, target) -> 0..1 says how much of a blast reaches a point, for damage.
+ * New run:    clearDebris() empties the debris pool and puts every prop back in its first place.
  * Others:     sphereCast, createCharacter (Character.js), createRagdoll and createHumanoidRagdoll
  *   (Ragdoll.js), debris (Debris.js).
  * Emits `prop:impact {position, surface, speed, mass, mesh}`.
@@ -33,8 +35,11 @@ const HIT_RING = 256;
 const IMPACT_SPEED = 0.9; // Softer contacts make no sound.
 const IMPACT_INTERVAL = 0.09;
 const MAX_BLAST_SPEED = 13;
+const BLAST_REFERENCE_MASS = 30;
+const MAX_BLAST_INPUT = 30;
 const MAX_BULLET_SPEED = 5;
 const KILL_HEIGHT = -40;
+const ZERO = { x: 0, y: 0, z: 0 };
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 
 const point = new THREE.Vector3();
@@ -152,6 +157,7 @@ export default class PhysicsSystem {
       kind: 'prop', ref: mesh, surface, body, collider, mass, instance, scale: worldScale.clone(), lastImpact: -1,
       previous: worldPosition.clone(), current: worldPosition.clone(), velocity: new THREE.Vector3(),
       previousTurn: worldQuaternion.clone(), turn: worldQuaternion.clone(), moving: true,
+      home: worldPosition.clone(), homeTurn: worldQuaternion.clone(),
     };
     this.registerCollider(collider, prop);
     this.#props.push(prop);
@@ -166,6 +172,21 @@ export default class PhysicsSystem {
     this.forgetCollider(prop.collider);
     this.world.removeRigidBody(prop.body);
     return true;
+  }
+
+  /** Forget the traces of a run: empties the debris pool and puts all props back, asleep. */
+  clearDebris() {
+    this.debris.clear();
+    for (const prop of this.#props) {
+      prop.body.setTranslation(prop.home, false); prop.body.setRotation(prop.homeTurn, false);
+      prop.body.setLinvel(ZERO, false); prop.body.setAngvel(ZERO, false);
+      prop.body.sleep();
+      prop.previous.copy(prop.home); prop.current.copy(prop.home);
+      prop.previousTurn.copy(prop.homeTurn); prop.turn.copy(prop.homeTurn);
+      prop.moving = false;
+      this.#place(prop, 1);
+    }
+    this.touch();
   }
 
   createCharacter(options) { return new Character(this, options); }
@@ -316,8 +337,10 @@ export default class PhysicsSystem {
   }
 
   explode(center, radius, impulse) {
-    for (const prop of this.#props) this.#blast(prop.body, center, radius, impulse);
-    for (const ragdoll of this.#ragdolls) for (const part of ragdoll.parts) this.#blast(part.body, center, radius, impulse * 0.12);
+    const strength = Math.min(impulse, MAX_BLAST_INPUT) * BLAST_REFERENCE_MASS;
+    for (const prop of this.#props) this.#blast(prop.body, center, radius, strength);
+    // A body is caught as a whole, so each part gets a share by its mass.
+    for (const ragdoll of this.#ragdolls) for (const part of ragdoll.parts) this.#blast(part.body, center, radius, strength * part.mass / BLAST_REFERENCE_MASS * 0.7);
     this.debris.blast(center, radius);
   }
 

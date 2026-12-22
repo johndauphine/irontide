@@ -58,6 +58,7 @@ export default class PlayerSystem {
   get velocity() { return this.motor.velocity; }
   get stance() { return this.motor.stance; }
   get sprinting() { return this.motor.sprinting; }
+  get sliding() { return this.motor.stance === 'slide'; }
   get tactical() { return this.motor.tactical; }
   get grounded() { return this.motor.grounded; }
   get mantling() { return this.motor.mantle.active; }

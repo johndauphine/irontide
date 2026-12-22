@@ -309,6 +309,26 @@ check('camera: smooth, bounded, no effect when freeCamera is set', async () => {
   between('camera moved', b.ctx.camera.position.distanceTo(still) + b.feet.distanceTo(feet), 0, 0);
 });
 
+check('lean: aiming at a corner moves the head past it', async () => {
+  const b = await Bench.create();
+  b.box(3, 3, 0.4, -1.4, 1.5, -1); b.box(4, 1.15, 0.4, 10, 0.575, -0.8);
+  b.start();
+  b.player.ads = 1; b.run(1);
+  between('side', b.player.eye.x, 0.3, 0.4);
+  isTrue('sees past the wall', b.physics.raycast(b.player.eye, V(0, 0, -1), 5) === null);
+  b.player.ads = 0; b.run(1);
+  between('back', b.player.eye.x, -0.01, 0.01);
+  b.player.teleport(V(10, 0.02, 0)); b.ctx.input.tap('crouch'); b.run(0.5); b.player.ads = 1; b.run(1);
+  between('rises over low cover', b.player.eye.y, 1.35, 1.45);
+});
+
+check('head bob setting: 0 keeps the camera level', async () => {
+  const b = (await Bench.create({ settings: { headBob: 0 } })).start();
+  let low = 9; let high = 0;
+  b.ctx.input.press('sprint'); b.walk(0, 1).run(2, 60, (t) => { if (t > 0.5) { low = Math.min(low, b.ctx.camera.position.y); high = Math.max(high, b.ctx.camera.position.y); } });
+  between('vertical motion', high - low, 0, 0.001);
+});
+
 // ------------------------------------------------------------------ rigid bodies
 
 check('stack of crates rests, wakes and makes sounds', async () => {
@@ -334,7 +354,7 @@ check('explosion: falloff, cover and limits', async () => {
   const near = b.prop(0.6, 0.6, 0.6, 0, 0.3, -2); const far = b.prop(0.6, 0.6, 0.6, 0, 0.3, 5);
   const hidden = b.prop(0.6, 0.6, 0.6, 4, 0.3, 0); const can = b.prop(0.1, 0.12, 0.1, -1, 0.06, 0, { surface: 'metal' });
   b.run(0.1);
-  b.physics.explode(V(0, 0.1, 0), 6, 700);
+  b.physics.explode(V(0, 0.1, 0), 6, 14);
   let fastest = 0;
   b.run(2, 60, () => b.physics.world.forEachRigidBody((body) => { fastest = Math.max(fastest, V(0, 0, 0).copy(body.linvel()).length()); }));
   isTrue('near crate flies', near.position.distanceTo(V(0, 0.3, -2)) > 1.5);
@@ -342,6 +362,8 @@ check('explosion: falloff, cover and limits', async () => {
   between('crate behind the wall', hidden.position.distanceTo(V(4, 0.3, 0)), 0, 0.5);
   between('fastest', fastest, 3, 20);
   isTrue('can stays in the level', can.position.y > 0);
+  b.physics.clearDebris(); b.run(0.5);
+  between('reset puts it back', near.position.distanceTo(V(0, 0.3, -2)), 0, 0.01);
 });
 
 check('player pushes light props and stops at heavy ones', async () => {

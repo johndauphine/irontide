@@ -107,6 +107,11 @@ export class DebrisPool {
     }
   }
 
+  /** Switch every item off. */
+  clear() {
+    for (const item of this.items) { item.active = false; item.moving = false; item.body.setEnabled(false); }
+  }
+
   blast(center, radius) {
     for (const item of this.items) {
       if (!item.active) continue;
