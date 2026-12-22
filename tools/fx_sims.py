@@ -1,6 +1,6 @@
 """Simulate the smoke, dust, fire and explosion flipbooks. Results go to /tmp/fx/sims/<name>.npz.
 
-    tools/heavy.sh python3 tools/fx_sims.py explosion puff billow fire wisp
+    tools/heavy.sh python3 tools/fx_sims.py explosion puff billow fire wisp flash
 
 Each file holds `frames` [n, 256, 256, 8] in the layout of fx_fluid.FRAME, row 0 at the bottom, with
 motion in frame widths per frame. tools/fx_pack.py turns them into textures.
@@ -103,33 +103,39 @@ def explosion() -> None:
 
 
 def puff() -> None:
-    """Dust thrown off a wall by a bullet: a fast ragged burst that rolls, thins and hangs."""
-    n, depth = 176, 144
+    """Dust thrown off a wall by a bullet: many thin ragged streamers of fine powder that slow, fray and hang.
+
+    The powder is unevenly dense from the start. The flow draws that out into threads, which keeps the cloud
+    from looking like cotton wool.
+    """
+    n, depth = 184, 152
     gas = Gas(n, n, depth)
     dx, dy, dz = gas.x - n / 2, gas.y - n / 2, gas.z - depth / 2
     r = np.sqrt(dx ** 2 + dy ** 2 + dz ** 2) + 1e-3
-    lumps = noise(gas.shape, 21, 1.3, 4, 40)
+    lumps, grit = noise(gas.shape, 21, 1.3, 4, 40), noise(gas.shape, 22, .5, 9, 60)
     rng = np.random.default_rng(3)
     jets = np.zeros(gas.shape, np.float32)
-    for _ in range(16):
+    for _ in range(46):
         v = rng.normal(size=3); v /= np.linalg.norm(v)
-        jets += rng.uniform(.3, 1.3) * np.exp(16 * ((dx * v[0] + dy * v[1] + dz * v[2]) / r - 1))
-    radius = n * .085 * (1 + .28 * lumps + .55 * jets)
-    core = np.clip((radius - r) / 3 + .5, 0, 1)
-    gas.rho[:] = core * np.clip(1 + .5 * lumps, .2, 2.4)
-    push = 520 * core * np.clip(r / radius, 0, 1) * (.35 + .9 * jets)
-    turbulent = swirl(gas.shape, 31, 7)
+        jets += rng.uniform(.15, 1.1) * np.exp(rng.uniform(30, 90) * ((dx * v[0] + dy * v[1] + dz * v[2]) / r - 1))
+    jets = np.minimum(jets, 1.6)
+    radius = n * .085 * (1 + .22 * lumps + .75 * jets)
+    core = np.clip((radius - r) / 5 + .5, 0, 1)
+    gas.rho[:] = core * np.clip(.75 + .5 * lumps + .75 * grit, .02, 3.2)
+    push = 640 * core * np.clip(r / radius, 0, 1) * (.30 + 1.0 * jets)
+    turbulent = swirl(gas.shape, 31, 9)
     for field, axis, t in ((gas.u, dx, turbulent[0]), (gas.v, dy, turbulent[1]), (gas.w, dz, turbulent[2])):
-        field[:] = push * axis / r + 60 * t * core
+        field[:] = push * axis / r + 85 * t * core
 
     def advance(now: float, dt: float) -> None:
-        gas.div[:] = 16 * np.exp(-now * 12) * np.clip(gas.rho, 0, 1)
-        gas.step(dt, weight=1.0, confinement=9 * np.exp(-now * 2.5), drag=1.6, iterations=24)
-        gas.rho[:] *= np.exp(-dt * (.35 + 1.1 * np.clip(.10 - gas.rho, 0, .1) / .1))
+        gas.div[:] = 13 * np.exp(-now * 9) * np.clip(gas.rho, 0, 1)
+        gas.step(dt, weight=2.0, confinement=5 * np.exp(-now * 2.5), drag=1.5, iterations=24)
+        # Thin powder falls out first, so the outline frays instead of ending in round lobes.
+        gas.rho[:] *= np.exp(-dt * (.45 + 3.2 * np.clip(.22 - gas.rho, 0, .22) / .22))
         gas.fade_edges()
 
     times = 1.9 * (np.arange(32) / 31) ** 1.7 + .012
-    save("puff", play(gas, times, 1 / 70, advance, lambda gap: march(gas, .20, motion=gap)), n)
+    save("puff", play(gas, times, 1 / 70, advance, lambda gap: march(gas, .085, motion=gap)), n)
 
 
 def billow() -> None:
@@ -166,7 +172,7 @@ def fire() -> None:
     gas = Gas(nx, n, depth, floor=True)
     dx, dz = gas.x - nx / 2, gas.z - depth / 2
     flicker = noise((96, depth, nx), 61, .9, 3, 26)
-    bed = np.exp(-((dx / (nx * .155)) ** 2 + (dz / (depth * .23)) ** 2) ** 2) * (gas.y < 7)
+    bed = np.exp(-((dx / (nx * .22)) ** 2 + (dz / (depth * .23)) ** 2) ** 2) * (gas.y < 7)
     turbulent = swirl(gas.shape, 71, 7)
     breeze = noise((512,), 81, 1.0, 2, 14)
 
@@ -179,7 +185,7 @@ def fire() -> None:
         gas.u += dt * (14 * gust + 40 * turbulent[0]) * np.clip(gas.temp, 0, 1)
         gas.w += dt * 40 * turbulent[2] * np.clip(gas.temp, 0, 1)
         gas.step(dt, buoyancy=230, confinement=12, drag=.5, iterations=24)
-        gas.temp[:] = np.maximum(gas.temp - dt * (1.15 + .9 * np.clip(.5 - gas.temp, 0, .5)), 0)
+        gas.temp[:] = np.maximum(gas.temp - dt * (.86 + .8 * np.clip(.5 - gas.temp, 0, .5)), 0)
         gas.rho[:] *= np.exp(-dt * 1.4)
         gas.rho[gas.temp <= 0] *= .93
         gas.fade_edges()
@@ -208,10 +214,10 @@ def wisp() -> None:
         source = np.exp(-(((dx - shift) / 3.6) ** 2 + (dz / 3.6) ** 2)) * (gas.y < 5) * np.exp(-max(now - .9, 0) * 3)
         gas.rho[:] = np.maximum(gas.rho, source)
         gas.temp[:] = np.maximum(gas.temp, source)
-        gas.u += dt * 16 * turbulent[0] * np.clip(gas.rho * 3, 0, 1)
-        gas.w += dt * 16 * turbulent[2] * np.clip(gas.rho * 3, 0, 1)
-        gas.step(dt, buoyancy=150, confinement=5, drag=.7, iterations=24)
-        gas.temp[:] *= np.exp(-dt * 1.0)
+        gas.u += dt * 45 * turbulent[0] * np.clip(gas.rho * 3, 0, 1)
+        gas.w += dt * 45 * turbulent[2] * np.clip(gas.rho * 3, 0, 1)
+        gas.step(dt, buoyancy=900, confinement=5, drag=.35, iterations=24)
+        gas.temp[:] *= np.exp(-dt * .45)
         gas.rho[:] *= np.exp(-dt * .35)
         gas.fade_edges()
 
@@ -219,7 +225,57 @@ def wisp() -> None:
     save("wisp", play(gas, times, 1 / 50, advance, lambda gap: march(gas, .16, motion=gap)), n)
 
 
-RECIPES = {f.__name__: f for f in (explosion, puff, billow, fire, wisp)}
+def flash() -> None:
+    """Burning powder gas of eight shots, each seen from the side (barrel along +Y) and along the barrel.
+
+    Drawn flashes look like stars or lightning. Real ones are torn, billowing gas, so this is simulated too:
+    a fast jet out of the port, a few weaker ones out of the slots of the flash hider, and afterburning in between.
+    """
+    n = 144
+    sides, fronts = [], []
+    for shot in range(8):
+        rng = np.random.default_rng(300 + shot)
+        gas = Gas(n, n, n)
+        port = .16 * n
+        dx, dy, dz = gas.x - n / 2, gas.y - port, gas.z - n / 2
+        r = np.sqrt(dx ** 2 + dy ** 2 + dz ** 2) + 1e-3
+        ball = np.clip((7.5 - r) / 3 + .5, 0, 1)
+        slots, phase = int(rng.integers(3, 6)), rng.uniform(0, 2 * np.pi)
+        aim = np.zeros(gas.shape, np.float32)
+        for i in range(slots):
+            a = phase + 2 * np.pi * i / slots
+            v = np.array([np.cos(a), rng.uniform(.35, .8), np.sin(a)]); v /= np.linalg.norm(v)
+            aim += rng.uniform(.25, .75) * np.exp(9 * ((dx * v[0] + dy * v[1] + dz * v[2]) / r - 1))
+        aim += 2.0 * np.exp(6 * (dy / r - 1))
+        turbulent = swirl(gas.shape, 900 + 7 * shot, 5)
+        fine = noise(gas.shape, 950 + shot, 1.0, 5, 40)
+        speed, steps = rng.uniform(19, 28), int(rng.integers(15, 20))
+        side, front = np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
+        for step in range(steps):
+            power = np.clip(1.5 - step / (steps * .75), 0, 1)
+            push = ball * power
+            for field, axis, t in ((gas.u, dx, turbulent[0]), (gas.v, dy, turbulent[1]), (gas.w, dz, turbulent[2])):
+                field[:] = field * (1 - push) + push * speed * aim * axis / r + .9 * t * np.clip(gas.rho * 3, 0, 1)
+            gas.rho[:] = np.maximum(gas.rho, push * np.clip(1 + .35 * fine, .3, 2))
+            gas.temp[:] = np.maximum(gas.temp, push)
+            # Unburnt gas catches fire in the open air and swells unevenly.
+            gas.div[:] = .20 * np.clip(gas.temp - .15, 0, 1) * np.clip(1 + .8 * fine, 0, 3) 
+            gas.step(.8, confinement=.7, drag=.09, iterations=22)
+            gas.temp[:] = np.maximum(gas.temp - .030 - .07 * np.clip(.35 - gas.rho, 0, 1), 0)
+            gas.fade_edges()
+            # A shutter stays open for the whole flash, so the picture is the sum of all its moments.
+            glow = np.clip(gas.temp - .06, 0, 1) ** 2 * gas.rho
+            side += glow.sum(0); front += glow.sum(1)
+        for path, pile in ((side, sides), (front, fronts)):
+            frame = np.zeros((n, n, 8), np.float32)
+            # The square root keeps the thin outer gas visible next to the core.
+            frame[..., 3], frame[..., 5] = 1, 1.7 * path / np.percentile(path[path > .02 * path.max()], 95)
+            pile.append(frame)
+        LOG.info("flash %d of 8", shot + 1)
+    save("flash", fronts + sides, n)
+
+
+RECIPES = {f.__name__: f for f in (explosion, puff, billow, fire, wisp, flash)}
 
 
 def main() -> None:

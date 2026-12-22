@@ -1,7 +1,7 @@
 {
  "columns": 8,
  "size": 256,
- "layers": 104,
+ "layers": 192,
  "books": {
   "puff": {
    "start": 0,
@@ -10,36 +10,57 @@
    "hot": false,
    "motion": 0.012426065450906753
   },
-  "dirt": {
+  "billow": {
    "start": 32,
+   "count": 32,
+   "kind": "lit",
+   "hot": false,
+   "motion": 0.006886346435546875
+  },
+  "fire": {
+   "start": 64,
+   "count": 32,
+   "kind": "lit",
+   "hot": true,
+   "motion": 0.0189140869140625
+  },
+  "wisp": {
+   "start": 96,
+   "count": 24,
+   "kind": "lit",
+   "hot": false,
+   "motion": 0.010891544802486896
+  },
+  "dirt": {
+   "start": 120,
    "count": 20,
    "kind": "lit",
    "hot": false,
-   "motion": 0.07819853553771973
+   "motion": 0.0783470703125
   },
   "splash": {
-   "start": 52,
+   "start": 140,
    "count": 20,
    "kind": "lit",
    "hot": false,
-   "motion": 0.08115173707008362
+   "motion": 0.08111948350667954
   },
   "blood": {
-   "start": 72,
+   "start": 160,
    "count": 14,
    "kind": "lit",
    "hot": false,
-   "motion": 0.048948003149032596
+   "motion": 0.04890376160144806
   },
   "sprites": {
-   "start": 86,
+   "start": 174,
    "count": 2,
    "kind": "color",
    "hot": false,
    "motion": 0
   },
   "flash": {
-   "start": 88,
+   "start": 176,
    "count": 16,
    "kind": "color",
    "hot": false,

@@ -1,4 +1,4 @@
-"""Drawn and ballistic effect pictures: muzzle flashes, glow, sparks, and sprays of grit, water and blood.
+"""Ballistic effect pictures: sprays of grit, water and blood.
 
     python3 tools/fx_sprites.py        # takes about two minutes on one core
 
@@ -15,72 +15,9 @@ import numpy as np
 LOG = logging.getLogger("fx_sprites")
 OUT = Path("/tmp/fx/sims")
 N = 512
-Y, X = np.meshgrid(np.linspace(-1, 1, N), np.linspace(-1, 1, N), indexing="ij")
-R, A = np.hypot(X, Y), np.arctan2(Y, X)
-
-
-def fbm(seed: int, slope: float, low: float, high: float = 1e9) -> np.ndarray:
-    """Tileable noise with unit deviation."""
-    rng = np.random.default_rng(seed)
-    k = np.hypot(np.fft.fftfreq(N, 1 / N)[:, None], np.fft.rfftfreq(N, 1 / N)[None])
-    spec = np.fft.rfft2(rng.standard_normal((N, N))) * np.where((k >= low) & (k <= high), np.maximum(k, 1) ** -(slope + 1), 0)
-    out = np.fft.irfft2(spec, s=(N, N))
-    return out / out.std()
-
-
-def sample(field: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """Bilinear look-up with wrap-around. u and v are in tiles."""
-    x, y = (u % 1) * N, (v % 1) * N
-    i, j = np.floor(x).astype(int), np.floor(y).astype(int)
-    a, b = x - i, y - j
-    i0, i1, j0, j1 = i % N, (i + 1) % N, j % N, (j + 1) % N
-    return (field[j0, i0] * (1 - a) + field[j0, i1] * a) * (1 - b) + (field[j1, i0] * (1 - a) + field[j1, i1] * a) * b
-
-
-def smooth(a: float, b: float, x: np.ndarray) -> np.ndarray:
-    """Smooth ramp from 0 at a to 1 at b."""
-    t = np.clip((x - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-def jet(along: np.ndarray, across: np.ndarray, length: float, width: float) -> np.ndarray:
-    """A tapering tongue of gas: fat close to the port, then drawn out to a point."""
-    t = np.clip(along / length, 0, 1.2)
-    w = width * (.35 + 1.9 * t) * np.clip(1 - t, 0, 1) ** .75 + 1e-3
-    return np.exp(-(across / w) ** 2) * smooth(-.01, .03, along) * np.clip(1.15 - t, 0, 1) ** 1.2
-
-
-def flash(seed: int, side: bool) -> np.ndarray:
-    """Optical depth of the burning gas of one shot, from the front or from the side (barrel along +Y, port at y = -0.68)."""
-    rng = np.random.default_rng(seed)
-    x, y = X, Y + (.68 if side else 0)
-    r, a = np.hypot(x, y), np.arctan2(y, x)
-    # Turbulence is stretched along the flow, so it is sampled in polar space.
-    flow = lambda s, around, out: sample(fbm(s, 1.15, 3), a / (2 * np.pi) * around, np.log(r + .05) * out)  # noqa: E731
-    coarse, fine = flow(seed + 1, 1, .22), flow(seed + 2, 2, .35)
-    grow = smooth(.05, .5, r)
-    bend = a + .16 * coarse * grow + .07 * fine * grow
-    stretch = r * (1 + .10 * fine * grow)
-    gas = np.zeros_like(r)
-    if side:
-        arms = [(np.pi / 2 + rng.normal(0, .05), rng.uniform(.95, 1.45), .085, 1.5)]
-        for sign in (-1, 1):
-            for _ in range(int(rng.integers(1, 3))):
-                arms.append((np.pi / 2 + sign * rng.uniform(.45, 1.15), rng.uniform(.30, .68), .055, .9))
-    else:
-        count = int(rng.integers(3, 6)); phase = rng.uniform(0, 2 * np.pi)
-        arms = [(phase + 2 * np.pi * i / count + rng.normal(0, .15), rng.uniform(.45, .92), rng.uniform(.045, .075), 1.0) for i in range(count)]
-        arms += [(rng.uniform(0, 2 * np.pi), rng.uniform(.2, .45), .03, .6) for _ in range(4)]
-    for angle, length, width, power in arms:
-        off = np.angle(np.exp(1j * (bend - angle)))
-        forward = np.cos(off) > 0
-        gas += power * forward * jet(stretch * np.cos(off), stretch * np.sin(off), length, width)
-    core = .085 if side else .12
-    gas += 1.8 * np.exp(-(stretch / (core * (1 + .20 * coarse))) ** 2)
-    # A thin torn veil of unburnt gas glows orange around the jets.
-    veil = np.exp(-(r / (.42 if side else .40)) ** 2 * (1 + .5 * coarse)) * np.clip(.40 + .45 * coarse + .35 * fine, 0, 2)
-    gas = gas * np.clip(1 + .38 * fine + .22 * coarse, .08, 3) + .16 * veil
-    return np.clip(gas, 0, None) * smooth(1.0, .82, np.maximum(np.abs(X), np.abs(Y)))
+_edge = np.clip(np.minimum(np.arange(N), N - 1 - np.arange(N)) / 26, 0, 1)
+#: Fades every frame out before its border. It also hides that the blur wraps around.
+MARGIN = np.minimum(_edge[:, None], _edge[None])
 
 
 def halve(f: np.ndarray, size: int = 256) -> np.ndarray:
@@ -97,9 +34,10 @@ def blur(f: np.ndarray, sigma: float) -> np.ndarray:
 
 def light_slices(rho: np.ndarray) -> np.ndarray:
     """Light arriving from right, left, top, and back, plus opacity, for slices [z, y, x] with the viewer at the last slice."""
-    through = lambda tau: .60 * np.exp(-tau * .8) + .40 * np.exp(-tau * .15)  # noqa: E731
+    through = lambda tau: .45 * np.exp(-tau * .8) + .25 * np.exp(-tau * .15) + .30  # noqa: E731
     before = lambda axis, back: (np.flip(np.cumsum(np.flip(rho, axis), axis), axis) if back else np.cumsum(rho, axis)) - rho / 2  # noqa: E731
-    seen = np.exp(-before(0, True)) * (1 - np.exp(-rho))
+    front = np.flip(np.cumsum(np.flip(rho, 0), 0), 0) - rho  # Only the slices in front, or dense grains would hide themselves.
+    seen = np.exp(-front) * (1 - np.exp(-rho))
     alpha = seen.sum(0)
     side = [(seen * through(tau)).sum(0) / np.maximum(alpha, 1e-4) for tau in (before(2, True) * .25, before(2, False) * .25, before(1, True) * .25, before(0, False))]
     return np.stack([side[0], side[1], side[2], alpha, side[3]], -1)
@@ -142,7 +80,7 @@ def spray(name: str, seed: int, grains: int, fingers: int, frames: int, seconds:
         weight = rho.sum(0)
         solid = blur(rho, size) * density + blur(rho, size * 3) * density * .8
         soft = blur(fine, 2.6 + 3.5 * t / seconds).repeat(4, 1).repeat(4, 2)
-        lit = light_slices(solid + blur(soft, 2) * density * mist * .10)
+        lit = light_slices((solid + blur(soft, 2) * density * mist * .10) * MARGIN)
         wide = blur(weight, 14) + 1e-6
         motion = [blur(f, 14) / wide * gap / 2 for f in flow]  # Two units are one frame width.
         frame = np.zeros((N, N, 8), np.float32)
@@ -161,10 +99,6 @@ def save(name: str, frames: np.ndarray) -> None:
 def main() -> None:
     """Make every picture of this file."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    planes = [halve(flash(500 + 20 * i, i >= 8)) for i in range(16)]
-    frames = np.zeros((16, 256, 256, 8), np.float32)
-    frames[..., 5], frames[..., 3] = np.stack(planes), 1
-    save("flash", frames)
     spray("dirt", 7, 42000, 30, 20, .8, .50, 5.6, 6.0, 5.5, .10, .30, .62, mist=.9)
     spray("splash", 11, 46000, 38, 20, .7, .62, 4.9, 8.0, 3.2, .08, .24, .66, ring=.10, mist=.35, narrow=.035)
     spray("blood", 13, 20000, 16, 14, .42, 1.0, 6.5, 2.2, 13, .42, .26, .60, mist=1.0, narrow=.09)

@@ -103,7 +103,7 @@ def march(gas: Gas, thickness: float, glow: float = 0, motion: float = 1, cold: 
     flip = lambda f, axis: np.flip(before(np.flip(f, axis), axis), axis)  # noqa: E731
     # A thin second lobe stands in for multiple scattering: light leaks deep into real smoke.
     through = lambda tau: 0.62 * np.exp(-tau * 0.85) + 0.38 * np.exp(-tau * 0.17)  # noqa: E731
-    seen = np.exp(-flip(rho, 0)) * (1 - np.exp(-rho))  # The viewer is at +Z.
+    seen = np.exp(-flip(rho, 0) + rho * 0.5) * (1 - np.exp(-rho))  # The viewer is at +Z.
     alpha = seen.sum(0)
     safe = np.maximum(alpha, 1e-4)
     light = lambda tau: (seen * through(tau)).sum(0) / safe  # noqa: E731

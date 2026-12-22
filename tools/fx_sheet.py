@@ -66,8 +66,9 @@ def main() -> int:
     parser.add_argument("--out", default="/tmp/fx/shots")
     parser.add_argument("--size", default="800x450")
     parser.add_argument("--fov", type=float, default=50)
-    parser.add_argument("--origin", default="0,0,300", help="where the test set stands")
+    parser.add_argument("--origin", default="0,0,0", help="where the test set stands")
     parser.add_argument("--server", default=capture.SERVER, help="a dev server that watches files shows your latest edits")
+    parser.add_argument("--only", default="render,physics,fx", help="systems to load; add world to test with level lighting")
     parser.add_argument("--columns", type=int, default=3)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -79,7 +80,7 @@ def main() -> int:
     script = out / f"{'_'.join(args.names)[:60]}.js"
     script.write_text(f"const CONFIG = {json.dumps(config)};{SCRIPT}")
     capture.SERVER = args.server
-    sys.argv = ["capture", "--script", str(script), "--params", "only=render,physics,world,fx", "--size", args.size, "--out", str(out), "--timeout", "180"]
+    sys.argv = ["capture", "--script", str(script), "--params", f"only={args.only}", "--size", args.size, "--out", str(out), "--timeout", "180"]
     code = capture.main()
     for name in args.names:
         pictures = [(t, out / f"{name}_{t:05d}.jpg") for t in times]
