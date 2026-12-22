@@ -25,6 +25,7 @@ class Part:
     bind: str = "rigid"
     sharp: float = 50.0
     region: str = ""
+    anchor: tuple | None = None  # Rigid parts take their bone weights here, so that joined parts never drift apart.
 
     def moved(self, matrix: np.ndarray, offset) -> "Part":
         """Rotate by a 3 x 3 matrix, then translate."""
@@ -63,14 +64,14 @@ def grid_triangles(rows: int, columns: int, wrap: bool = False) -> np.ndarray:
 
 
 def rounded_box(width, height, depth, front="cordura", side="cordura", radius=0.008, puff=0.0, cells=3, bind="rigid",
-                taper=1.0, metre=4.0) -> Part:
+                taper=1.0, metre=4.0, back=False) -> Part:
     """Soft box from z=0 to z=depth. `puff` bulges the front, `taper` scales the width at the bottom."""
     size = np.array([width, height, depth]) / 2
     radius = min(radius, size.min() * 0.95)
     vertices, triangles, uvs, count = [], [], [], 0
     for axis in range(3):
         for sign in (-1, 1):
-            if axis == 2 and sign < 0:
+            if axis == 2 and sign < 0 and not back:
                 continue  # The back lies against the body.
             a, b = (axis + 1) % 3, (axis + 2) % 3
             la = [-1, *np.linspace(-1 + radius / size[a], 1 - radius / size[a], cells if a != 2 else 2), 1]
@@ -82,7 +83,7 @@ def rounded_box(width, height, depth, front="cordura", side="cordura", radius=0.
             if sign < 0:
                 t = t[:, ::-1]
             if axis == 2:
-                uv, swatch = p[:, :2] / size[:2] * 0.5 + 0.5, front
+                uv, swatch = p[:, :2] / size[:2] * 0.5 + 0.5, front if sign > 0 else side
             else:
                 other = 1 if axis == 0 else 0
                 uv = np.stack([p[:, 2] * metre + 0.5, p[:, other] * metre + 0.5], 1) if axis == 0 else np.stack([p[:, 0] * metre + 0.5, p[:, 2] * metre + 0.5], 1)
@@ -461,10 +462,11 @@ def boonie(seed=3) -> list[Part]:
         polar = 0.48 * (1 - i / (rows - 1)) ** 0.8
         uv.append(np.stack([0.5 + np.sin(a) * polar, 0.5 + np.cos(a) * polar], 1))
     under = points[0] * [0.62, 0.62, 1] + [0, 0, 0.012]
-    vertices = np.concatenate([under, *points]) + HELMET_CENTRE + [0, 0, -0.012]
+    drop = np.array([0, 0.004, -0.030])
+    vertices = (np.concatenate([under, *points])) * [0.96, 0.96, 1] + HELMET_CENTRE + drop
     t = grid_triangles(rows + 1, columns)
     all_uv = np.concatenate([uv[2], *uv])
-    band = [(np.array([np.sin(x) * 0.108, -np.cos(x) * 0.130, 0.036]) + HELMET_CENTRE, (np.sin(x), -np.cos(x), 0)) for x in a]
+    band = [(np.array([np.sin(x) * 0.1045, -np.cos(x) * 0.1255, 0.048]) + drop + HELMET_CENTRE, (np.sin(x), -np.cos(x), 0)) for x in a]
     return [Part(vertices, t, map_uv(all_uv, "helmet")[t], "Bip01 Head", 60, "helmet"),
             ribbon([p for p, _ in band], [n for _, n in band], 0.022, 0.003, "webbing", "Bip01 Head", 0.12)]
 
@@ -489,21 +491,98 @@ def radio(fit, angle=1.75, z=1.20) -> list[Part]:
 def backpack(fit, scale=1.0, bedroll=False) -> list[Part]:
     """Assault pack or large ruck on the back plate, with side pockets and compression straps."""
     w, h, d = 0.27 * scale, 0.40 * scale, 0.13 * scale
-    point, _ = fit.on_torso(np.pi, 1.30, 0.022)
-    centre = np.array([0, point[1], 1.475 - h / 2 + 0.03 * scale])
-    basis = frame([0, 1, 0.02])
-    parts = [rounded_box(w, h, d, "pack", "cordura", 0.045 * scale, puff=0.022, cells=5, metre=2.2).moved(basis, centre),
-             rounded_box(w * 0.74, h * 0.40, 0.055 * scale, "flap", "cordura", 0.022, puff=0.010, cells=4).moved(basis, centre + [0, d * 0.96, -h * 0.20])]
+    # Lie flat on the back plate: a plane through its upper and lower edge.
+    high, low = (fit.on_torso(np.pi, z, 0.016)[0] for z in (1.43, 1.17))
+    along = (high - low) / np.linalg.norm(high - low)
+    basis = frame([0, along[2], -along[1]])
+    middle = 1.480 - h / 2 + 0.02 * scale
+    origin = np.array([0, np.interp(middle, [low[2], high[2]], [low[1], high[1]]), middle])
+    out, up = basis[:, 2], basis[:, 1]
+    at = lambda x, y, z: origin + np.array([x, 0, 0]) + up * y + out * z
+    parts = [rounded_box(w, h, d, "pack", "cordura", 0.045 * scale, puff=0.022, cells=5, metre=2.2, back=True).moved(basis, at(0, 0, 0)),
+             rounded_box(w * 0.74, h * 0.40, 0.055 * scale, "flap", "cordura", 0.022, puff=0.010, cells=4).moved(basis, at(0, -h * 0.20, d * 0.96))]
     for side in (-1, 1):
-        parts.append(rounded_box(d * 0.72, h * 0.46, 0.040, "flap", "cordura", 0.014, puff=0.010, cells=3).moved(frame([side, 0.1, 0]), centre + [side * w * 0.485, d * 0.5, -h * 0.16]))
+        parts.append(rounded_box(d * 0.72, h * 0.46, 0.040, "flap", "cordura", 0.014, puff=0.010, cells=3).moved(frame([side, 0.1, 0]), at(side * w * 0.485, -h * 0.16, d * 0.5)))
         for z in (-0.02, 0.28):
-            y = np.linspace(0.01, d * 1.02, 4)
-            parts.append(ribbon([centre + [side * (w * 0.505 + (0.012 if z < 0 else 0)), v, h * z] for v in y], [(side, 0, 0)] * 4, 0.022, 0.003, bind="rigid"))
-    handle = [centre + [x, 0.02, h * 0.5 + 0.022 * (1 - (x / 0.05) ** 2)] for x in np.linspace(-0.05, 0.05, 6)]
+            reach = np.linspace(0.01, d * 1.02, 4)
+            parts.append(ribbon([at(side * (w * 0.505 + (0.012 if z < 0 else 0)), h * z, v) for v in reach], [(side, 0, 0)] * 4, 0.022, 0.003, bind="rigid"))
+    handle = [at(x, h * 0.5 + 0.022 * (1 - (x / 0.05) ** 2) - 0.004, 0.03) for x in np.linspace(-0.05, 0.05, 6)]
     parts.append(tube(handle, 0.007, "webbing", 6, caps=False))
     if bedroll:
-        roll = [centre + [x, d * 0.55, h * 0.5 + 0.060] for x in np.linspace(-w * 0.62, w * 0.62, 6)]
-        parts.append(tube(roll, [0.060, 0.066, 0.063, 0.063, 0.066, 0.060], "roll", 12))
+        roll = [at(x, -h * 0.5 - 0.050, d * 0.55) for x in np.linspace(-w * 0.62, w * 0.62, 6)]
+        parts.append(tube(roll, [0.050, 0.056, 0.053, 0.053, 0.056, 0.050], "roll", 12))
+    for part in parts:
+        part.anchor = tuple(low * 0.4 + high * 0.6)
+    return parts
+
+
+def limb_plate(fit, start, end, out, span=(0.02, 0.62), turn=1.25, thickness=0.014, swatch="molle", bind="near", rows=6, columns=9) -> Part:
+    """Curved soft armour around the outside of a limb. `out` is the side it covers."""
+    start, end = np.asarray(start), np.asarray(end)
+    axis = (end - start) / np.linalg.norm(end - start)
+    out = np.asarray(out, float) - axis * np.dot(out, axis); out /= np.linalg.norm(out)
+    side = np.cross(axis, out)
+    radius, places = np.zeros((rows, columns)), np.linspace(*span, rows)
+    angles = np.linspace(-turn, turn, columns)
+    for i, t in enumerate(places):
+        for j, a in enumerate(angles):
+            d = out * np.cos(a) + side * np.sin(a)
+            origin = start + (end - start) * t
+            hit = fit.ray(origin + d * 0.16, -d, 0.16)
+            radius[i, j] = 0.062 if hit is None else min(np.dot(hit - origin, d), 0.090)
+    radius = np.maximum(ndimage.gaussian_filter(ndimage.maximum_filter(radius, 3), 1.0, mode="nearest"), radius)
+
+    def surface(extra):
+        # Sides are drawn in toward the lower edge, like a shaped flap.
+        return np.array([[start + (end - start) * t + (out * np.cos(a * w) + side * np.sin(a * w)) * (radius[i, j] + extra)
+                          for j, a in enumerate(angles)] for i, t in enumerate(places) for w in [1 - 0.30 * (i / (rows - 1)) ** 2]])
+    outer, inner = surface(0.004 + thickness), surface(-0.004)
+    grid = np.pad(outer, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    rim = np.pad(inner, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    grid[0], grid[-1], grid[:, 0], grid[:, -1] = rim[0], rim[-1], rim[:, 0], rim[:, -1]
+    t = grid_triangles(rows + 2, columns + 2)
+    v, u = np.mgrid[1:0:(rows + 2) * 1j, 0:1:(columns + 2) * 1j]
+    part = Part(grid.reshape(-1, 3), t, map_uv(np.stack([u.ravel(), v.ravel()], 1), swatch)[t], bind, 60)
+    p = part.vertices[t[len(t) // 2]]
+    if np.dot(np.cross(p[1] - p[0], p[2] - p[0]), out) < 0:
+        part.triangles, part.uv = part.triangles[:, ::-1], part.uv[:, ::-1]
+    return part
+
+
+def collar(swatch="cordura") -> Part:
+    """Stand-up ballistic collar, open at the throat."""
+    columns = 25
+    angles = np.linspace(0.42, 2 * np.pi - 0.42, columns)
+    profile = [(0.100, 1.468), (0.122, 1.470), (0.124, 1.510), (0.118, 1.556), (0.110, 1.562), (0.101, 1.556), (0.094, 1.500)]
+    rows = []
+    for r, z in profile:
+        rows.append(np.stack([np.sin(angles) * r, 0.022 - np.cos(angles) * r * 1.02, z + 0.016 * -np.cos(angles)], 1))
+    t = grid_triangles(len(profile), columns)
+    uv = np.stack([np.tile(np.linspace(0, 1, columns), len(profile)), np.repeat(np.linspace(0, 1, len(profile)), columns)], 1)
+    return Part(np.concatenate(rows), t, map_uv(uv, swatch)[t], "near", 50)
+
+
+def face_guard() -> list[Part]:
+    """Armoured jaw guard bolted to the helmet rails."""
+    columns, parts = 17, []
+    angles = np.linspace(-1.42, 1.42, columns)
+    vent = np.exp(-(angles / 0.55) ** 2)
+    profile = [(0.90, -0.026), (0.985, -0.024), (1.02, -0.045), (1.03, -0.075), (0.97, -0.108), (0.88, -0.118)]
+    points = []
+    for scale, z in profile:
+        rise = 0.050 * np.clip((np.abs(angles) - 0.85) / 0.57, 0, 1) ** 1.5  # The arms climb to the rails.
+        nose = 0.010 * vent
+        points.append(np.stack([np.sin(angles) * 0.104 * scale, -np.cos(angles) * (0.139 * scale + nose) - 0.004, z + rise * (0.6 + 0.4 * (z > -0.05))], 1))
+    t = grid_triangles(len(profile), columns)[:, ::-1]
+    uv = np.stack([np.tile(np.linspace(0, 1, columns), len(profile)), np.repeat(np.linspace(0, 1, len(profile)), columns)], 1)
+    parts.append(Part(np.concatenate(points) + HELMET_CENTRE, t, map_uv(uv, "polymer")[t], "Bip01 Head", 40))
+    for x in (-0.5, -0.25, 0, 0.25, 0.5):  # Breathing slots.
+        n = np.array([np.sin(x), -np.cos(x), 0])
+        p = np.array([np.sin(x) * 0.106, -np.cos(x) * (0.142 + 0.010 * np.exp(-(x / 0.55) ** 2)) - 0.004, -0.066]) + HELMET_CENTRE
+        parts.append(rounded_box(0.014, 0.034, 0.006, "rubber", "rubber", 0.002, cells=2, bind="Bip01 Head").moved(frame(n), p - n * 0.001))
+    for side in (-1, 1):
+        p = np.array([side * 0.108, -0.020, 0.024]) + HELMET_CENTRE
+        parts.append(rounded_box(0.044, 0.040, 0.012, "metal", "metal", 0.004, cells=2, bind="Bip01 Head").moved(frame([side, 0, 0]), p - [side * 0.004, 0, 0]))
     return parts
 
 

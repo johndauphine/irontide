@@ -12,7 +12,7 @@ import { B, BONE_COUNT, RestSkeleton } from './skeleton.js';
 
 const log = createLogger('enemies');
 const ROOT = './assets/enemies/';
-const LOOKS = ['rifleman', 'assaulter', 'heavy'];
+const LOOKS = ['rifleman', 'assaulter', 'heavy', 'marksman'];
 const GUNS = ['rifle', 'smg', 'battle_rifle', 'marksman', 'pump_shotgun'];
 const TYPES = { uint16: Uint16Array, int8: Int8Array, uint8: Uint8Array };
 

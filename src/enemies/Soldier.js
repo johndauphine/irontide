@@ -50,6 +50,7 @@ export class Soldier {
     this.isEnemy = true;
     this.anchors = Object.fromEntries(Object.keys(RAGDOLL).map((name) => [name, new THREE.Object3D()]));
     this.offsets = [];
+    this.grip = 0; this.gripOffset = new THREE.Vector3(); this.gripTurn = new THREE.Quaternion();
     this.muzzle = new THREE.Vector3(); this.muzzleDirection = new THREE.Vector3();
     this.impulse = new THREE.Vector3(); this.wound = { bone: 'torso', point: new THREE.Vector3() };
   }
@@ -81,7 +82,7 @@ export class Soldier {
     this.scale = stats.scale ?? 1;
     this.level = 0; this.skip = 0; this.pending = 0;
     this.deadFor = 0; this.sinking = 0; this.settled = false;
-    this.ragdoll = null; this.fall = null;
+    this.ragdoll = null; this.fall = null; this.grip = 0;
     this.gunMesh.matrixAutoUpdate = false;
     this.rig.reset(this.position, yaw);
     this.mesh.visible = true;
@@ -148,7 +149,23 @@ export class Soldier {
         (this.offsets[i] ??= new THREE.Quaternion()).copy(skeleton.rotation[RAGDOLL[part]]).invert().multiply(skeleton.rotation[i]);
       }
     } else this.fall = { t: 0, axis: new THREE.Vector3(this.impulse.z, 0, -this.impulse.x).applyAxisAngle(Y, -hipYaw).normalize() };
-    this.#dropGun();
+    // The fist lets go a moment later, so the gun first falls together with the arm.
+    this.grip = physics?.addProp ? 0.12 + Math.random() * 0.25 : 0;
+    if (this.grip > 0) {
+      _quarter.copy(skeleton.rotation[B.R_HAND]).invert();
+      this.gripTurn.copy(_quarter).multiply(this.rig.gunRotation);
+      this.gripOffset.subVectors(this.rig.gunPosition, skeleton.position[B.R_HAND]).applyQuaternion(_quarter);
+    } else this.#dropGun();
+  }
+
+  /** The gun follows the right hand of the falling body. */
+  #carryGun(dt) {
+    const { rotation, position } = this.rig.skeleton;
+    _v.copy(this.gripOffset).applyQuaternion(rotation[B.R_HAND]).add(position[B.R_HAND]).multiplyScalar(this.scale).add(this.mesh.position);
+    this.gunMesh.matrix.compose(_v, _quarter.copy(rotation[B.R_HAND]).multiply(this.gripTurn), _w.setScalar(this.scale));
+    this.gunMesh.matrixWorldNeedsUpdate = true;
+    this.grip -= dt;
+    if (this.grip <= 0) this.#dropGun();
   }
 
   #dropGun() {
@@ -158,8 +175,8 @@ export class Soldier {
     if (!physics?.addProp) { this.gunFall = 0; return; }
     this.gunMesh.matrixAutoUpdate = true;
     this.gunBody = physics.addProp(this.gunMesh, { shape: 'box', mass: 3.5, surface: 'metal' });
-    const push = _v.copy(this.velocity).multiplyScalar(0.6).addScaledVector(this.impulse, 0.012);
-    this.gunBody?.setLinvel?.({ x: push.x, y: push.y + 0.8, z: push.z }, true);
+    const push = _v.copy(this.velocity).multiplyScalar(0.6).addScaledVector(this.impulse, 0.008);
+    this.gunBody?.setLinvel?.({ x: push.x, y: push.y - 0.4, z: push.z }, true);
     this.gunBody?.setAngvel?.({ x: Math.random() * 4 - 2, y: Math.random() * 4 - 2, z: Math.random() * 4 - 2 }, true);
   }
 
@@ -204,7 +221,8 @@ export class Soldier {
       skeleton.rotation[B.SPINE].copy(skeleton.rotation[B.PELVIS]).slerp(skeleton.rotation[B.SPINE1], 0.5);
       this.rig.rest.forward(skeleton.rotation, skeleton.position);
       skeleton.dirty = true;
-      this.position.set(_v.x, _v.y - 0.1, _v.z);
+      if (this.grip > 0) this.#carryGun(dt);
+      this.position.copy(this.mesh.position).setY(this.mesh.position.y + 0.4);
       this.settled = this.ragdoll.settled || this.deadFor > 12;
       if (this.settled) { this.ragdoll.dispose(); this.ragdoll = null; this.fall = this.fall ?? { done: true }; }
     } else this.#simpleFall(dt);

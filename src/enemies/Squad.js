@@ -30,7 +30,12 @@ export class Squad {
   }
 
   /** Call once per frame before the soldiers think. */
-  update(dt) { this.time += dt; this.paths = 1; }
+  update(dt) {
+    this.time += dt; this.paths = 1;
+    // A squad that has lost the player gets a rough hint over the radio, so that no fight dies in a search.
+    const { player } = this.ctx;
+    if (this.known && this.age > 11 && player?.eye && player.alive !== false) this.report(player.eye, 8);
+  }
 
   get age() { return this.time - this.knownAt; }
 
@@ -45,10 +50,10 @@ export class Squad {
 
   // ---------------------------------------------------------------- tokens
 
-  /** Ask to shoot. Soldiers close to the player always may. */
+  /** Ask to shoot. One more may when he is close to the player. */
   mayShoot(brain, distance) {
     if (this.shooters.has(brain)) return true;
-    if (this.shooters.size >= this.maxShooters && distance > 7) return false;
+    if (this.shooters.size >= this.maxShooters + (distance < 7 ? 1 : 0)) return false;
     this.shooters.add(brain);
     return true;
   }
@@ -102,7 +107,7 @@ export class Squad {
     }
     best.sort((p, q) => p[0] - q[0]);
     // The real tests are ray casts, so only the best few get them.
-    for (const [, cover] of best.slice(0, 4)) {
+    for (const [, cover] of best.slice(0, 9)) {
       const post = this.#inspect(cover, threat);
       if (!post) continue;
       this.release(brain);

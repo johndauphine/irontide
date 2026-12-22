@@ -60,7 +60,7 @@ def main() -> None:
     parser.add_argument("--only")
     args = parser.parse_args()
     setup_logging()
-    for name in (args.only or "rifleman,assaulter,heavy").split(","):
+    for name in (args.only or "rifleman,assaulter,heavy,marksman").split(","):
         pack(quads(name), OUT / f"{name}_maps.glb", "-kn", "-km", "-tq", "color", "9", "-tq", "attrib", "8", "-tq", "normal", "10")
 
 

@@ -231,7 +231,7 @@ export class SoldierRig {
     const { pose, crouch, moving, aim } = this;
     const { rotation, position } = this.skeleton;
     const low = lerp(0.56, 0.62, moving);
-    const height = lerp(pose.pelvis.y - 0.035 * aim, low + (pose.pelvis.y - 0.88) * 0.8, crouch);
+    const height = lerp(pose.pelvis.y - (0.075 - 0.03 * moving) * aim, low + (pose.pelvis.y - 0.88) * 0.8, crouch);
     const p = position[B.PELVIS].set(pose.pelvis.x + this.lean * 0.13, height, (0.04 * aim + 0.06 * crouch) * (1 - moving));
     p.x += clamp(this.shove.value.x, -0.18, 0.18); p.z += clamp(this.shove.value.z, -0.18, 0.18);
     p.y += clamp(this.shove.value.y, -0.25, 0.05) - this.limp * 0.05 * Math.max(0, Math.sin(this.phase * TAU));
@@ -327,12 +327,12 @@ export class SoldierRig {
     // Chest while aiming: bladed a little to the right and leaning into the gun.
     const chest = this.chest ??= Q();
     chest.setFromAxisAngle(Y, turn - 0.30);
-    chest.multiply(_q.setFromAxisAngle(X, -0.20 - 0.10 * moving - 0.10 * crouch + this.aimPitch * 0.55 + breath));
+    chest.multiply(_q.setFromAxisAngle(X, -0.27 - 0.06 * moving - 0.06 * crouch + this.aimPitch * 0.55 + breath));
     chest.multiply(_q.setFromAxisAngle(Z, -this.lean * 0.30));
     // Chest while carrying: the captured sway, turned toward the aim.
     _yaw.setFromAxisAngle(Y, turn * 0.75);
     _r.copy(pose.rotation[B.SPINE2]).premultiply(_yaw);
-    _r.multiply(_q.setFromAxisAngle(X, -0.10 - 0.16 * this.sprint - 0.18 * crouch + breath));
+    _r.multiply(_q.setFromAxisAngle(X, -0.10 - 0.22 * this.sprint - 0.18 * crouch + breath));
     chest.slerp(_r, 1 - aim);
     chest.premultiply(_q.setFromAxisAngle(X, clamp(flinch.value.x, -0.5, 0.5)));
     chest.premultiply(_q.setFromAxisAngle(Y, clamp(flinch.value.y, -0.5, 0.5)));

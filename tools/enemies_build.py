@@ -57,11 +57,11 @@ def rifleman_gear(fit):
     for angle in (-0.40, 0.0, 0.40):
         parts += gear.magazine_pouch(fit, angle, 1.145, 0.028)
     parts.append(gear.pouch(fit, -0.10, 1.335, (0.14, 0.075, 0.022), "flap", 0.024))
-    parts.append(gear.pouch(fit, 1.10, 1.15, (0.085, 0.125, 0.05), offset=0.012))
-    parts.append(gear.pouch(fit, -1.05, 1.15, (0.095, 0.14, 0.055), offset=0.012))
-    parts.append(gear.pouch(fit, -1.35, 0.975, (0.08, 0.10, 0.045), offset=0.012))
-    parts.append(gear.pouch(fit, 1.05, 0.965, (0.075, 0.12, 0.04), offset=0.012))
-    parts.append(gear.pouch(fit, 2.35, 0.955, (0.15, 0.16, 0.055), offset=0.012, puff=0.014))
+    parts.append(gear.pouch(fit, 1.10, 1.15, (0.085, 0.125, 0.05), offset=0.003))
+    parts.append(gear.pouch(fit, -1.05, 1.15, (0.095, 0.14, 0.055), offset=0.003))
+    parts.append(gear.pouch(fit, -1.35, 0.975, (0.08, 0.10, 0.045), offset=0.003))
+    parts.append(gear.pouch(fit, 1.05, 0.965, (0.075, 0.12, 0.04), offset=0.003))
+    parts.append(gear.pouch(fit, 2.35, 0.955, (0.15, 0.16, 0.055), offset=0.003, puff=0.014))
     parts += gear.radio(fit, 1.72, 1.19) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 0.92)
     parts.append(gear.neck_cloth("knit", 0.076, 0.105, 1.555, 0.006, 2))
     return parts
@@ -75,27 +75,45 @@ def assaulter_gear(fit):
         parts += [p.moved(np.eye(3), (0, -0.022, 0)) for p in point_parts]
     parts.append(gear.pouch(fit, 0.0, 1.335, (0.17, 0.10, 0.026), "flap", 0.027))
     parts += gear.shell_loops(fit, -0.95, 1.15)
-    parts.append(gear.pouch(fit, 1.15, 1.15, (0.10, 0.14, 0.06), offset=0.012))
-    parts.append(gear.pouch(fit, 1.10, 0.965, (0.085, 0.12, 0.045), offset=0.012))
-    parts.append(gear.pouch(fit, -1.15, 0.965, (0.075, 0.11, 0.045), offset=0.012))
+    parts.append(gear.pouch(fit, 1.15, 1.15, (0.10, 0.14, 0.06), offset=0.003))
+    parts.append(gear.pouch(fit, 1.10, 0.965, (0.085, 0.12, 0.045), offset=0.003))
+    parts.append(gear.pouch(fit, -1.15, 0.965, (0.075, 0.11, 0.045), offset=0.003))
     parts.append(gear.pouch(fit, math.pi, 1.33, (0.24, 0.27, 0.055), "pack", 0.026, puff=0.012, radius=0.02))
-    parts.append(gear.pouch(fit, 2.6, 0.965, (0.12, 0.12, 0.05), offset=0.012))
+    parts.append(gear.pouch(fit, 2.6, 0.965, (0.12, 0.12, 0.05), offset=0.003))
     parts += gear.radio(fit, 1.95, 1.21) + gear.thigh_rig(fit, -1) + gear.thigh_rig(fit, 1, holster=False)
     return parts
 
 
 def heavy_gear(fit):
-    """Field jacket, bush hat, scarf, chest full of ammunition and a large ruck with a bedroll."""
-    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.boonie() + gear.knee_pads(fit)
+    """Machine gunner: helmet with jaw guard, collar, shoulder and groin armour, belt boxes and an ammunition pack."""
+    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.helmet(night_vision=False) + gear.face_guard() + gear.knee_pads(fit)
+    parts.append(gear.collar())
+    for side, name in ((-1, "R"), (1, "L")):
+        shoulder, elbow = fit.joints[f"{name} UpperArm"], fit.joints[f"{name} Forearm"]
+        parts.append(gear.limb_plate(fit, shoulder, elbow, (side * 0.8, 0, 0.8), (-0.10, 0.60)))
+        parts.append(gear.limb_plate(fit, fit.joints[f"{name} Thigh"], fit.joints[f"{name} Calf"], (side * 0.55, -1, 0), (0.22, 0.66), 0.95, swatch="cordura"))
     for angle in (-0.56, -0.19, 0.19, 0.56):
-        parts.append(gear.pouch(fit, angle, 1.145, (0.078, 0.155, 0.045), "flap", 0.026, puff=0.009))
-    parts.append(gear.pouch(fit, 0.14, 1.325, (0.12, 0.07, 0.022), "flap", 0.027))
+        parts.append(gear.pouch(fit, angle, 1.145, (0.078, 0.155, 0.045), "flap", 0.022, puff=0.009))
+    parts.append(gear.pouch(fit, 0.0, 1.325, (0.15, 0.08, 0.022), "flap", 0.024))
     for angle in (1.2, -1.2):
-        parts.append(gear.pouch(fit, angle, 1.12, (0.13, 0.17, 0.07), offset=0.012, puff=0.012, radius=0.014))
-    for angle in (0.95, -0.95, 1.6):
-        parts.append(gear.pouch(fit, angle, 0.965, (0.095, 0.12, 0.05), offset=0.012))
-    parts += gear.radio(fit, 1.80, 1.22) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 1.18, bedroll=True)
-    parts.append(gear.neck_cloth("shemagh", 0.090, 0.150, 1.530, 0.015, 7, 0.5))
+        parts.append(gear.pouch(fit, angle, 1.12, (0.13, 0.17, 0.07), offset=0.006, puff=0.012, radius=0.014))
+    for angle in (0.95, -0.95, 1.75):
+        parts.append(gear.pouch(fit, angle, 0.965, (0.095, 0.12, 0.05), offset=0.002))
+    point, normal = fit.on_torso(0, 0.90, 0.006)
+    parts.append(gear.rounded_box(0.17, 0.17, 0.018, "molle", radius=0.008, puff=0.012, taper=0.62).moved(gear.frame(normal), point))
+    return parts + gear.radio(fit, 1.80, 1.22) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 1.04)
+
+
+def marksman_gear(fit):
+    """Light kit under a bush hat and a scarf, with a slim pack and a rolled mat."""
+    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.boonie()
+    for angle in (-0.26, 0.10, 0.46):
+        parts.append(gear.pouch(fit, angle, 1.145, (0.082, 0.13, 0.034), "flap", 0.024, puff=0.007))
+    parts.append(gear.pouch(fit, 1.15, 1.13, (0.10, 0.15, 0.055), offset=0.006, puff=0.010))
+    parts.append(gear.pouch(fit, -1.10, 1.14, (0.085, 0.12, 0.045), offset=0.006))
+    parts.append(gear.pouch(fit, 1.20, 0.965, (0.085, 0.11, 0.04), offset=0.002))
+    parts += gear.radio(fit, 1.80, 1.20) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 0.84, bedroll=True)
+    parts.append(gear.neck_cloth("shemagh", 0.086, 0.130, 1.535, 0.014, 7, 0.5))
     return parts
 
 
@@ -106,9 +124,12 @@ LOOKS = {
     "assaulter": Look("Military_Male_01", "Military_Male_01", "balaclava", Palette(
         cloth=[srgb(86, 88, 88), srgb(72, 74, 74)], vest=srgb(66, 65, 60), gloves=srgb(40, 40, 40), boots=srgb(44, 42, 40),
         pads=srgb(42, 42, 42), dirt=srgb(88, 85, 80), dust=0.35, relief=0.62), 23, assaulter_gear, goggles=True),
-    "heavy": Look("Military_Male_05", "Military_Male_03", "none", Palette(
+    "heavy": Look("Military_Male_05", "Military_Male_01", "balaclava", Palette(
         cloth=[srgb(94, 82, 64), srgb(76, 68, 53), srgb(64, 60, 50)], vest=srgb(76, 72, 56), gloves=srgb(70, 60, 46), boots=srgb(66, 52, 40),
-        pads=srgb(54, 56, 46), camo_scale=0.8), 37, heavy_gear, headset=False, glasses=True),
+        pads=srgb(54, 56, 46), camo_scale=0.8), 37, heavy_gear, headset=False, goggles=True),
+    "marksman": Look("Military_Male_03", "Military_Male_03", "gaiter", Palette(
+        cloth=[srgb(120, 108, 82), srgb(98, 88, 66), srgb(82, 80, 58), srgb(66, 58, 44)],
+        vest=srgb(84, 80, 60), gloves=srgb(74, 66, 50), boots=srgb(84, 70, 52), pads=srgb(66, 66, 58), camo_scale=0.7), 53, marksman_gear, headset=False, glasses=True),
 }
 
 
@@ -277,6 +298,7 @@ def build_model(look: Look) -> tuple[Model, dict]:
     # Gear is fitted to the body plus the parts of the head below the helmet.
     solid = body["material"] == "body"
     fit = gear.Fitter(body["vertices"], body["triangles"][solid])
+    fit.joints = body["joints"]
     torso = np.unique(body["triangles"][solid])
     tree = cKDTree(body["vertices"][torso])
     for part in look.gear(fit):
@@ -284,7 +306,7 @@ def build_model(look: Look) -> tuple[Model, dict]:
         if part.bind.startswith("Bip01"):
             w = np.zeros((len(v), len(BONES)), np.float32); w[:, INDEX[part.bind[6:]]] = 1
         else:
-            points = v.mean(0, keepdims=True) if part.bind == "rigid" else v
+            points = (np.array([part.anchor]) if part.anchor else v.mean(0, keepdims=True)) if part.bind == "rigid" else v
             distance, near = tree.query(points, 8)
             share = 1 / (distance + 0.004) ** 2
             w = (body["weights"][torso[near]] * share[..., None]).sum(1) / share.sum(1)[:, None]
