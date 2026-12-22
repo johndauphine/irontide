@@ -12,8 +12,9 @@ u = atan2(z, x) / 2pi + 0.5; check the rotation with a sphere before a long bake
 **Without a lightmap** objects are lit by a probe grid that measures sky visibility when the level is ready.
 
 **Shadows.** Set `castShadow` and `receiveShadow` as usual. Casters that exist at `engine:ready` go into a static map that is
-drawn once. If one of them moves, hides or is removed, the map is redrawn by itself, but that costs one slow frame, so
-mark things that will move with `mesh.userData.shadow = 'dynamic'`.
+drawn once. If one of them moves or is removed, the map is redrawn by itself, but that costs one slow frame, so mark things that
+will move with `mesh.userData.shadow = 'dynamic'`. Hiding a static object keeps its shadow; set
+`ctx.render.shadows.dirty = true` after you hide one for good. Static objects must be visible at `engine:ready`.
 
 **Transparent effects.** Additive materials need `fog: false`. `ctx.render.particleDepth` is filled just before the first
 transparent object. Give soft particles a `renderOrder` above -1e6 (any normal value). Colours are linear HDR: sunlit

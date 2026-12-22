@@ -147,10 +147,9 @@ export class SunShadows {
   scan(scene) {
     let changed = false;
     this.pass = (this.pass ?? 0) + 1;
-    this.seen = 0;
-    scene.traverseVisible((object) => {
+    // Hidden objects count too: culling and LOD switches must not redraw the static map.
+    scene.traverse((object) => {
       if (!object.isMesh || !object.castShadow) return;
-      this.seen += 1;
       const want = object.userData.shadow;
       const e = object.matrixWorld.elements;
       const sum = e[0] + e[1] * 1.7 + e[2] * 2.3 + e[5] * 3.1 + e[6] * 3.7 + e[8] * 4.3 + e[10] * 5.9 + e[12] * 7.1 + e[13] * 11.3 + e[14] * 13.7 + (object.instanceMatrix?.version ?? 0) * 17;
