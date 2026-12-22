@@ -197,6 +197,17 @@ export default class RenderSystem {
     this.needsLevel = false;
   }
 
+  /**
+   * Remember the camera of the last simulated frame for motion blur. This runs before the player moves,
+   * so it is one frame old when `draw` runs, even if several frames were simulated without drawing.
+   */
+  update() {
+    const { camera } = this.ctx;
+    camera.updateMatrixWorld();
+    this.lastViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.stepped = true;
+  }
+
   draw(dt = 0) {
     const { renderer, post, options, frame } = this;
     if (!renderer || renderer.getContext().isContextLost()) return;
@@ -264,7 +275,9 @@ export default class RenderSystem {
     if (jumped) this.post.snap = Math.max(this.post.snap, 1); // A teleport must not show the old exposure.
     // The shutter is open for a fixed time, so slow frames do not blur more than fast ones.
     this.frame.blurAmount = this.options.motionBlur && !jumped && dt > 0 ? Math.min(1, 0.007 / dt) : 0;
-    this.lastViewProjection.copy(_matrix); this.lastPosition.copy(camera.position); this.lastForward.copy(this.forward);
+    if (!this.stepped) this.lastViewProjection.copy(_matrix);
+    this.stepped = false;
+    this.lastPosition.copy(camera.position); this.lastForward.copy(this.forward);
   }
 
   #fadeEffects(dt) {

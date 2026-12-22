@@ -38,6 +38,14 @@ const host = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', 
 host.frustumCulled = false;
 hostScene.add(host);
 
+/**
+ * Draw both faces of level geometry into the map. three draws only back faces by default, which lets
+ * thin lines of light through where a shaded wall meets the ground, and skips walls made of one plane.
+ */
+function castBothSides(object) {
+  for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.shadowSide ??= THREE.DoubleSide;
+}
+
 /** three can only draw shadow casters while a render call is open, so open one that draws nothing. */
 function insideRender(renderer, job) {
   host.onBeforeRender = job;
@@ -161,11 +169,11 @@ export class SunShadows {
         this.statics.delete(object); changed = true;
       } else if (!this.ready && !object.isSkinnedMesh && want !== 'dynamic') {
         this.statics.set(object, { sum, pass: this.pass });
-        object.layers.enable(LAYER_STATIC); changed = true;
+        object.layers.enable(LAYER_STATIC); castBothSides(object); changed = true;
         return;
       } else if (want === 'static') {
         this.statics.set(object, { sum, pass: this.pass });
-        object.layers.enable(LAYER_STATIC); changed = true;
+        object.layers.enable(LAYER_STATIC); castBothSides(object); changed = true;
         return;
       }
       object.layers.disable(LAYER_STATIC); object.layers.enable(LAYER_DYNAMIC);

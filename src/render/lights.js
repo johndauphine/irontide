@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 
 const COUNT = 4;
+const NEAR = 1.6; // Metres from the eye within which a light counts as belonging to the gun.
 
 export class LightPool {
   constructor(scene, viewScene) {
@@ -38,7 +39,15 @@ export class LightPool {
       const left = 1 - slot.age / slot.life;
       if (left <= 0) slot.power = 0;
       slot.world.intensity = slot.view.intensity = slot.power * Math.max(left, 0) ** 1.5;
-      slot.view.position.copy(slot.world.position).applyMatrix4(camera.matrixWorldInverse);
+      const { view } = slot;
+      view.position.copy(slot.world.position).applyMatrix4(camera.matrixWorldInverse);
+      const distance = view.position.length();
+      if (distance < NEAR) {
+        // The flash of the player's own gun sits centimetres from the barrel, where 1 / d^2 burns everything out.
+        // On the model it becomes a weaker light half a metre further out, which keeps shape and colour.
+        view.position.multiplyScalar(1 + 0.55 / Math.max(distance, 0.2)); view.position.y += 0.12;
+        view.intensity *= 0.12;
+      }
     }
   }
 }

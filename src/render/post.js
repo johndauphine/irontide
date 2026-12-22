@@ -328,7 +328,7 @@ void main() {
     vec3 centre = tap( uv );
     col.r += tap( uv + shift ).r - centre.r; col.b += tap( uv - shift ).b - centre.b;
   }
-  col *= 1.0 - 0.30 * smoothstep( 0.18, 1.05, edge );
+  col *= 1.0 - 0.24 * smoothstep( 0.18, 1.05, edge );
   if ( damage > 0.0 ) {
     float ring = smoothstep( 0.16, 0.95, edge * ( 1.0 + 0.4 * damage ) );
     col = mix( col, vec3( luma( col ) * 0.55 + 0.05, 0.012, 0.010 ), ring * clamp( damage, 0.0, 1.0 ) * 0.8 );
@@ -376,7 +376,7 @@ export class PostChain {
     this.meter = new Pass(METER, { map: null, before: null, rate: 1, key: 1, bias: 0 });
     this.composite = new Pass(COMPOSITE, {
       ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
-      sunColor: new THREE.Vector3(...SUN_COLOR).multiplyScalar(SUN_INTENSITY * 0.22), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
+      sunColor: new THREE.Vector3(...SUN_COLOR).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
     }, { vertex: COMPOSITE_VERTEX });
     this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.003, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
