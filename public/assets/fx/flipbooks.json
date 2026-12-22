@@ -1,0 +1,21 @@
+{
+ "columns": 8,
+ "size": 256,
+ "layers": 34,
+ "books": {
+  "puff": {
+   "start": 0,
+   "count": 32,
+   "kind": "lit",
+   "hot": false,
+   "motion": 0.012426065450906753
+  },
+  "sprites": {
+   "start": 32,
+   "count": 2,
+   "kind": "color",
+   "hot": false,
+   "motion": 0
+  }
+ }
+}

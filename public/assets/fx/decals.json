@@ -1,0 +1,1 @@
+{"tile": 256, "columns": 5, "count": 20, "surfaces": {"concrete": [0, 1], "metal": [2, 3], "wood": [4, 5], "brick": [6, 7], "plaster": [8, 9], "glass": [10, 11], "dirt": [12], "asphalt": [13], "fabric": [14], "scorch": [15, 16], "blood": [17, 18, 19]}}
