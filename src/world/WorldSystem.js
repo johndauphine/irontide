@@ -6,11 +6,12 @@
  */
 import * as THREE from 'three';
 import { Collision } from './Collision.js';
+import { DynamicProps } from './DynamicProps.js';
+import { LevelArt } from './LevelArt.js';
 import { Navigation } from './Navigation.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('world');
-const COLORS = { concrete: 0x9a958c, metal: 0x5f7482, wood: 0x8a6a48, dirt: 0x7b6a52, brick: 0x8c5f4c, plaster: 0xc2ab8c, asphalt: 0x55555a };
 const vec = (a) => new THREE.Vector3().fromArray(a);
 
 export default class WorldSystem {
@@ -32,20 +33,13 @@ export default class WorldSystem {
     this.navigation = new Navigation(data.nav);
     this.collision = new Collision(data.collision);
     for (const { mesh, surface } of this.collision.meshes) this.ctx.physics?.addStatic?.(mesh, surface);
-    this.#greybox();
+    this.art = new LevelArt(this.ctx);
+    await this.art.load();
+    this.dynamics = new DynamicProps(this.ctx, this.art);
     log.info(`nav nodes ${this.navigation.count}, cover ${this.cover.length}`);
   }
 
-  /** Shows the collision geometry until the art is ready. */
-  #greybox() {
-    for (const { mesh, surface } of this.collision.meshes) {
-      if (mesh.name.endsWith('*')) continue;
-      const geometry = mesh.geometry.toNonIndexed(); geometry.computeVertexNormals();
-      const art = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: COLORS[surface], roughness: 0.9 }));
-      art.castShadow = art.receiveShadow = true;
-      this.ctx.scene.add(art);
-    }
-  }
+  update(dt) { this.art?.update(dt); this.dynamics?.update(dt); }
 
   /** Waypoints from one position to another. Empty when there is no route. */
   findPath(from, to) { return this.navigation.findPath(from, to); }

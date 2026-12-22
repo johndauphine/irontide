@@ -1,6 +1,13 @@
 """Builds the Saltworks level. Stages can run on their own:
 
-    python tools/level_build.py data          collision, navigation, cover, spawns -> level.json
+    data       collision, navigation, cover, spawns -> level.json
+    textures   texture arrays -> tex/*.ktx2, noise.webp
+    art        geometry, light charts, decals, prop library -> scene.bin, scene.json, ground.webp
+    bake       indirect light -> light.webp, light.json
+
+Usage: python tools/level_build.py [stage ...]. Without arguments it runs all of them. Needs numpy, scipy, Pillow,
+bpy (Blender as a module), gltfpack, the KTX tools (KTX_HOME) and meshoptimizer for node (MESHOPT). The sources
+in docs/credits/level.md are expected under /tmp/dl. Run it through tools/heavy.sh.
 """
 from __future__ import annotations
 
@@ -57,7 +64,8 @@ def solid_mesh(lay: layout.Layout, sight: bool = False) -> list:
 def stage_data() -> None:
     """Write level.json: everything the game logic needs, without any art."""
     import level_nav as nav
-    lay = layout.build()
+    import level_art
+    lay = level_art.dressed_layout()
     items = solid_mesh(lay)
     offset, verts, tris = 0, [], []
     for _, v, t, _ in items:
@@ -77,7 +85,28 @@ def stage_data() -> None:
     LOG.info("level.json: %d KB, %d solids", (OUT / "level.json").stat().st_size // 1024, len(lay.solids))
 
 
-STAGES = {"data": stage_data}
+def stage_textures() -> None:
+    """Paint and compress all texture layers."""
+    import level_textures
+    level_textures.main()
+
+
+def stage_art() -> None:
+    """Build all visible geometry and compress it."""
+    import level_art
+    import level_export
+    import level_textures
+    level_textures.main(table_only=True)
+    level_export.export(level_art.build())
+
+
+def stage_bake() -> None:
+    """Bake the indirect light of the result of the art stage."""
+    import level_bake
+    level_bake.main()
+
+
+STAGES = {"data": stage_data, "textures": stage_textures, "art": stage_art, "bake": stage_bake}
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

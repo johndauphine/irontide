@@ -169,7 +169,7 @@ def factory(lay: Layout) -> None:
     for x0, x1 in ((-18, -6), (-3, 6), (15, 24)):
         lay.box(x0, x1, 0, 2.99, -14, -8.2, "brick")
     lay.box(-18, 24, 2.7, ROOF_Y, -14, -8, "concrete")
-    wall(-6, -5.7, 0, 2.7, -14, -13.7); wall(-3.3, -3, 0, 2.7, -14, -13.7)
+    wall(-6, -5.4, 0, 2.7, -14, -13.6); wall(-3.6, -3, 0, 2.7, -14, -13.6); wall(-5.4, -3.6, 2.33, 2.7, -14, -13.6)
     wall(6, 7.35, 0, 2.7, -14, -13.6); wall(10.65, 15, 0, 2.7, -14, -13.6)
     # Roof parapet, open at the stairs and the bridge.
     for x0, x1 in ((-18, 24),):
