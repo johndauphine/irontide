@@ -240,7 +240,8 @@ export default class WeaponSystem {
       if (pellets === 1 || i % 3 === 0) if (_muzzle.distanceTo(_end) > 3) fx?.tracer?.(_muzzle, _end);
     }
     view.muzzleView(_tip); view.directionView([0, 0, -1], _v);
-    fx?.muzzle?.({ position: _tip, direction: _v, view: true, scale: d.flash });
+    // Aimed, a full flash would hide the target and flood the blurred sight.
+    fx?.muzzle?.({ position: _tip, direction: _v, view: true, scale: d.flash * lerp(1, 0.45, this.ads) });
     if (!fx) render?.addLight?.(_muzzle, 0xffb870, 26 * d.flash, 0.05); // fx lights its own flashes.
     if (d.modes[0] !== 'bolt' && d.modes[0] !== 'pump') this.#eject(d);
 

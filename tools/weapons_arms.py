@@ -544,7 +544,7 @@ def main() -> int:
     def arm_weights(y):
         """Weights of upper, fore, twist and hand along the arm axis."""
         w = np.zeros((len(y), len(bones)))
-        hand = tx.smooth(0.100, 0.068, y)
+        hand = tx.smooth(0.092, 0.052, y)
         twist = tx.smooth(0.250, 0.110, y) * (1 - hand)
         upper = tx.smooth(ELBOW_Y - 0.045, ELBOW_Y + 0.045, y)
         w[:, 3], w[:, 2], w[:, 0] = hand, twist, upper

@@ -235,12 +235,10 @@ def magazine():
             bend = -0.030 * max(0, t - 0.22) ** 1.6 * 1.5
             for z in (-0.1375, -0.1228, -0.1081):
                 ribs.append(box((0.0014, 0.0112, 0.0117), (side * 0.0113, y, z + bend), POLYMER, 0.0009, 2, turn_x(-math.degrees(0.0) + 9 * t)))
-    spine = []
-    foot = box((0.0275, 0.0125, 0.0720), (0, -0.1540, -0.1475), POLYMER, 0.0028, 3, turn_x(9))
+    foot = box((0.0275, 0.0125, 0.0720), (0, -0.1525, -0.1550), POLYMER, 0.0028, 3, turn_x(-10))
     lips = [box((0.0035, 0.0090, 0.0500), (side * 0.0085, 0.0385, -0.1190), POLYMER, 0.0010) for side in (-1, 1)]
     rounds = cartridge((0.0022, 0.0420, -0.0960), 0.0047, 0.0440, 0.0125) + cartridge((-0.0026, 0.0350, -0.0960), 0.0047, 0.0440, 0.0125)
-    window = box((0.0006, 0.0560, 0.0045), (-0.0112, -0.0900, -0.1010), BRASS, 0.0002, 1, turn_x(5))
-    return {"magazine": [body, *ribs, *spine, foot, *lips, *rounds, window]}
+    return {"magazine": [body, *ribs, foot, *lips, *rounds]}
 
 
 def shell():
@@ -250,7 +248,15 @@ def shell():
     return {"shell": [head, hull]}
 
 
-ASSETS = {"pistol": (pistol, 2048), "red_dot": (red_dot, 2048), "scope": (scope, 2048), "polymag": (magazine, 1024), "shell": (shell, 256)}
+def rail():
+    """Short accessory rail that carries a sight on the shotgun. The top is y = 0.0085, the base sinks into the receiver."""
+    base = profile([(-0.0480, -0.0060), (-0.0480, 0.0040), (-0.0450, 0.0085), (0.0450, 0.0085), (0.0480, 0.0040), (0.0480, -0.0060)], 0.0208, ANODISED, 0.0007)
+    cut(base, *[box((0.05, 0.0032, 0.0053), (0, 0.0075, -0.0400 + i * 0.0100), ANODISED, 0) for i in range(9)],
+        *[box((0.0040, 0.0040, 0.12), (side * 0.0115, 0.0028, 0), ANODISED, 0, 1, Matrix.Rotation(math.radians(45), 4, "Z")) for side in (-1, 1)])
+    return {"body": [base]}
+
+
+ASSETS = {"rail": (rail, 512), "pistol": (pistol, 2048), "red_dot": (red_dot, 2048), "scope": (scope, 2048), "polymag": (magazine, 1024), "shell": (shell, 256)}
 
 
 # ---------------------------------------------------------------- baking and painting
@@ -372,6 +378,13 @@ def paint(name, size, p, n, mat, node, masks, metres):
         on = body * tx.smooth(0.0112, 0.0117, np.abs(q[..., 0]))
         height += on * cells * 0.0003
         rough = rough + 0.1 * on
+    inner = {"red_dot": (0.0400, 0.0153), "scope": (0.0360, 0.0217)}.get(name)
+    if inner:
+        # The inside of a sight is matt black against stray light.
+        radius = np.hypot(q[..., 0], q[..., 1] - inner[0])
+        outward = (q[..., 0] * n[..., 0] + (q[..., 1] - inner[0]) * n[..., 1]) / np.maximum(radius, 1e-5)
+        dark = tx.smooth(inner[1] + 0.0004, inner[1], radius) * tx.smooth(0.2, -0.2, outward) * (np.abs(mat - RUBBER) > 0.5)
+        colour, rough, metal = tx.mix(colour, white * 0.004, dark), tx.mix(rough, 0.95, dark), metal * (1 - dark)
     # Machining lines on metal, moulding grain on polymer.
     metallic = (np.abs(mat - ANODISED) < 0.5) | (np.abs(mat - STEEL) < 0.5)
     brushed = tx.noise(q * np.array([1.0, 1.0, 0.03]), 3200)

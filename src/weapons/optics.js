@@ -110,7 +110,7 @@ export function createRedDot() {
   front.position.set(0, 0.04, -0.0290); front.renderOrder = 2;
   const back = domed(lens(0.0143, COATING, { tint: { value: new THREE.Color(0.10, 0.30, 0.62) }, strength: { value: 0.7 } }), 0.0143, 0.0010);
   back.position.set(0, 0.04, 0.0235); back.renderOrder = 4;
-  const reticle = lens(0.0146, RED_DOT, { color: { value: new THREE.Color(1.0, 0.045, 0.02) }, dot0: { value: 0.0021 }, glow: { value: 9 }, pixel: { value: 0.0006 } });
+  const reticle = lens(0.0146, RED_DOT, { color: { value: new THREE.Color(1.0, 0.045, 0.02) }, dot0: { value: 0.0030 }, glow: { value: 9 }, pixel: { value: 0.0006 } });
   reticle.position.set(0, 0.04, -0.0270); reticle.renderOrder = 3;
   group.add(front, back, reticle);
   return { group, reticle, update() {} };

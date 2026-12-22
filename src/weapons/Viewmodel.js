@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { createLogger } from '../core/logger.js';
 import { ArmRig, PALM, POSE_SIZE, lookRotation, mirrorPosition, mirrorQuaternion } from './ArmRig.js';
-import { GunModel, loadMaterial } from './GunModel.js';
+import { GunModel, loadMaterial, TUNNEL } from './GunModel.js';
 import { clamp01, approach, lerp, smooth, smoother, Spring, Spring3 } from './motion.js';
 import { POSES } from './poses.js';
 
@@ -19,7 +19,9 @@ const log = createLogger('viewmodel');
 const DEG = Math.PI / 180;
 const VIEW_FOV = 54;
 /** Offsets of the gun in the sprint pose, metres and degrees. Long guns point across the body, pistols go up. */
-const SPRINT = { long: [-0.028, -0.036, 0.020, -9, 33, 13], pistol: [-0.010, -0.035, 0.070, 32, 12, 4] };
+const SPRINT = { long: [-0.045, 0.022, 0.010, -7, 36, 16], pistol: [-0.010, -0.035, 0.070, 32, 12, 4] };
+/** Shoulder places in view space, both given as if for the right side, and where the elbows point. */
+const ARMS = { right: [0.270, -0.350, 0.130], left: [0.170, -0.330, 0.140], pole: [0.8, -0.9, 0.05] };
 const HAND_FORWARD = new THREE.Vector3(), HAND_BACK = new THREE.Vector3();
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion() , _e = new THREE.Euler(), _m = new THREE.Matrix4();
@@ -84,8 +86,6 @@ export class Viewmodel {
       return rig;
     };
     this.right = make(false); this.left = make(true);
-    this.right.shoulder.set(0.215, -0.270, 0.160); this.right.pole.set(0.75, -1, 0.1);
-    this.left.shoulder.set(0.170, -0.330, 0.140); this.left.pole.set(0.55, -1, 0.0);
     // One missing file must not disarm the player, so a gun that fails to load is only left out.
     await Promise.all(Object.values(definitions).map(async (d) => {
       try { this.guns.set(d.id, await new GunModel(d).load(assets)); } catch (error) { log.error(`${d.id} is not available`, error); }
@@ -125,7 +125,7 @@ export class Viewmodel {
       const [x, y, z] = d.handle;
       const over = d.kind === 'pistol' || d.kind === 'rifle';
       // Pull from above with bent fingers for a charging handle or slide, or from the side for a cocking lever.
-      const spec = over ? { at: [x - 0.004, y + (d.kind === 'pistol' ? 0.016 : 0.014), z + 0.012], fingers: [0.90, -0.10, -0.42], back: [-0.10, 0.96, 0.26] } : { at: [x - 0.012, y, z + 0.01], fingers: [0.5, 0.2, -0.84], back: [-0.84, 0.35, -0.42] };
+      const spec = over ? { at: [x - 0.004, y + (d.kind === 'pistol' ? 0.016 : 0.014), z + 0.012], fingers: d.kind === 'pistol' ? [0.72, 0.26, -0.64] : [0.84, 0.10, -0.52], back: [-0.30, 0.94, 0.12] } : { at: [x - 0.012, y, z + 0.01], fingers: [0.5, 0.2, -0.84], back: [-0.84, 0.35, -0.42] };
       add('handle', d.kind === 'pistol' ? 'bolt' : 'boltline', spec, -1, this.left, { closed: d.kind === 'pistol' ? POSES.mag : POSES.hook, solve: d.kind === 'pistol' ? all : null });
       add('handleOff', 'gun', { ...spec, at: [spec.at[0] - 0.05, spec.at[1] + 0.035, spec.at[2] + 0.075] }, -1, this.left, { closed: POSES.open });
     }
@@ -144,7 +144,7 @@ export class Viewmodel {
     }
     if (d.kind === 'marksman') {
       const [x, y, z] = d.handle;
-      add('bolt', 'boltlift', { at: [x + 0.020, y + 0.006, z + 0.014], fingers: [-0.62, -0.14, -0.77], back: [0.55, 0.72, -0.42] }, 1, this.right, { closed: POSES.bolt });
+      add('bolt', 'boltlift', { at: [x + 0.020, y + 0.006, z + 0.014], fingers: [-0.52, 0.34, -0.78], back: [0.46, 0.88, 0.08] }, 1, this.right, { closed: POSES.bolt });
     }
     // Free anchors in the player's own space.
     add('low', 'view', { at: [-0.17, -0.42, -0.08], fingers: [0.35, 0.25, -0.90], back: [-0.85, 0.35, -0.35] }, -1, this.left, { closed: POSES.relaxed });
@@ -161,6 +161,9 @@ export class Viewmodel {
     this.current = this.guns.get(id);
     this.current.group.visible = true;
     this.set = this.anchors.get(id);
+    const { right, left, pole } = this.current.definition.arms ?? ARMS;
+    this.right.shoulder.fromArray(right); this.left.shoulder.fromArray(left);
+    this.right.pole.fromArray(pole); this.left.pole.fromArray(pole);
     this.stop(); this.#showDefaults();
   }
 
@@ -238,8 +241,8 @@ export class Viewmodel {
   kick({ back, up, pitch, yaw, roll }, scale, side) {
     const w = 2 * Math.PI;
     // Impulses are given as peak travel, so convert them to the speed that reaches it.
-    this.kickMove.impulse(side * back * 0.10 * w * 7 * scale, up * w * 7 * scale, back * w * 10 * scale);
-    this.kickTurn.impulse(pitch * w * 8.5 * scale, -side * yaw * w * 8 * scale, side * roll * w * 8 * scale);
+    this.kickMove.impulse(side * back * 0.10 * w * 7 * scale, up * w * 7 * scale, back * w * 17 * scale);
+    this.kickTurn.impulse(pitch * w * 13 * scale, -side * yaw * w * 12 * scale, side * roll * w * 12 * scale);
     this.rattle.impulse((Math.random() - 0.5) * 34 * scale, (Math.random() - 0.5) * 30 * scale, (Math.random() - 0.5) * 60 * scale);
     this.boltKick.value = 1; this.boltKick.velocity = 0; this.triggerPull = 1;
   }
@@ -266,10 +269,21 @@ export class Viewmodel {
     this.#placeHands(d, dt);
     this.#updateDropped(dt);
     this.current.glass?.update(smooth((this.ads - 0.55) / 0.4));
+
     const { viewCamera } = this.ctx;
     const fov = VIEW_FOV * lerp(1, d.viewFov, smooth(this.ads));
     if (Math.abs(viewCamera.fov - fov) > 0.01) { viewCamera.fov = fov; viewCamera.updateProjectionMatrix(); }
     this.rig.updateMatrixWorld(true);
+    this.#openScope(d);
+  }
+
+  /** Line the see-through part of a scope up with its eyepiece. */
+  #openScope(d) {
+    TUNNEL.open.value = d.scoped && this.ads > 0.9 && this.current.glass ? 1 : 0;
+    if (!TUNNEL.open.value) return;
+    const lens = this.current.glass.reticle;
+    _a.setFromMatrixPosition(lens.matrixWorld);
+    TUNNEL.window.value.set(_a.x / _a.z, _a.y / _a.z, (lens.geometry.parameters.radius * 0.985) / -_a.z, -_a.z + 0.0012);
   }
 
   #updateMotion(dt, state) {

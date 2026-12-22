@@ -77,6 +77,8 @@ class Gun:
     nodes: dict                      # (source node, material name) -> (output node, texture set)
     finish: object                   # function(set name, position, normal, luma, colour) -> list of (mask, colour, rough, metal, keep)
     erase: list = field(default_factory=list)   # boxes ((x0, y0, z0), (x1, y1, z1)) where stamped text is smoothed away
+    prune: list = field(default_factory=list)   # boxes whose loose pieces are left out, for example hidden cartridges
+    flat: float = 0.90                          # how squarely a surface must face sideways to be smoothed
 
 
 def between(v, lo, hi, soft=0.0015):
@@ -132,9 +134,10 @@ GUNS = {
     "smg": Gun("smg.glb", {("body", "material"): ("body", "main"), ("bolt", "material"): ("bolt", "main"), ("magazine", "Maglow"): ("magazine", "mag")}, smg_finish,
                erase=[((-0.05, 0.062, -0.17), (0.05, 0.12, 0.02))]),
     "shotgun": Gun("pump_shotgun.glb", {("body", "R870"): ("body", "main"), ("shotgunpomp", "R870"): ("pump", "main")}, shotgun_finish,
-                   erase=[((-0.03, 0.004, -0.150), (0.03, 0.060, 0.030)), ((-0.03, 0.045, -0.36), (0.03, 0.075, -0.20))]),
+                   erase=[((-0.03, 0.004, -0.150), (0.03, 0.060, 0.030)), ((-0.03, 0.045, -0.42), (0.03, 0.075, -0.15))], flat=0.35),
     "marksman": Gun("marksman.glb", {("body", "spr_a3g"): ("body", "main"), ("bolt", "spr_a3g"): ("bolt", "main"), ("body", "magazine"): ("magazine", "mag")}, marksman_finish,
-                    erase=[((-0.03, 0.028, -0.30), (0.03, 0.075, -0.055))]),
+                    erase=[((-0.03, 0.028, -0.30), (0.03, 0.075, -0.055))],
+                    prune=[((-0.05, -0.05, -0.40), (0.05, 0.06, -0.24)), ((-0.0035, -0.012, -0.24), (0.0045, 0.0195, -0.15))]),
 }
 
 
@@ -176,7 +179,7 @@ def refinish(gun: Gun, name: str, maps, position, normal, uv):
         stamped = np.zeros_like(luma)
         for lo, hi in gun.erase:
             stamped = np.maximum(stamped, np.prod([between(p[..., k], lo[k], hi[k], 0.002) for k in range(3)], axis=0))
-        flatness = tx.smooth(0.90, 0.97, np.abs(n[..., 0])) * stamped
+        flatness = tx.smooth(gun.flat, gun.flat + 0.07, np.abs(n[..., 0])) * stamped
         ratio = tx.mix(ratio, 1.0, flatness)
         quiet = np.stack([ndimage.median_filter(bump[..., k], 25) for k in range(3)], -1)
         bump = tx.mix(bump, quiet, flatness)
@@ -218,6 +221,27 @@ def refinish(gun: Gun, name: str, maps, position, normal, uv):
     return tx.fill(out, mask), tx.fill(tilt * 0.5 + 0.5, mask), tx.fill(np.stack([occlusion, rough, metal], -1), mask)
 
 
+def prune(position, boxes):
+    """Mask of the corners to keep: every connected piece whose centre lies in one of the boxes goes away."""
+    keep = np.ones(len(position), bool)
+    if not boxes:
+        return keep
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    _, point = np.unique(np.round(position * 1e5).astype(np.int64), axis=0, return_inverse=True)
+    corner = point.ravel().reshape(-1, 3)
+    count = corner.max() + 1
+    links = coo_matrix((np.ones(len(corner) * 2), (corner[:, [0, 1]].ravel("F"), corner[:, [1, 2]].ravel("F"))), (count, count))
+    _, label = connected_components(links, directed=False)
+    label = np.repeat(label[corner[:, 0]], 3)
+    for piece in np.unique(label):
+        own = label == piece
+        centre = (position[own].min(0) + position[own].max(0)) / 2
+        if any((centre >= lo).all() and (centre <= hi).all() for lo, hi in np.asarray(boxes)):
+            keep[own] = False
+    return keep
+
+
 def build(key: str, gun: Gun, source: Path, out: Path):
     glb = Glb(source / gun.source)
     materials = [m["name"] for m in glb.doc["materials"]]
@@ -226,6 +250,9 @@ def build(key: str, gun: Gun, source: Path, out: Path):
         target = gun.nodes.get((node, materials[material])) or gun.nodes.get(ANY)
         if not target:
             continue
+        if target[0] == "magazine":
+            keep = prune(position, gun.prune)
+            position, normal, uv = position[keep], normal[keep], uv[keep]
         uv = uv - np.floor(uv.min(0) + 1e-6) if uv.max() > 1.5 else uv
         grouped.setdefault(target, []).append((position, normal, uv))
         sets.setdefault(target[1], (material, []))[1].append((position, normal, uv))

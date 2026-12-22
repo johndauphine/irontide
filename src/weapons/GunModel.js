@@ -9,12 +9,27 @@ import { createRedDot, createScope } from './optics.js';
 const ROOT = 'weapons/';
 const SILENT = 0.94; // Clear, slightly soft reflections: the environment is blurred already.
 
+/**
+ * A magnifying scope shows the world through its whole eyepiece, never the inside of its own tube or the barrel.
+ * While `open` is 1, every first-person material leaves out what lies behind the eyepiece as seen from the eye.
+ * `window` holds the centre and radius of the eyepiece as tangents, and its distance from the eye.
+ */
+export const TUNNEL = { open: { value: 0 }, window: { value: new THREE.Vector4(0, 0, 0.2, 0.1) } };
+const TUNNEL_CUT = /* glsl */`
+if ( tunnelOpen > 0.5 && vViewPosition.z > tunnelWindow.w && distance( vViewPosition.xy / vViewPosition.z, tunnelWindow.xy ) < tunnelWindow.z ) discard;
+#include <clipping_planes_fragment>`;
+
 /** Standard material from the `<stem>_color/normal/orm.webp` triple. */
 export async function loadMaterial(assets, stem, options = {}) {
   const load = (suffix, srgb = false) => assets.texture(`${ROOT}${stem}_${suffix}.webp`, { srgb, flipY: false, repeat: true });
   const [map, normalMap, orm] = await Promise.all([load('color', true), load('normal'), load('orm')]);
   const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, aoMap: orm, metalness: 1, roughness: 1, envMapIntensity: SILENT, ...options });
   material.name = stem;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.tunnelOpen = TUNNEL.open; shader.uniforms.tunnelWindow = TUNNEL.window;
+    shader.fragmentShader = `uniform float tunnelOpen; uniform vec4 tunnelWindow;\n${shader.fragmentShader.replace('#include <clipping_planes_fragment>', TUNNEL_CUT)}`;
+  };
+  material.customProgramCacheKey = () => 'weapon-tunnel';
   return material;
 }
 
@@ -53,6 +68,11 @@ export class GunModel {
     if (files.magazine) {
       const extra = await assets.gltf(`${ROOT}${files.magazine}.glb`);
       this.#part('magazine').add(new THREE.Mesh(extra.scene.children[0].geometry, await material(assets, files.magazine)));
+    }
+    if (files.rail) {
+      const rail = await assets.gltf(`${ROOT}rail.glb`);
+      const mesh = new THREE.Mesh(rail.scene.children[0].geometry, await material(assets, 'rail'));
+      mesh.position.fromArray(files.rail); this.#part('body').add(mesh);
     }
     if (files.optic) {
       const optic = await assets.gltf(`${ROOT}${files.optic}.glb`);
