@@ -9,6 +9,7 @@ export const VERTEX = /* glsl */`
 #include <common>
 #include <fog_pars_vertex>
 uniform highp sampler2D uData;
+uniform highp sampler2D uBounds; // Filled part of each layer, -1 to 1
 uniform float uTime;
 uniform vec3 uSun;
 attribute float slot;
@@ -99,8 +100,14 @@ void main() {
     float r = f.x + f.y * t;
     right = vec3( cos( r ), sin( r ), 0.0 ); up = vec3( - right.y, right.x, 0.0 );
   }
+  float frame = e.w >= 0.0 ? min( pow( u, e.w ) * ( e.y - 1.0 ), e.y - 1.001 ) : mod( t * - e.w + seed * e.y, e.y );
+  float whole = floor( frame );
+  vFrames = vec4( e.x + whole, e.x + ( e.w >= 0.0 ? min( whole + 1.0, e.y - 1.0 ) : mod( whole + 1.0, e.y ) ), frame - whole, h.y );
   // Half of the particles are mirrored, which doubles the variety of every flipbook.
   vFlip = vec2( fract( seed * 7.31 ) > 0.5 && mode != 3 ? - 1.0 : 1.0, 1.0 );
+  // Draw only the part of the picture that holds something. Early frames are mostly empty, and empty pixels cost as much as full ones.
+  vec4 box0 = texelFetch( uBounds, ivec2( int( vFrames.x + 0.5 ), 0 ), 0 ), box1 = texelFetch( uBounds, ivec2( int( vFrames.y + 0.5 ), 0 ), 0 );
+  corner = mix( min( box0.xy, box1.xy ), max( box0.zw, box1.zw ), corner * vFlip * 0.5 + 0.5 ) * vFlip;
   vec3 at = center.xyz + right * corner.x * across + up * ( corner.y + g.w ) * along;
   vView = at;
   // Height above the ground in parts of the size. Clouds thin out toward it, because at a flat viewing angle
@@ -111,9 +118,6 @@ void main() {
   vUv.xy = vec2( corner.x * vFlip.x, corner.y ) * 0.5 + 0.5;
   vUv.z = u;
 
-  float frame = e.w >= 0.0 ? min( pow( u, e.w ) * ( e.y - 1.0 ), e.y - 1.001 ) : mod( t * - e.w + seed * e.y, e.y );
-  float whole = floor( frame );
-  vFrames = vec4( e.x + whole, e.x + ( e.w >= 0.0 ? min( whole + 1.0, e.y - 1.0 ) : mod( whole + 1.0, e.y ) ), frame - whole, h.y );
   vColor = vec4( tint.rgb, tint.a * fade );
   // Sparks cool from white through orange to a dull red.
   if ( mode == 1 && e.z > 7.5 ) vColor.rgb *= pow( vec3( 1.0, 0.36, 0.10 ), vec3( u * u * 0.4 + u ) );

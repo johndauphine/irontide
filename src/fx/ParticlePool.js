@@ -75,7 +75,7 @@ export class ParticlePool {
     const { lights, fog } = THREE.UniformsLib;
     const iron = 'ironStaticMap' in lights; // The render system has installed its shadow maps and probes.
     this.uniforms = Object.assign(THREE.UniformsUtils.merge([lights, fog]), {
-      uData: { value: this.texture }, uMain: { value: atlas.main }, uLow: { value: atlas.low },
+      uData: { value: this.texture }, uBounds: { value: atlas.bounds }, uMain: { value: atlas.main }, uLow: { value: atlas.low },
       uDepth: { value: null }, uDepthRange: { value: new THREE.Vector3(0.05, 600, 0) },
       uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color(1, 1, 1) }, uSky: { value: new THREE.Color(0.4, 0.5, 0.6) }, uGround: { value: new THREE.Color(0.2, 0.18, 0.15) },

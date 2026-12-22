@@ -43,11 +43,18 @@ function arrayTexture(data, size, layers, { srgb = false, anisotropy = 1 } = {})
   return texture;
 }
 
+/** One texel per layer with the filled part of its picture: left, bottom, right, top, from -1 to 1. */
+function boundsTexture(bounds, layers) {
+  const texture = new THREE.DataTexture(Float32Array.from(bounds.flat()), layers, 1, THREE.RGBAFormat, THREE.FloatType);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /**
  * Particle flipbooks.
  * `main` holds light from the right, heat, light from the left, opacity. `low` holds light from the top,
  * light from behind and motion. Colour books keep the square root of their colour in `main`.
- * @returns {Promise<{main: THREE.DataArrayTexture, low: THREE.DataArrayTexture, books: object}>}
+ * @returns {Promise<{main: THREE.DataArrayTexture, low: THREE.DataArrayTexture, books: object, bounds: THREE.DataTexture}>}
  */
 export async function loadFlipbooks(assets, small) {
   const info = await assets.json(`${DIR}flipbooks.json`);
@@ -70,7 +77,7 @@ export async function loadFlipbooks(assets, small) {
     }
     copyTiles(wide, columns, 128, count, low, half, start, [[0, 2], [1, 3]]);
   }));
-  return { main: arrayTexture(main, size, layers), low: arrayTexture(low, half, layers), books: info.books };
+  return { main: arrayTexture(main, size, layers), low: arrayTexture(low, half, layers), books: info.books, bounds: boundsTexture(info.bounds, layers) };
 }
 
 /**

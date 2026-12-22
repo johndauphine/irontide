@@ -108,7 +108,7 @@ export class Atmosphere {
     geometry.rotateX(-Math.PI / 2); geometry.computeVertexNormals();
     const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide }), count);
     mesh.name = 'fx litter'; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.shadow = 'dynamic'; mesh.frustumCulled = false; mesh.raycast = () => {};
-    const colors = [[0.62, 0.59, 0.51], [0.48, 0.42, 0.32], [0.20, 0.115, 0.05], [0.25, 0.17, 0.07], [0.55, 0.55, 0.53]], color = new THREE.Color();
+    const colors = [[0.40, 0.375, 0.32], [0.34, 0.29, 0.21], [0.16, 0.09, 0.04], [0.20, 0.13, 0.055], [0.33, 0.335, 0.33]], color = new THREE.Color();
     this.scraps = Array.from({ length: count }, (_, i) => {
       const leaf = i % 5 === 2 || i % 5 === 3;
       mesh.setColorAt(i, color.setRGB(...colors[i % 5])); mesh.setMatrixAt(i, _matrix.makeScale(0, 0, 0));
