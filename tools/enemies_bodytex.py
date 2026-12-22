@@ -144,7 +144,7 @@ def paint_body(source: str, folder: str, position: np.ndarray, palette: Palette,
     out = mix(out, glove_tone, hands)
     out = mix(out, boot_tone, boots)
     grey_skin = light[..., None] * np.array([1.12, 0.96, 0.86], np.float32)
-    out = mix(out, mix(colour, grey_skin, 0.35) * palette.skin, skin)
+    out = mix(out, mix(colour, grey_skin, 0.55) * palette.skin, skin)
 
     # --- Dust: boots, shins, knees, seat and forearms, broken up by noise -----------------------
     dust = smooth(0.42, 0.02, z) * 0.55 + smooth(0.10, 0.0, np.abs(z - 0.50)) * smooth(0.02, -0.06, y) * 0.35

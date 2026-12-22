@@ -12,7 +12,7 @@ from enemies_common import GUNS, LOG, OUT, WORK, setup_logging
 from enemies_pack import pack
 
 # name: (triangles to aim for, atlas size)
-WANTED = {"rifle": (6500, 1024), "smg": (5500, 1024), "battle_rifle": (6500, 1024), "marksman": (8000, 1024), "pump_shotgun": (5000, 1024)}
+WANTED = {"rifle": (6500, 1024), "smg": (5500, 1024), "battle_rifle": (6500, 1024), "marksman": (8000, 1024), "pump_shotgun": (5000, 1024), "lmg": (8000, 1024)}
 
 
 def socket_image(material, name: str) -> np.ndarray | None:
@@ -71,7 +71,7 @@ def convert(name: str, target: int, size: int) -> None:
         orm[..., 0] = 1
         # The sources are display pieces in clean bright steel. A used service rifle is dark, dull and slightly brown.
         shown = atlas["color"][y:y + h, x:x + w, :3]
-        shown[:] = shown ** 1.25 * (0.62 - 0.16 * orm[..., 2:3]) * [1.0, 0.98, 0.95]
+        shown[:] = shown ** 1.25 * (0.92 - 0.18 * orm[..., 2:3]) * [1.0, 0.98, 0.95]
         orm[..., 1] = np.clip(orm[..., 1] * 0.7 + 0.22, 0.32, 0.9)
         atlas["orm"][y:y + h, x:x + w, :3] = orm
         where[m] = np.array([x, y, w, h]) / size

@@ -127,7 +127,7 @@ export class SoldierRig {
   /** Forget all motion and stand at a place. */
   reset(position, yaw) {
     this.position = position; this.hipYaw = yaw; this.phase = Math.random();
-    this.velocity = V(); this.speed = 0; this.moving = 0; this.backward = false;
+    this.velocity = V(); this.drift = V(); this.push = V(); this.speed = 0; this.moving = 0; this.backward = false;
     // Wishes, set from outside.
     this.aimYaw = yaw; this.aimPitch = 0; this.aimPoint = null; this.lookYaw = null;
     this.wantCrouch = 0; this.wantAim = 0; this.wantSprint = 0; this.wantLean = 0;
@@ -176,7 +176,10 @@ export class SoldierRig {
     this.recoil.update(k); this.flinch.update(k); this.shove.update(k);
     this.speed = Math.hypot(this.velocity.x, this.velocity.z);
     this.moving = damp(this.moving, this.speed > 0.25 ? 1 : 0, 10, k);
+    // Weight: the body leans into a start, back from a stop and to the inside of a turn.
+    this.drift.x = damp(this.drift.x, this.velocity.x, 4.5, k); this.drift.z = damp(this.drift.z, this.velocity.z, 4.5, k);
     this.#turnHips(k);
+    this.push.set(this.velocity.x - this.drift.x, 0, this.velocity.z - this.drift.z).applyAxisAngle(Y, -this.hipYaw);
     this.#sample(k);
     this.#pelvis();
     this.#footwork(k);
@@ -234,11 +237,12 @@ export class SoldierRig {
     const height = lerp(pose.pelvis.y - (0.075 - 0.03 * moving) * aim, low + (pose.pelvis.y - 0.88) * 0.8, crouch);
     const p = position[B.PELVIS].set(pose.pelvis.x + this.lean * 0.13, height, (0.04 * aim + 0.06 * crouch) * (1 - moving));
     p.x += clamp(this.shove.value.x, -0.18, 0.18); p.z += clamp(this.shove.value.z, -0.18, 0.18);
+    p.y -= Math.min(0.05, Math.hypot(this.push.x, this.push.z) * 0.016); // Knees give on a hard stop.
     p.y += clamp(this.shove.value.y, -0.25, 0.05) - this.limp * 0.05 * Math.max(0, Math.sin(this.phase * TAU));
     rotation[B.PELVIS].copy(pose.rotation[B.PELVIS]);
-    _q.setFromAxisAngle(X, -0.10 * aim * moving - 0.20 * crouch - this.flinch.value.x * -0.2);
+    _q.setFromAxisAngle(X, -0.10 * aim * moving - 0.20 * crouch - this.flinch.value.x * -0.2 + clamp(this.push.z * 0.055, -0.16, 0.14));
     rotation[B.PELVIS].premultiply(_q);
-    _q.setFromAxisAngle(Z, -this.lean * 0.10 + this.flinch.value.z * 0.25);
+    _q.setFromAxisAngle(Z, -this.lean * 0.10 + this.flinch.value.z * 0.25 - clamp(this.push.x * 0.05, -0.13, 0.13));
     rotation[B.PELVIS].premultiply(_q);
   }
 
@@ -334,9 +338,9 @@ export class SoldierRig {
     _r.copy(pose.rotation[B.SPINE2]).premultiply(_yaw);
     _r.multiply(_q.setFromAxisAngle(X, -0.10 - 0.22 * this.sprint - 0.18 * crouch + breath));
     chest.slerp(_r, 1 - aim);
-    chest.premultiply(_q.setFromAxisAngle(X, clamp(flinch.value.x, -0.5, 0.5)));
+    chest.premultiply(_q.setFromAxisAngle(X, clamp(flinch.value.x, -0.5, 0.5) + clamp(this.push.z * 0.05, -0.15, 0.12)));
     chest.premultiply(_q.setFromAxisAngle(Y, clamp(flinch.value.y, -0.5, 0.5)));
-    chest.premultiply(_q.setFromAxisAngle(Z, clamp(flinch.value.z, -0.4, 0.4)));
+    chest.premultiply(_q.setFromAxisAngle(Z, clamp(flinch.value.z, -0.4, 0.4) - clamp(this.push.x * 0.05, -0.12, 0.12)));
     rotation[B.SPINE].copy(rotation[B.PELVIS]).slerp(chest, 0.30);
     rotation[B.SPINE1].copy(rotation[B.PELVIS]).slerp(chest, 0.66);
     rotation[B.SPINE2].copy(chest);
