@@ -1,0 +1,3 @@
+#!/bin/bash
+# Run one CPU-heavy job at a time (Cycles bakes, big conversions): tools/heavy.sh python tools/bake.py ...
+exec flock /tmp/irontide_heavy.lock nice -n 5 "$@"

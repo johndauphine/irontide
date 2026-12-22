@@ -1,0 +1,5 @@
+node_modules/
+dist/
+shots/
+*.blend1
+__pycache__/
