@@ -1,9 +1,11 @@
-"""Reduce the soldiers' guns to one material and a few thousand triangles: python tools/enemies_guns.py
+"""Reduce the soldiers' guns to one material and a few thousand triangles: python tools/enemies_guns.py [name ...]
 
 Each gun becomes `gun_<name>.glb` with the nodes "gun" and "magazine", the origin at the pistol grip
 and the muzzle toward -Z.
 """
 from __future__ import annotations
+
+import sys
 
 import bpy
 import numpy as np
@@ -55,6 +57,9 @@ def convert(name: str, target: int, size: int) -> None:
     half, strip = size // 2, 32 if flat else 0  # Plain colours only need a few texels at the bottom.
     cells = {1: [(0, strip, size, size - strip)], 2: [(0, half, size, half), (0, strip, size, half - strip)]}.get(len(textured)) or \
         [(0, half, size, half), (0, strip, half, half - strip), (half, strip, half // 2, half - strip), (half + half // 2, strip, half // 2, half - strip)]
+    if len(textured) > 4:  # Small parts share the lower right quarter.
+        rest = len(textured) - 2; rows = -(-rest // 2); high = (half - strip) // rows
+        cells = cells[:2] + [(half + (i % 2) * half // 2, strip + (i // 2) * high, half // 2, high) for i in range(rest)]
     cells = cells[:len(textured)] + [(32 * i, 0, 32, 32) for i in range(len(flat))]
     materials = textured + flat
     atlas = {k: np.zeros((size, size, 4), np.float32) for k in ("color", "normal", "orm")}
@@ -126,5 +131,5 @@ def convert(name: str, target: int, size: int) -> None:
 
 if __name__ == "__main__":
     setup_logging()
-    for gun, options in WANTED.items():
-        convert(gun, *options)
+    for gun in sys.argv[1:] or WANTED:
+        convert(gun, *WANTED[gun])

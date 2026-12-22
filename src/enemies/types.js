@@ -11,26 +11,27 @@ export const TYPES = {
   },
   rusher: {
     look: 'assaulter', gun: 'smg', health: 90, armour: 1, damage: 7, rpm: 800, burst: [4, 9], pause: [0.7, 1.4], magazine: 30,
-    spread: [0.085, 0.034], range: [4, 12], speed: { walk: 1.45, combat: 3.3, sprint: 5.7 }, boldness: 0.9, tint: [0xc2c4c8, 0xd2cdc2],
+    spread: [0.085, 0.034], range: [4, 12], speed: { walk: 1.45, combat: 3.3, sprint: 5.7 }, boldness: 0.9, tint: [0xe8e9ec, 0xe4dfd4],
   },
   breacher: {
     look: 'assaulter', gun: 'pump_shotgun', health: 110, armour: 0.95, damage: 5, pellets: 7, rpm: 70, burst: [1, 2], pause: [0.9, 1.4], magazine: 7,
-    spread: [0.070, 0.035], range: [3, 9], speed: { walk: 1.4, combat: 3.1, sprint: 5.4 }, boldness: 1, tint: [0xb0b0ae],
+    spread: [0.070, 0.035], range: [3, 9], speed: { walk: 1.4, combat: 3.1, sprint: 5.4 }, boldness: 1, tint: [0xd6d6d2],
   },
   marksman: {
     look: 'marksman', gun: 'marksman', health: 80, armour: 1, damage: 34, rpm: 50, burst: [1, 1], pause: [1.8, 3.0], magazine: 5,
     spread: [0.040, 0.007], range: [24, 55], speed: { walk: 1.3, combat: 2.7, sprint: 4.8 }, boldness: 0.1, tint: [0xffffff, 0xe4e2d2],
   },
   heavy: {
-    look: 'heavy', gun: 'battle_rifle', health: 220, armour: 0.75, damage: 15, rpm: 480, burst: [5, 12], pause: [0.8, 1.6], magazine: 40,
+    look: 'heavy', gun: 'lmg', health: 220, armour: 0.75, damage: 12, rpm: 540, burst: [6, 14], pause: [0.8, 1.6], magazine: 80,
     spread: [0.080, 0.032], range: [8, 24], speed: { walk: 1.25, combat: 2.3, sprint: 4.2 }, boldness: 0.7, tint: [0xffffff], scale: 1.05,
   },
 };
 
 export const ALIASES = { assaulter: 'rusher', smg: 'rusher', shotgun: 'breacher', sniper: 'marksman' };
 
-/** Left hand and magazine places on each gun, in metres from the grip (z is negative toward the muzzle). */
+/** Left hand, magazine and bore of each gun, in metres from the grip (z is negative toward the muzzle). */
 export const GUN_HOLD = {
+  lmg: { hand: [-0.300, 0.030], magazineZ: -0.12, muzzleY: 0.105, drop: 0.045 },
   rifle: { hand: [-0.255, 0.012], magazineZ: -0.09 },
   smg: { hand: [-0.205, 0.012], magazineZ: -0.09 },
   battle_rifle: { hand: [-0.290, 0.022], magazineZ: -0.10 },

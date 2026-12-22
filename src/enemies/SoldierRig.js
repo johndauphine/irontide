@@ -367,7 +367,7 @@ export class SoldierRig {
 
     // Shouldered: the butt sits in the pocket of the shoulder and the barrel follows the aim.
     r.setFromAxisAngle(Y, turn).multiply(_q.setFromAxisAngle(X, this.aimPitch));
-    const butt = _d.set(-0.055, 0.070, -0.035).applyQuaternion(chest).add(shoulder);
+    const butt = _d.set(-0.055, 0.070 - (gun.drop ?? 0), -0.035).applyQuaternion(chest).add(shoulder);
     g.set(0, 0, -(gun.stock - 0.01)).applyQuaternion(r).add(butt);
     if (this.aimPoint && aim > 0.8) { // Remove the parallax between eye and barrel.
       _e.copy(this.aimPoint); this.#toRoot(_e); _e.sub(g); _e.y -= 0.045;

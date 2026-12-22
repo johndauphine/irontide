@@ -41,7 +41,10 @@ export default class EnemySystem {
 
   async init() {
     await this.assets.load();
-    for (const [name, gun] of Object.entries(this.assets.guns)) Object.assign(gun, GUN_HOLD[name]);
+    for (const [name, gun] of Object.entries(this.assets.guns)) {
+      Object.assign(gun, GUN_HOLD[name]);
+      if (gun.muzzleY) gun.muzzle.y = gun.muzzleY;
+    }
     this.#listen();
   }
 
