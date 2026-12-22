@@ -77,8 +77,8 @@ def sprites() -> np.ndarray:
     """Drawn colour sprites: soft glow, spark streak (along Y) and a lens-like star for hot points."""
     y, x = np.meshgrid(np.linspace(-1, 1, SIZE), np.linspace(-1, 1, SIZE), indexing="ij")
     r = np.hypot(x, y)
-    edge = np.clip((1 - r) * 4, 0, 1)
-    glow = (.010 / (r ** 2 + .010) * .55 + .45 * np.exp(-(r / .38) ** 2)) * edge ** 2
+    # The glow must reach zero smoothly: at a brightness of 30 even a faint edge shows as a disc.
+    glow = (.010 / (r ** 2 + .010) * .55 + .45 * np.exp(-(r / .34) ** 2)) * np.clip(1 - r ** 2, 0, 1) ** 4
     # A spark is widest near its head and thins to a point at the tail.
     width = .16 * np.clip((y + 1) / 1.7, 0, 1) ** .8 * np.clip((1 - y) * 6, 0, 1) ** .5 + 1e-3
     core = np.exp(-(x / width) ** 2)

@@ -51,6 +51,8 @@ for (const { name, view } of CONFIG.shots) {
   for (const time of CONFIG.times) {
     const frames = Math.max(1, Math.round((time - now) * 0.06));
     game.step(frames); now += frames / 0.06;
+    // Lights age while pictures are drawn, which the harness only does here.
+    for (let i = 0; i < 2; i += 1) game.ctx.render?.lights?.update(frames / 120, game.ctx.camera);
     game.render(); await shot(name + '_' + String(time).padStart(5, '0'));
   }
 }

@@ -24,16 +24,16 @@ export function muzzle(fx, { position, direction, view = false, scale = 1, suppr
   // Real flashes differ from shot to shot, and some rounds hardly flash at all.
   const strength = random(0.65, 1.2) * scale, life = 0.042;
 
-  // Star of the flash hider, seen along the barrel.
+  // Gas from the slots of the flash hider, seen along the barrel.
   let p = pool.next('flash').at(_p.copy(position).addScaledVector(_d, 0.035 * strength));
-  p.frame = pick(8); p.color([30, 27, 24], power); p.size = 0.105 * strength; p.grow = 0.135 * strength; p.life = life;
+  p.frame = pick(8); p.color([20, 17, 14], power); p.size = 0.15 * strength; p.grow = 0.20 * strength; p.life = life;
   p.fadeIn = 0; p.fadeOut = 0.15; p.soft = 0.03;
   pool.emit(p);
   // Two crossed views of the jet along the barrel.
   for (let i = 0; i < 2; i += 1) {
     p = pool.next('flash').at(position).move(_d);
-    p.mode = MODE.AXIS; p.frame = 8 + pick(8); p.color([30, 27, 24], power * (i ? 0.6 : 1));
-    p.size = (i ? 0.13 : 0.105) * strength; p.grow = p.size * 1.25; p.aspect = i ? 1 : 1.45; p.anchor = 0.68; p.life = life * random(0.7, 1.1);
+    p.mode = MODE.AXIS; p.frame = 8 + pick(8); p.color([20, 17, 14], power * (i ? 0.6 : 1));
+    p.size = (i ? 0.19 : 0.17) * strength; p.grow = p.size * 1.25; p.aspect = i ? 1 : 1.35; p.anchor = 0.68; p.life = life * random(0.7, 1.1);
     p.fadeIn = 0; p.fadeOut = 0.15; p.soft = 0.03;
     pool.emit(p);
   }
@@ -122,19 +122,19 @@ export function explosion(fx, position, radius = 6) {
 
   // Flash: one or two frames of white that the bloom spreads.
   let p = pool.next('sprites').at(_p.copy(_world).addScaledVector(UP, 0.7 * s));
-  p.frame = 0; p.color([60, 42, 24]); p.size = 2.6 * s; p.grow = 3.4 * s; p.life = 0.085; p.fadeIn = 0; p.fadeOut = 0.1; p.soft = 1.2;
+  p.frame = 0; p.color([34, 23, 13]); p.size = 2.2 * s; p.grow = 3.0 * s; p.life = 0.07; p.fadeIn = 0; p.fadeOut = 0.1; p.soft = 1.2;
   pool.emit(p);
-  fx.light(_p.copy(_world).addScaledVector(UP, 1.1 * s), 0xffb070, 900 * s, 0.30);
-  fx.light(_p.addScaledVector(UP, 0.8), 0xff7a30, 220 * s, 0.75);
+  fx.light(_p.copy(_world).addScaledVector(UP, 1.1 * s), 0xffb070, 420 * s, 0.22);
+  fx.light(_p.addScaledVector(UP, 0.8), 0xff7a30, 90 * s, 0.6);
 
   // Fireball: the simulated burst, layered at different sizes, angles and ages.
   for (let i = 0; i < 4; i += 1) {
-    const lead = i === 0, big = (lead ? 2.5 : random(1.15, 1.75)) * s;
+    const lead = i === 0, big = (lead ? 3.3 : random(1.5, 2.3)) * s;
     _v.set(random(-1, 1), 0, random(-1, 1)).multiplyScalar(lead ? 0 : 0.85 * s);
     p = pool.next('explosion').at(_p.copy(_world).add(_v));
     p.vx = _v.x * 1.2; p.vz = _v.z * 1.2; p.drag = 2.5;
     p.angle = lead ? 0 : random(-0.45, 0.45); p.anchor = 0.93; p.size = big * 0.72; p.grow = big; p.ease = 0.3;
-    p.color([0.105, 0.092, 0.080]); p.opacity = 1; p.heat = random(17, 24); p.life = random(1.5, 2.1); p.play = 0.625;
+    p.color([0.105, 0.092, 0.080]); p.opacity = 1; p.heat = random(8, 12); p.life = random(1.5, 2.1); p.play = 0.625;
     p.fadeIn = 0; p.fadeOut = 0.45; p.soft = 0.7;
     pool.emit(p);
   }
@@ -148,13 +148,13 @@ export function explosion(fx, position, radius = 6) {
   sparks(pool, _p.copy(_world).addScaledVector(UP, 0.3), UP, Math.round(46 * amount), 17 * s, { spread: 1.5, ground: ground + 0.01, size: 0.011, life: 1.0, gain: 1.2 });
 
   // Shock ring: dust pushed outward along the ground.
-  const ring = Math.round(15 * amount);
+  const ring = Math.round(24 * amount);
   for (let i = 0; i < ring; i += 1) {
     const a = (i + random(-0.4, 0.4)) / ring * Math.PI * 2, speed = random(8, 14) * s;
     p = pool.next('puff').at(_world); p.y += random(0.12, 0.35) * s;
     p.x += Math.cos(a) * 0.4 * s; p.z += Math.sin(a) * 0.4 * s; p.vx = Math.cos(a) * speed; p.vz = Math.sin(a) * speed; p.vy = random(0, 0.7);
     p.color(dust, random(0.8, 1.05)); p.opacity = random(0.45, 0.75); p.drag = 3.6; p.size = 0.35 * s; p.grow = random(1.2, 2.0) * s; p.ease = 0.4;
-    p.life = random(1.6, 3.0); p.play = 0.6; p.swirl = 0.08; p.spin = random(-0.4, 0.4); p.fadeIn = 0.01; p.fadeOut = 0.15; p.soft = 0.5;
+    p.ground = ground; p.life = random(1.6, 3.0); p.play = 0.6; p.swirl = 0.08; p.spin = random(-0.4, 0.4); p.fadeIn = 0.01; p.fadeOut = 0.15; p.soft = 0.5;
     pool.emit(p);
   }
   // Column: dark at first, then mixed with dust, drifting with the wind.
@@ -166,7 +166,7 @@ export function explosion(fx, position, radius = 6) {
     const dark = 0.35 + 0.65 * h;
     p.color([dust[0] * (1 - dark) + 0.10 * dark, dust[1] * (1 - dark) + 0.092 * dark, dust[2] * (1 - dark) + 0.085 * dark], shade);
     p.opacity = random(0.45, 0.75); p.drag = 0.9; p.gravity = 0.25; p.size = random(0.7, 1.1) * s; p.grow = random(1.9, 3.1) * s; p.ease = 0.5; p.swirl = 0.14;
-    p.life = random(3.2, 6.5); p.play = 0.9; p.spin = random(-0.2, 0.2); p.fadeIn = 0.09; p.fadeOut = 0.22; p.soft = 0.9; p.delay = 0.10 + 0.25 * Math.random();
+    p.ground = ground; p.life = random(3.2, 6.5); p.play = 0.9; p.spin = random(-0.2, 0.2); p.fadeIn = 0.09; p.fadeOut = 0.22; p.soft = 0.9; p.delay = 0.10 + 0.25 * Math.random();
     pool.emit(p);
   }
   // Solid pieces.
@@ -181,13 +181,13 @@ export function explosion(fx, position, radius = 6) {
 }
 
 /** One puff of a smoke grenade or of a column. */
-export function smokePuff(fx, at, { size, life, rise, spread, color, opacity, gain = 1 }) {
+export function smokePuff(fx, at, { size, life, rise, spread, color, opacity, gain = 1, ground = -1e6 }) {
   const p = fx.pool.next('billow').at(at);
   const a = Math.random() * Math.PI * 2, out = Math.sqrt(Math.random()) * spread;
   p.x += Math.cos(a) * 0.12 * size; p.z += Math.sin(a) * 0.12 * size;
   p.vx = Math.cos(a) * out + fx.wind.x * 0.5; p.vz = Math.sin(a) * out + fx.wind.z * 0.5; p.vy = rise * random(0.6, 1.3);
   p.color(color, gain * random(0.9, 1.08)); p.opacity = opacity * random(0.75, 1.1); p.drag = 0.55; p.size = size * 0.22; p.grow = size * random(0.85, 1.2); p.ease = 0.55;
-  p.life = life * random(0.8, 1.2); p.play = 0.9; p.spin = random(-0.22, 0.22); p.swirl = 0.10; p.fadeIn = 0.06; p.fadeOut = 0.45; p.soft = 0.8;
+  p.life = life * random(0.8, 1.2); p.play = 0.9; p.spin = random(-0.22, 0.22); p.swirl = 0.10; p.fadeIn = 0.06; p.fadeOut = 0.45; p.soft = 0.8; p.ground = ground;
   fx.pool.emit(p);
 }
 

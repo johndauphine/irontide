@@ -20,7 +20,7 @@ import { ParticlePool } from './ParticlePool.js';
 
 const log = createLogger('fx');
 const RAY = { mask: GROUP.STATIC | GROUP.PROP, exclude: null };
-const DOWN = new THREE.Vector3(0, -1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0), FLAT = new THREE.Vector3();
 const _p = new THREE.Vector3(), _v = new THREE.Vector3();
 
 export default class FxSystem {
@@ -101,7 +101,7 @@ export default class FxSystem {
   blood(hit) { if (hit?.point) effects.blood(this, hit); }
 
   /** Smoke grenade: a thick cloud that fills up quickly and stays for `seconds`. */
-  smoke(position, seconds = 12) { this.smokes.push({ at: position.clone(), left: seconds, due: 0, age: 0 }); }
+  smoke(position, seconds = 12) { this.smokes.push({ at: position.clone(), ground: this.groundBelow(position, FLAT), left: seconds, due: 0, age: 0 }); }
 
   #enemyShot(enemy, origin, direction, end) {
     // Enemies call muzzle and tracer themselves. Here only the hit on the level is missing.
@@ -168,7 +168,7 @@ export default class FxSystem {
         const filling = cloud.age < 2.2;
         cloud.due += filling ? 0.055 : 0.17;
         _p.copy(cloud.at); _p.y += filling ? 0.35 : 0.9;
-        effects.smokePuff(this, _p, { size: filling ? 2.0 : 2.6, life: 6.5, rise: filling ? 0.55 : 0.4, spread: filling ? 2.4 : 1.7, color: [0.60, 0.605, 0.61], opacity: 0.85 });
+        effects.smokePuff(this, _p, { size: filling ? 2.0 : 2.6, life: 6.5, rise: filling ? 0.55 : 0.4, spread: filling ? 2.4 : 1.7, color: [0.44, 0.445, 0.45], opacity: 0.8, ground: cloud.ground });
       }
     }
   }
@@ -197,6 +197,7 @@ export default class FxSystem {
   }
 
   clear() {
+    if (!this.pool) return;
     this.pool.clear(); this.viewPool.clear(); this.decals.clear(); this.debris.clear(); this.smokes.length = 0;
   }
 }

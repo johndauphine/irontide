@@ -74,7 +74,7 @@ export function impact(fx, { point, normal, surface, direction, ref = null, kind
     cone(_v, _d, 0.35);
     p.move(_v); p.mode = MODE.AXIS; p.color(look.dust, i ? 1 : 0.8); p.opacity = i ? 0.75 : 0.95;
     p.size = look.spray * random(0.55, 0.8); p.grow = look.spray * random(1.0, 1.35); p.ease = 0.35; p.anchor = 0.78;
-    p.life = random(0.34, 0.5); p.play = 0.8; p.fadeIn = 0; p.fadeOut = 0.35; p.soft = 0.05;
+    p.life = random(0.34, 0.5); p.play = 0.8; p.fadeIn = 0; p.fadeOut = 0.35; p.soft = 0.05 + 0.2 * Math.max(0, _n.y) * look.spray;
     pool.emit(p);
   }
   const puffs = Math.max(1, Math.round(look.puffs * amount));
@@ -86,13 +86,13 @@ export function impact(fx, { point, normal, surface, direction, ref = null, kind
     p.at(_p.copy(point).addScaledVector(_n, 0.03)).move(_v, (1 - share * 0.75) * random(2.6, 4.6) * (look.puff / 0.3));
     p.color(look.dust, random(0.85, 1.1)); p.opacity = look.density * random(0.7, 1);
     p.drag = 6.5; p.gravity = -0.35; p.size = look.puff * 0.32; p.grow = look.puff * random(1.0, 1.7); p.ease = 0.34;
-    p.life = random(0.8, 1.5); p.play = 0.62; p.spin = random(-0.5, 0.5); p.swirl = 0.03; p.fadeIn = 0.008; p.fadeOut = 0.12; p.soft = 0.12;
+    p.life = random(0.8, 1.5); p.play = 0.62; p.spin = random(-0.5, 0.5); p.swirl = 0.03; p.fadeIn = 0.008; p.fadeOut = 0.12; p.soft = 0.12; p.ground = _n.y > 0.7 ? ground : -1e6;
     pool.emit(p);
   }
   if (amount > 0.5) {
     const p = pool.next('billow').at(_p.copy(point).addScaledVector(_n, 0.12)).move(_d, 0.5);
     p.color(look.dust); p.opacity = look.haze; p.drag = 1.4; p.swirl = 0.05; p.size = look.puff * 0.9; p.grow = look.puff * 2.7;
-    p.life = random(2.2, 3.4); p.play = 1; p.spin = random(-0.15, 0.15); p.fadeIn = 0.08; p.fadeOut = 0.2; p.soft = 0.3;
+    p.life = random(2.2, 3.4); p.play = 1; p.spin = random(-0.15, 0.15); p.fadeIn = 0.08; p.fadeOut = 0.2; p.soft = 0.3; p.ground = _n.y > 0.7 ? ground : -1e6;
     pool.emit(p);
   }
   if (look.flash) {
@@ -134,7 +134,7 @@ function splash(fx, point, look) {
   for (let i = 0; i < 2; i += 1) {
     const p = pool.next('splash').at(point).move(_v.set(random(-0.12, 0.12), 1, random(-0.12, 0.12)));
     p.mode = MODE.AXIS; p.color(look.dust, 1.1); p.opacity = 0.85; p.anchor = 0.84; p.size = look.splash * 0.7; p.grow = look.splash * random(0.9, 1.2);
-    p.ease = 0.4; p.life = random(0.55, 0.7); p.play = 0.75; p.fadeIn = 0; p.fadeOut = 0.5; p.soft = 0.04;
+    p.ease = 0.4; p.life = random(0.55, 0.7); p.play = 0.75; p.fadeIn = 0; p.fadeOut = 0.5; p.soft = 0.14;
     pool.emit(p);
   }
   const p = pool.next('puff').at(point).move(_v.set(0, 1, 0), 0.8);

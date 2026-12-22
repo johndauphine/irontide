@@ -99,8 +99,8 @@ def save(name: str, frames: np.ndarray) -> None:
 def main() -> None:
     """Make every picture of this file."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    spray("dirt", 7, 42000, 30, 20, .8, .50, 5.6, 6.0, 5.5, .10, .30, .62, mist=.9)
-    spray("splash", 11, 46000, 38, 20, .7, .62, 4.9, 8.0, 3.2, .08, .24, .66, ring=.10, mist=.35, narrow=.035)
+    spray("dirt", 7, 42000, 30, 20, .8, .50, 4.7, 5.0, 5.5, .10, .30, .62, mist=.9)
+    spray("splash", 11, 46000, 38, 20, .7, .62, 3.9, 6.4, 3.2, .08, .24, .66, ring=.10, mist=.35, narrow=.035)
     spray("blood", 13, 20000, 16, 14, .42, 1.0, 6.5, 2.2, 13, .42, .26, .60, mist=1.0, narrow=.09)
 
 

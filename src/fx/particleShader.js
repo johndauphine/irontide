@@ -14,6 +14,7 @@ uniform vec3 uSun;
 attribute float slot;
 varying vec3 vUv;
 varying vec3 vView;
+varying float vRise;
 flat varying vec4 vFrames;
 flat varying vec4 vColor;
 flat varying vec4 vOptions;
@@ -102,6 +103,9 @@ void main() {
   vFlip = vec2( fract( seed * 7.31 ) > 0.5 && mode != 3 ? - 1.0 : 1.0, 1.0 );
   vec3 at = center.xyz + right * corner.x * across + up * ( corner.y + g.w ) * along;
   vView = at;
+  // Height above the ground in parts of the size. Clouds thin out toward it, because at a flat viewing angle
+  // the depth test alone leaves a hard line where they enter the floor.
+  vRise = c.z > - 1e5 ? ( p.y - c.z + dot( viewMatrix[ 1 ].xyz, at - center.xyz ) ) / ( along * 0.55 ) + 0.06 : 1.0;
   vec3 facing = cross( right, up );
   vSun = vec3( dot( uSun, right ) * vFlip.x, dot( uSun, up ), dot( uSun, facing ) );
   vUv.xy = vec2( corner.x * vFlip.x, corner.y ) * 0.5 + 0.5;
@@ -154,6 +158,7 @@ uniform vec3 uSky;
 uniform vec3 uGround;
 varying vec3 vUv;
 varying vec3 vView;
+varying float vRise;
 flat varying vec4 vFrames;
 flat varying vec4 vColor;
 flat varying vec4 vOptions;
@@ -191,6 +196,7 @@ void main() {
     soft = saturate( ( behind + vView.z ) / vOptions.x );
     if ( vOptions.y < 0.5 ) soft *= smoothstep( 0.12, 0.12 + min( vOptions.w * 0.7, 1.2 ), - vView.z );
   }
+  if ( vOptions.y < 0.5 ) soft *= smoothstep( 0.0, 1.0, vRise );
   if ( soft * vColor.a < 0.002 && vOptions.z < 0.002 ) discard;
   float mixing = vFrames.z;
 
@@ -226,7 +232,7 @@ void main() {
     color = vColor.rgb * light * cover;
     if ( vOptions.z > 0.0 ) {
       float heat = m.g * soft * edge;
-      color += vOptions.z * vec3( heat * heat * 1.25 + heat * 0.25, pow( heat, 2.7 ) * 0.62, pow( heat, 5.0 ) * 0.22 );
+      color += vOptions.z * vec3( heat * heat * 1.3 + heat * 0.10, pow( heat, 2.5 ) * 0.62 + heat * 0.012, pow( heat, 4.6 ) * 0.22 );
     }
   }
   gl_FragColor = vec4( color, cover );

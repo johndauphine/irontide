@@ -184,7 +184,7 @@ export class Atmosphere {
     const p = fx.pool.next('billow').at(hit.point);
     p.y += random(0.35, 0.8); p.vx = fx.wind.x * random(0.5, 1); p.vz = fx.wind.z * random(0.5, 1); p.vy = 0.05;
     p.color([0.46, 0.40, 0.32]); p.opacity = random(0.05, 0.10); p.drag = 0.05; p.size = random(1.6, 2.4); p.grow = p.size * 1.8; p.ease = 1; p.swirl = 0.05;
-    p.life = random(8, 12); p.play = 1; p.spin = random(-0.05, 0.05); p.fadeIn = 0.3; p.fadeOut = 0.5; p.soft = 1.6;
+    p.life = random(8, 12); p.play = 1; p.spin = random(-0.05, 0.05); p.fadeIn = 0.3; p.fadeOut = 0.5; p.soft = 1.6; p.ground = hit.point.y;
     fx.pool.emit(p);
   }
 
