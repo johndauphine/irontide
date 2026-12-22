@@ -11,6 +11,14 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const RAY = { mask: GROUP.STATIC, exclude: null };
 const random = (a, b) => a + Math.random() * (b - a);
 
+/** Seconds a puff of a distant column lives, and between two of them. */
+const COLUMN_LIFE = 34, COLUMN_GAP = 0.85;
+
+/** One puff of a distant column. A negative `delay` starts it in the past. */
+function columnPuff(fx, at, scale, delay) {
+  smokePuff(fx, at, { size: 13 * scale, life: COLUMN_LIFE, rise: 3.4, spread: 0.5, color: [0.115, 0.108, 0.104], opacity: 0.5, delay, drag: 0.055, drift: 1.6, start: 0.16 });
+}
+
 const MOTE_VERTEX = /* glsl */`
 #include <common>
 attribute vec4 seed;
@@ -161,7 +169,12 @@ export class Atmosphere {
       emitter.glow -= dt;
       if (emitter.glow <= 0 && away < 22) { emitter.glow = random(0.07, 0.12); _p.copy(at); _p.y += 0.45 * scale; fx.light(_p, 0xff8a3a, random(5, 9) * scale, 0.32); }
     } else if (type === 'column') {
-      if (emitter.due <= 0) { emitter.due += 0.75; smokePuff(fx, at, { size: 9 * scale, life: 24, rise: 4.2, spread: 0.7, color: [0.14, 0.13, 0.125], opacity: 0.42 }); }
+      if (!emitter.standing) {
+        // The fire has burned for long, so the column already stands when the level opens.
+        emitter.standing = true;
+        for (let age = COLUMN_LIFE; age > 0; age -= COLUMN_GAP) columnPuff(fx, at, scale, -age);
+      }
+      if (emitter.due <= 0) { emitter.due += COLUMN_GAP; columnPuff(fx, at, scale, 0); }
     } else if (type === 'embers') {
       if (emitter.due <= 0 && away < 40) { emitter.due += random(0.2, 0.5); ember(fx, at, scale); }
     } else if (type !== 'haze' && emitter.due <= 0 && away < 90) {

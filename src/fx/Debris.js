@@ -53,7 +53,7 @@ export class Debris {
     this.ctx = ctx;
     this.chips = this.#pool(chunkGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true }), chipCount, 'fx chips');
     this.chips.mesh.setColorAt(0, _color.set(1, 1, 1));
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc79a4a, metalness: 1, roughness: 0.28, side: THREE.DoubleSide });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb8904f, metalness: 1, roughness: 0.34, side: THREE.DoubleSide });
     const shape = caseGeometry();
     this.cases = this.#pool(shape, brass, caseCount, 'fx cases');
     this.cases.mesh.castShadow = true; this.cases.mesh.userData.shadow = 'dynamic';

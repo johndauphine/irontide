@@ -16,7 +16,7 @@ import { MODE } from './ParticlePool.js';
 export const SURFACE_FX = {
   concrete: { dust: [0.47, 0.44, 0.39], puffs: 4, puff: 0.30, density: 0.85, haze: 0.20, spray: 0.30, chips: [9, 0.004, 0.014, 0.7, 1], chip: [0.36, 0.34, 0.31], sparks: [2, 5], hole: 0.085, relief: 0.35 },
   plaster: { dust: [0.68, 0.65, 0.58], puffs: 5, puff: 0.34, density: 0.95, haze: 0.26, spray: 0.32, chips: [9, 0.005, 0.017, 0.35, 1], chip: [0.62, 0.59, 0.53], sparks: [0, 0], hole: 0.10, relief: 0.25 },
-  brick: { dust: [0.44, 0.24, 0.16], puffs: 4, puff: 0.31, density: 0.85, haze: 0.20, spray: 0.30, chips: [10, 0.004, 0.015, 0.75, 1], chip: [0.32, 0.12, 0.075], sparks: [1, 5], hole: 0.085, relief: 0.38 },
+  brick: { dust: [0.42, 0.285, 0.215], puffs: 4, puff: 0.31, density: 0.85, haze: 0.20, spray: 0.30, chips: [10, 0.004, 0.015, 0.75, 1], chip: [0.32, 0.12, 0.075], sparks: [1, 5], hole: 0.085, relief: 0.38 },
   asphalt: { dust: [0.24, 0.23, 0.215], puffs: 3, puff: 0.27, density: 0.75, haze: 0.16, spray: 0.36, chips: [10, 0.004, 0.012, 0.8, 1], chip: [0.06, 0.06, 0.06], sparks: [3, 6], hole: 0.075, relief: 0.3 },
   metal: { dust: [0.30, 0.29, 0.28], puffs: 1, puff: 0.14, density: 0.42, haze: 0.08, spray: 0, chips: [0], sparks: [26, 9], hole: 0.052, relief: 0.32, flash: 1 },
   wood: { dust: [0.42, 0.30, 0.185], puffs: 2, puff: 0.21, density: 0.55, haze: 0.11, spray: 0.24, chips: [12, 0.0018, 0.0045, 0.6, 7], chip: [0.47, 0.30, 0.15], sparks: [0, 0], hole: 0.075, relief: 0.3, upright: true },

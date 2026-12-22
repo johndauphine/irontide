@@ -181,12 +181,12 @@ export function explosion(fx, position, radius = 6) {
 }
 
 /** One puff of a smoke grenade or of a column. */
-export function smokePuff(fx, at, { size, life, rise, spread, color, opacity, gain = 1, ground = -1e6 }) {
+export function smokePuff(fx, at, { size, life, rise, spread, color, opacity, gain = 1, ground = -1e6, delay = 0, drag = 0.55, drift = 0.5, start = 0.22 }) {
   const p = fx.pool.next('billow').at(at);
   const a = Math.random() * Math.PI * 2, out = Math.sqrt(Math.random()) * spread;
   p.x += Math.cos(a) * 0.12 * size; p.z += Math.sin(a) * 0.12 * size;
-  p.vx = Math.cos(a) * out + fx.wind.x * 0.5; p.vz = Math.sin(a) * out + fx.wind.z * 0.5; p.vy = rise * random(0.6, 1.3);
-  p.color(color, gain * random(0.9, 1.08)); p.opacity = opacity * random(0.75, 1.1); p.drag = 0.55; p.size = size * 0.22; p.grow = size * random(0.85, 1.2); p.ease = 0.55;
+  p.vx = Math.cos(a) * out + fx.wind.x * drift; p.vz = Math.sin(a) * out + fx.wind.z * drift; p.delay = delay; p.vy = rise * random(0.6, 1.3);
+  p.color(color, gain * random(0.9, 1.08)); p.opacity = opacity * random(0.75, 1.1); p.drag = drag; p.size = size * start; p.grow = size * random(0.85, 1.2); p.ease = 0.55;
   p.life = life * random(0.8, 1.2); p.play = 0.9; p.spin = random(-0.22, 0.22); p.swirl = 0.10; p.fadeIn = 0.06; p.fadeOut = 0.45; p.soft = 0.8; p.ground = ground;
   fx.pool.emit(p);
 }
