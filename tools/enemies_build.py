@@ -59,9 +59,9 @@ def rifleman_gear(fit):
     parts.append(gear.pouch(fit, -0.10, 1.335, (0.14, 0.075, 0.022), "flap", 0.024))
     parts.append(gear.pouch(fit, 1.10, 1.15, (0.085, 0.125, 0.05), offset=0.003))
     parts.append(gear.pouch(fit, -1.05, 1.15, (0.095, 0.14, 0.055), offset=0.003))
-    parts.append(gear.pouch(fit, -1.35, 0.975, (0.08, 0.10, 0.045), offset=0.003))
-    parts.append(gear.pouch(fit, 1.05, 0.965, (0.075, 0.12, 0.04), offset=0.003))
-    parts.append(gear.pouch(fit, 2.35, 0.955, (0.15, 0.16, 0.055), offset=0.003, puff=0.014))
+    parts.append(gear.pouch(fit, -1.35, 0.975, (0.08, 0.10, 0.045), offset=-0.013))
+    parts.append(gear.pouch(fit, 1.05, 0.965, (0.075, 0.12, 0.04), offset=-0.013))
+    parts.append(gear.pouch(fit, 2.35, 0.955, (0.15, 0.16, 0.055), offset=-0.013, puff=0.014))
     parts += gear.radio(fit, 1.72, 1.19) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 0.92)
     parts.append(gear.neck_cloth("knit", 0.076, 0.105, 1.555, 0.006, 2))
     return parts
@@ -76,10 +76,10 @@ def assaulter_gear(fit):
     parts.append(gear.pouch(fit, 0.0, 1.335, (0.17, 0.10, 0.026), "flap", 0.027))
     parts += gear.shell_loops(fit, -0.95, 1.15)
     parts.append(gear.pouch(fit, 1.15, 1.15, (0.10, 0.14, 0.06), offset=0.003))
-    parts.append(gear.pouch(fit, 1.10, 0.965, (0.085, 0.12, 0.045), offset=0.003))
-    parts.append(gear.pouch(fit, -1.15, 0.965, (0.075, 0.11, 0.045), offset=0.003))
-    parts.append(gear.pouch(fit, math.pi, 1.33, (0.24, 0.27, 0.055), "pack", 0.026, puff=0.012, radius=0.02))
-    parts.append(gear.pouch(fit, 2.6, 0.965, (0.12, 0.12, 0.05), offset=0.003))
+    parts.append(gear.pouch(fit, 1.10, 0.965, (0.085, 0.12, 0.045), offset=-0.013))
+    parts.append(gear.pouch(fit, -1.15, 0.965, (0.075, 0.11, 0.045), offset=-0.013))
+    parts.append(gear.back_panel(fit, 1.32, (0.24, 0.27, 0.060), front="pack", puff=0.012, radius=0.02))
+    parts.append(gear.pouch(fit, 2.6, 0.965, (0.12, 0.12, 0.05), offset=-0.013))
     parts += gear.radio(fit, 1.95, 1.21) + gear.thigh_rig(fit, -1) + gear.thigh_rig(fit, 1, holster=False)
     return parts
 
@@ -98,7 +98,7 @@ def heavy_gear(fit):
     for angle in (1.2, -1.2):
         parts.append(gear.pouch(fit, angle, 1.12, (0.13, 0.17, 0.07), offset=0.006, puff=0.012, radius=0.014))
     for angle in (0.95, -0.95, 1.75):
-        parts.append(gear.pouch(fit, angle, 0.965, (0.095, 0.12, 0.05), offset=0.002))
+        parts.append(gear.pouch(fit, angle, 0.965, (0.095, 0.12, 0.05), offset=-0.013))
     point, normal = fit.on_torso(0, 0.90, 0.006)
     parts.append(gear.rounded_box(0.17, 0.17, 0.018, "molle", radius=0.008, puff=0.012, taper=0.62).moved(gear.frame(normal), point))
     return parts + gear.radio(fit, 1.80, 1.22) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 1.04)
@@ -111,7 +111,7 @@ def marksman_gear(fit):
         parts.append(gear.pouch(fit, angle, 1.145, (0.082, 0.13, 0.034), "flap", 0.024, puff=0.007))
     parts.append(gear.pouch(fit, 1.15, 1.13, (0.10, 0.15, 0.055), offset=0.006, puff=0.010))
     parts.append(gear.pouch(fit, -1.10, 1.14, (0.085, 0.12, 0.045), offset=0.006))
-    parts.append(gear.pouch(fit, 1.20, 0.965, (0.085, 0.11, 0.04), offset=0.002))
+    parts.append(gear.pouch(fit, 1.20, 0.965, (0.085, 0.11, 0.04), offset=-0.013))
     parts += gear.radio(fit, 1.80, 1.20) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 0.84, bedroll=True)
     parts.append(gear.neck_cloth("shemagh", 0.086, 0.130, 1.535, 0.014, 7, 0.5))
     return parts

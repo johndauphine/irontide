@@ -245,7 +245,7 @@ def shoulder_path(fit: Fitter, x: float, front_z=1.40, back_z=1.42, offset=0.012
 def pouch(fit, angle, z, size, swatch="flap", offset=0.016, turn=0.0, puff=0.006, **options) -> Part:
     """Rounded box standing on the torso surface, flat against its local normal."""
     point, normal = fit.on_torso(angle, z, offset)
-    return rounded_box(*size, front=swatch, puff=puff, **options).moved(frame(normal) @ tilt(turn), point)
+    return rounded_box(*size, front=swatch, puff=puff, back=True, **options).moved(frame(normal) @ tilt(turn), point)
 
 
 def magazine_pouch(fit, angle, z, offset=0.016, tall=0.135, showing=0.055) -> list[Part]:
@@ -488,15 +488,26 @@ def radio(fit, angle=1.75, z=1.20) -> list[Part]:
             rounded_box(0.034, 0.052, 0.020, "polymer", "polymer", 0.006, cells=2).moved(frame(talk_normal), talk)]
 
 
+def back_plane(fit, z: float, offset=0.016):
+    """Lie flat on the back plate: a plane through its upper and lower edge. @return point at height z, frame and bone anchor."""
+    high, low = (fit.on_torso(np.pi, height, offset)[0] for height in (1.43, 1.17))
+    along = (high - low) / np.linalg.norm(high - low)
+    point = np.array([0, np.interp(z, [low[2], high[2]], [low[1], high[1]]), z])
+    return point, frame([0, along[2], -along[1]]), tuple(low * 0.4 + high * 0.6)
+
+
+def back_panel(fit, z, size, **options) -> Part:
+    """Flat pouch over the whole back plate."""
+    point, basis, anchor = back_plane(fit, z)
+    part = rounded_box(*size, back=True, **options).moved(basis, point)
+    part.anchor = anchor
+    return part
+
+
 def backpack(fit, scale=1.0, bedroll=False) -> list[Part]:
     """Assault pack or large ruck on the back plate, with side pockets and compression straps."""
     w, h, d = 0.27 * scale, 0.40 * scale, 0.13 * scale
-    # Lie flat on the back plate: a plane through its upper and lower edge.
-    high, low = (fit.on_torso(np.pi, z, 0.016)[0] for z in (1.43, 1.17))
-    along = (high - low) / np.linalg.norm(high - low)
-    basis = frame([0, along[2], -along[1]])
-    middle = 1.480 - h / 2 + 0.02 * scale
-    origin = np.array([0, np.interp(middle, [low[2], high[2]], [low[1], high[1]]), middle])
+    origin, basis, anchor = back_plane(fit, 1.480 - h / 2 + 0.02 * scale)
     out, up = basis[:, 2], basis[:, 1]
     at = lambda x, y, z: origin + np.array([x, 0, 0]) + up * y + out * z
     parts = [rounded_box(w, h, d, "pack", "cordura", 0.045 * scale, puff=0.022, cells=5, metre=2.2, back=True).moved(basis, at(0, 0, 0)),
@@ -512,7 +523,7 @@ def backpack(fit, scale=1.0, bedroll=False) -> list[Part]:
         roll = [at(x, -h * 0.5 - 0.050, d * 0.55) for x in np.linspace(-w * 0.62, w * 0.62, 6)]
         parts.append(tube(roll, [0.050, 0.056, 0.053, 0.053, 0.056, 0.050], "roll", 12))
     for part in parts:
-        part.anchor = tuple(low * 0.4 + high * 0.6)
+        part.anchor = anchor
     return parts
 
 

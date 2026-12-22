@@ -11,11 +11,11 @@ export const TYPES = {
   },
   rusher: {
     look: 'assaulter', gun: 'smg', health: 90, armour: 1, damage: 7, rpm: 800, burst: [4, 9], pause: [0.7, 1.4], magazine: 30,
-    spread: [0.085, 0.034], range: [4, 12], speed: { walk: 1.45, combat: 3.3, sprint: 5.7 }, boldness: 0.9, tint: [0xffffff, 0xd9dde2],
+    spread: [0.085, 0.034], range: [4, 12], speed: { walk: 1.45, combat: 3.3, sprint: 5.7 }, boldness: 0.9, tint: [0xc2c4c8, 0xd2cdc2],
   },
   breacher: {
     look: 'assaulter', gun: 'pump_shotgun', health: 110, armour: 0.95, damage: 5, pellets: 7, rpm: 70, burst: [1, 2], pause: [0.9, 1.4], magazine: 7,
-    spread: [0.070, 0.035], range: [3, 9], speed: { walk: 1.4, combat: 3.1, sprint: 5.4 }, boldness: 1, tint: [0xe8e4da],
+    spread: [0.070, 0.035], range: [3, 9], speed: { walk: 1.4, combat: 3.1, sprint: 5.4 }, boldness: 1, tint: [0xb0b0ae],
   },
   marksman: {
     look: 'marksman', gun: 'marksman', health: 80, armour: 1, damage: 34, rpm: 50, burst: [1, 1], pause: [1.8, 3.0], magazine: 5,
@@ -35,7 +35,7 @@ export const GUN_HOLD = {
   smg: { hand: [-0.205, 0.012], magazineZ: -0.09 },
   battle_rifle: { hand: [-0.290, 0.022], magazineZ: -0.10 },
   marksman: { hand: [-0.285, 0.014], magazineZ: -0.10 },
-  pump_shotgun: { hand: [-0.335, 0.020], magazineZ: -0.12 },
+  pump_shotgun: { hand: [-0.285, 0.020], magazineZ: -0.12 },
 };
 
 /** Damage multipliers. The bones are the names in raycast hits. */
