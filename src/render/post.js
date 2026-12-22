@@ -3,7 +3,7 @@
  *
  *   scene (full, 32-bit HDR + depth)
  *     -> occlusion + light shafts (half) -> depth-aware blur (half)
- *     -> bloom chain (half to 1/64 and back) -> exposure meter (1 pixel)
+ *     -> bloom chain (half to 1/64 and back to a quarter) -> exposure meter (1 pixel)
  *     -> composite (full): motion blur, depth of field, occlusion, shafts, bloom, exposure, tone curve, grade
  *     -> SMAA (3 passes, touches edges only) or FXAA inside the last pass
  *     -> finish (canvas size): sharpening, colour fringes, vignette, grain, damage effects
@@ -224,22 +224,30 @@ void main() {
 
   float softness = pulse.z * 9.0;
   if ( use.w > 0.0 || softness > 0.01 ) {
-    float unit = size.y / 1080.0;
+    vec2 unit = size.y / 1080.0 / size;
     float own = max( disc( depth ), softness );
     float widest = max( focus.x * 15.0, softness );
-    vec3 sum = c; float weight = 1.0;
-    for ( int i = 0; i < 18; i ++ ) {
-      float r = sqrt( ( float( i ) + jitter ) / 18.0 ) * widest;
-      float a = float( i ) * 2.399963 + jitter * 6.2831853;
-      vec2 at = uv + vec2( cos( a ), sin( a ) ) * r * unit / size;
-      float other = textureLod( depthMap, at, 0.0 ).x;
-      // A sample counts when its own blur reaches this pixel, or when this pixel is itself blurred and the sample is not nearer and sharp.
-      float reach = max( disc( other ), softness );
-      if ( ! ( other < GUN && ! gun && reach < r ) ) reach = max( reach, other < GUN ? min( own, reach + 1.0 ) : own );
-      float w = clamp( reach - r + 1.0, 0.0, 1.0 );
-      sum += ( reach > 2.5 ? textureLod( halfScene, at, 0.0 ).rgb : textureLod( scene, at, 0.0 ).rgb ) * w; weight += w;
+    // Most pixels are neither blurred nor close to the blurred gun. Four depth taps find those.
+    bool near = gun || softness > 0.01;
+    for ( int i = 0; i < 4 && ! near; i ++ ) near = textureLod( depthMap, uv + ( vec2( i & 1, i >> 1 ) * 2.0 - 1.0 ) * widest * 0.7 * unit, 0.0 ).x < GUN;
+    if ( near ) {
+      vec3 sum = c; float weight = 1.0;
+      for ( int i = 0; i < 18; i ++ ) {
+        float r = sqrt( ( float( i ) + jitter ) / 18.0 ) * widest;
+        float a = float( i ) * 2.399963 + jitter * 6.2831853;
+        vec2 at = uv + vec2( cos( a ), sin( a ) ) * r * unit;
+        float other = textureLod( depthMap, at, 0.0 ).x;
+        // A sample counts when its own blur reaches this pixel. A sharp sample only spreads into pixels that are blurred themselves.
+        float reach = max( disc( other ), softness );
+        if ( ! ( other < GUN && ! gun && reach < r ) ) reach = max( reach, other < GUN ? min( own, reach + 1.0 ) : own );
+        float w = clamp( reach - r + 1.0, 0.0, 1.0 );
+        sum += ( reach > 2.5 ? textureLod( halfScene, at, 0.0 ).rgb : textureLod( scene, at, 0.0 ).rgb ) * w; weight += w;
+      }
+      c = sum / weight;
+    } else if ( own > 0.4 ) {
+      vec2 o = own * unit * vec2( 0.92, 0.38 );
+      c = ( c + textureLod( scene, uv + o, 0.0 ).rgb + textureLod( scene, uv - o, 0.0 ).rgb + textureLod( scene, uv + vec2( - o.y * size.y / size.x, o.x * size.x / size.y ), 0.0 ).rgb + textureLod( scene, uv - vec2( - o.y * size.y / size.x, o.x * size.x / size.y ), 0.0 ).rgb ) * 0.2;
     }
-    c = sum / weight;
   }
 
   if ( use.x > 0.0 ) {
@@ -372,6 +380,8 @@ export class PostChain {
     }, { vertex: COMPOSITE_VERTEX });
     this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.005, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
+    // Edges and blend weights need 8 bits only.
+    this.smaa._edgesRT.texture.type = this.smaa._weightsRT.texture.type = THREE.UnsignedByteType;
     this.smaa.renderToScreen = false; this.smaa.clear = true;
     this.meters = [0, 1].map(() => colorTarget(1, 1, { filter: THREE.NearestFilter }));
     this.exposureKey = 1;
@@ -407,19 +417,19 @@ export class PostChain {
     for (let i = 0; i < BLOOM_LEVELS; i += 1) {
       const w = Math.max(2, width >> (i + 1)), h = Math.max(2, height >> (i + 1));
       this.mips.push(colorTarget(w, h, HDR));
-      if (i < BLOOM_LEVELS - 1) this.ups.push(colorTarget(w, h, HDR));
+      if (i > 0 && i < BLOOM_LEVELS - 1) this.ups[i] = (colorTarget(w, h, HDR));
     }
     const ldr = { type: THREE.UnsignedByteType };
     this.display = [0, 1].map(() => colorTarget(width, height, ldr));
     this.smaa.setSize(width, height);
-    this.targets = [this.scene, this.depthCopy, ...this.extra, ...this.mips, ...this.ups, ...this.display];
+    this.targets = [this.scene, this.depthCopy, ...this.extra, ...this.mips, ...this.ups.filter(Boolean), ...this.display];
     this.occlusion.u.texel.value.set(1 / width, 1 / height);
     this.composite.u.size.value.set(width, height);
     this.finish.u.texel.value.set(1 / width, 1 / height);
     for (const pass of [this.occlusion, this.composite]) pass.u.depthMap.value = depthTexture;
     this.composite.u.scene.value = this.scene.texture;
     this.composite.u.halfScene.value = this.mips[0].texture;
-    this.composite.u.bloom.value = this.ups[0].texture;
+    this.composite.u.bloom.value = this.ups[1].texture;
     this.composite.u.extra.value = this.extra[1].texture;
     this.snap = Math.max(this.snap, 1);
   }
@@ -454,7 +464,7 @@ export class PostChain {
       source = this.mips[i];
       if (i === 0 && !options.bloom) { u.first.value = false; } // The meter and the blur still need the chain.
     }
-    if (options.bloom) for (let i = BLOOM_LEVELS - 2; i >= 0; i -= 1) {
+    if (options.bloom) for (let i = BLOOM_LEVELS - 2; i >= 1; i -= 1) {
       const { u } = this.up;
       u.map.value = this.mips[i].texture; u.below.value = source.texture; u.texel.value.set(1 / source.width, 1 / source.height);
       this.up.render(renderer, this.ups[i]);

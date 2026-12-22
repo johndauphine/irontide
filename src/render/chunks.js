@@ -100,6 +100,7 @@ float ironSunShadow( vec3 position, vec3 normal ) {
     float near = c.z - 1.5 * ironShadow.z;
     float distant = 0.0;
     for ( int i = 0; i < 3; i ++ ) distant += texture( ironStaticMap, vec3( c.xy + ironDisk( i, 3.0, phi ) * ironShadow.xy * 3.2, near ) );
+    if ( distant <= 0.0 ) return 0.0; // Deep inside a shadow. No need for the fine filter.
     vec2 radius = ironShadow.xy * mix( 3.4, 1.0, distant / 3.0 );
     int taps = int( ironShadow.w );
     lit = 0.0;
