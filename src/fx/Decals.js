@@ -68,7 +68,8 @@ export class Decals {
     _matrix.makeBasis(_t, _b, _n).scale(_axis.setScalar(size)).setPosition(point.x + _n.x * lift, point.y + _n.y * lift, point.z + _n.z * lift);
     this.mesh.setMatrixAt(i, _matrix);
     const link = this.attached[i];
-    link.ref = ref?.isObject3D && !ref.isInstancedMesh ? ref : null;
+    // Static hits name their collision mesh, which is in no scene. Only things that can move are followed.
+    link.ref = ref?.isObject3D && ref.parent && !ref.isInstancedMesh ? ref : null;
     if (link.ref) link.local.multiplyMatrices(_inverse.copy(link.ref.matrixWorld).invert(), _matrix);
     this.mesh.count = this.used;
     this.mesh.instanceMatrix.needsUpdate = this.look.needsUpdate = this.clip.needsUpdate = true;

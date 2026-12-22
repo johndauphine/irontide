@@ -228,7 +228,7 @@ void main() {
     sun *= cloudShadow( vView, vOptions.w );
     #endif
     vec3 light = uSunColor * sun * phase + ( uSky * ( 0.65 * low.r + 0.35 * sides ) + uGround * sides ) * vAmbient.a + vAmbient.rgb * RECIPROCAL_PI * sides;
-    light += vPoint * front * 0.32;
+    light += vPoint * front * 0.20;
     color = vColor.rgb * light * cover;
     if ( vOptions.z > 0.0 ) {
       float heat = m.g * soft * edge;

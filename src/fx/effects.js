@@ -158,15 +158,15 @@ export function explosion(fx, position, radius = 6) {
     pool.emit(p);
   }
   // Column: dark at first, then mixed with dust, drifting with the wind.
-  const column = Math.round(13 * amount);
+  const column = Math.round(16 * amount);
   for (let i = 0; i < column; i += 1) {
     const h = i / column, shade = random(0.6, 1);
     p = pool.next('billow').at(_world); p.x += random(-0.6, 0.6) * s; p.z += random(-0.6, 0.6) * s; p.y += (0.4 + h * 1.6) * s;
     p.vx = fx.wind.x * 0.8 + random(-0.4, 0.4); p.vz = fx.wind.z * 0.8 + random(-0.4, 0.4); p.vy = (0.8 + h * 3.2) * s;
     const dark = 0.35 + 0.65 * h;
     p.color([dust[0] * (1 - dark) + 0.10 * dark, dust[1] * (1 - dark) + 0.092 * dark, dust[2] * (1 - dark) + 0.085 * dark], shade);
-    p.opacity = random(0.45, 0.75); p.drag = 0.9; p.gravity = 0.25; p.size = random(0.7, 1.1) * s; p.grow = random(1.9, 3.1) * s; p.ease = 0.5; p.swirl = 0.14;
-    p.ground = ground; p.life = random(3.2, 6.5); p.play = 0.9; p.spin = random(-0.2, 0.2); p.fadeIn = 0.09; p.fadeOut = 0.22; p.soft = 0.9; p.delay = 0.10 + 0.25 * Math.random();
+    p.opacity = random(0.6, 0.9); p.drag = 1.1; p.gravity = 0.16; p.size = random(0.7, 1.1) * s; p.grow = random(1.9, 3.1) * s; p.ease = 0.5; p.swirl = 0.14;
+    p.ground = ground; p.life = random(4.5, 9.5); p.play = 0.8; p.spin = random(-0.16, 0.16); p.fadeIn = 0.06; p.fadeOut = 0.25; p.soft = 0.9; p.delay = 0.10 + 0.25 * Math.random();
     pool.emit(p);
   }
   // Solid pieces.
