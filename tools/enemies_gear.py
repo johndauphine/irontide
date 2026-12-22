@@ -1,0 +1,518 @@
+"""Model the tactical gear that is worn over the source soldiers.
+
+Everything is built from a few parametric shapes (rounded boxes, ribbons, tubes, fitted shells) that
+are shrink-fitted to the body with ray casts. Coordinates are Blender's: Z up, the soldier faces -Y,
+his right hand is at -X. Each part names the trim swatch it uses and how it follows the skeleton.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from scipy import ndimage
+
+from enemies_geartex import swatch_rect
+
+
+@dataclass
+class Part:
+    """Triangles with per-corner UVs. `bind` is a bone name, 'rigid' (one blend for all) or 'near' (per vertex)."""
+    vertices: np.ndarray
+    triangles: np.ndarray
+    uv: np.ndarray
+    bind: str = "rigid"
+    sharp: float = 50.0
+    region: str = ""
+
+    def moved(self, matrix: np.ndarray, offset) -> "Part":
+        """Rotate by a 3 x 3 matrix, then translate."""
+        self.vertices = self.vertices @ np.asarray(matrix).T + np.asarray(offset)
+        return self
+
+
+def frame(normal, up=(0, 0, 1)) -> np.ndarray:
+    """Columns (right, up, out) of a frame whose +Z looks along `normal`."""
+    z = np.asarray(normal, float) / (np.linalg.norm(normal) + 1e-12)
+    x = np.cross(up, z); x /= np.linalg.norm(x)
+    return np.stack([x, np.cross(z, x), z], 1)
+
+
+def tilt(degrees: float) -> np.ndarray:
+    """Rotation in the plane of a pouch front."""
+    a = np.radians(degrees)
+    return np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+
+
+def map_uv(points: np.ndarray, swatch: str) -> np.ndarray:
+    """Place 0..1 coordinates into a swatch."""
+    u0, v0, u1, v1 = swatch_rect(swatch)
+    return np.stack([u0 + (u1 - u0) * np.clip(points[..., 0], 0, 1), v0 + (v1 - v0) * np.clip(points[..., 1], 0, 1)], -1)
+
+
+def grid_triangles(rows: int, columns: int, wrap: bool = False) -> np.ndarray:
+    """Triangles of a (rows x columns) vertex grid, counter-clockwise when u goes right and v goes up."""
+    triangles = []
+    for r in range(rows - 1):
+        for c in range(columns if wrap else columns - 1):
+            a, b = r * columns + c, r * columns + (c + 1) % columns
+            d, e = a + columns, b + columns
+            triangles += [(a, b, e), (a, e, d)]
+    return np.array(triangles)
+
+
+def rounded_box(width, height, depth, front="cordura", side="cordura", radius=0.008, puff=0.0, cells=3, bind="rigid",
+                taper=1.0, metre=4.0) -> Part:
+    """Soft box from z=0 to z=depth. `puff` bulges the front, `taper` scales the width at the bottom."""
+    size = np.array([width, height, depth]) / 2
+    radius = min(radius, size.min() * 0.95)
+    vertices, triangles, uvs, count = [], [], [], 0
+    for axis in range(3):
+        for sign in (-1, 1):
+            if axis == 2 and sign < 0:
+                continue  # The back lies against the body.
+            a, b = (axis + 1) % 3, (axis + 2) % 3
+            la = [-1, *np.linspace(-1 + radius / size[a], 1 - radius / size[a], cells if a != 2 else 2), 1]
+            lb = [-1, *np.linspace(-1 + radius / size[b], 1 - radius / size[b], cells if b != 2 else 2), 1]
+            p = np.zeros((len(lb) * len(la), 3))
+            p[:, a], p[:, b], p[:, axis] = np.tile(la, len(lb)), np.repeat(lb, len(la)), sign
+            p *= size
+            t = grid_triangles(len(lb), len(la))
+            if sign < 0:
+                t = t[:, ::-1]
+            if axis == 2:
+                uv, swatch = p[:, :2] / size[:2] * 0.5 + 0.5, front
+            else:
+                other = 1 if axis == 0 else 0
+                uv = np.stack([p[:, 2] * metre + 0.5, p[:, other] * metre + 0.5], 1) if axis == 0 else np.stack([p[:, 0] * metre + 0.5, p[:, 2] * metre + 0.5], 1)
+                swatch = side
+            inner = np.clip(p, -(size - radius), size - radius)
+            delta = p - inner
+            length = np.linalg.norm(delta, axis=1, keepdims=True)
+            p = inner + np.where(length > 1e-9, delta / np.maximum(length, 1e-9) * radius, 0)
+            vertices.append(p); triangles.append(t + count); uvs.append(map_uv(uv, swatch)[t]); count += len(p)
+    v = np.concatenate(vertices)
+    q = v / size
+    v[:, 2] += puff * np.clip(1 - q[:, 0] ** 2, 0, 1) * np.clip(1 - q[:, 1] ** 2, 0, 1) * (q[:, 2] > 0)
+    v[:, 0] *= 1 + (taper - 1) * (0.5 - q[:, 1] * 0.5)
+    v[:, 2] += depth / 2
+    return Part(v, np.concatenate(triangles), np.concatenate(uvs), bind)
+
+
+def tube(points, radius, swatch="rubber", sides=6, bind="rigid", caps=True) -> Part:
+    """Round cable or bar along a polyline. `radius` may be one value per point."""
+    points = np.asarray(points, float)
+    radii = np.broadcast_to(radius, len(points))
+    rings, uvs = [], []
+    tangent = np.gradient(points, axis=0)
+    up = np.array([0.13, 0.21, 0.97])
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+    for p, t, r, s in zip(points, tangent, radii, along):
+        m = frame(t, up)
+        angles = np.arange(sides) / sides * 2 * np.pi
+        rings.append(p + (np.outer(np.cos(angles), m[:, 0]) + np.outer(np.sin(angles), m[:, 1])) * r)
+        uvs.append(np.stack([0.15 + 0.7 * np.abs(np.arange(sides) / sides * 2 - 1), np.full(sides, (s * 4) % 1.0 if along[-1] > .25 else s * 4)], 1))
+    vertices, uv = np.concatenate(rings), np.concatenate(uvs)
+    triangles = grid_triangles(len(points), sides, wrap=True)
+    if caps:
+        n = len(vertices)
+        vertices = np.vstack([vertices, points[0], points[-1]]); uv = np.vstack([uv, [0.5, 0.5], [0.5, 0.5]])
+        last = n - sides
+        triangles = np.vstack([triangles, [(n, (k + 1) % sides, k) for k in range(sides)],
+                               [(n + 1, last + k, last + (k + 1) % sides) for k in range(sides)]])
+    return Part(vertices, triangles, map_uv(uv, swatch)[triangles], bind, 60)
+
+
+def ribbon(points, normals, width, thickness=0.004, swatch="webbing", bind="near", repeat=0.12) -> Part:
+    """Webbing strap along a polyline, lying on the surface with the given normals."""
+    points, normals = np.asarray(points, float), np.asarray(normals, float)
+    normals = normals / np.linalg.norm(normals, axis=1, keepdims=True)
+    tangent = np.gradient(points, axis=0); tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+    side = np.cross(tangent, normals); side /= np.linalg.norm(side, axis=1, keepdims=True)
+    widths = np.broadcast_to(width, len(points))[:, None] / 2
+    lip = normals * thickness
+    corners = [points - side * widths - lip * 0.6, points - side * widths * 0.96 + lip, points + side * widths * 0.96 + lip, points + side * widths - lip * 0.6]
+    vertices = np.stack(corners, 1).reshape(-1, 3)
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))] / repeat
+    triangles, uvs = [], []
+    across = [0, 0.03, 0.97, 1]
+    for k in range(len(points) - 1):
+        base = np.floor(along[k] + 1e-6)
+        v0, v1 = along[k] - base, min(along[k + 1] - base, 1)
+        for c in range(3):
+            a, b, d, e = k * 4 + c, k * 4 + c + 1, k * 4 + c + 4, k * 4 + c + 5
+            triangles += [(a, b, e), (a, e, d)]
+            uvs += [[(across[c], v0), (across[c + 1], v0), (across[c + 1], v1)], [(across[c], v0), (across[c + 1], v1), (across[c], v1)]]
+    part = Part(vertices, np.array(triangles), map_uv(np.array(uvs), swatch), bind, 40)
+    first = vertices[list(triangles[2])]
+    if np.dot(np.cross(first[1] - first[0], first[2] - first[0]), normals[0]) < 0:
+        part.triangles, part.uv = part.triangles[:, ::-1], part.uv[:, ::-1]
+    return part
+
+
+class Fitter:
+    """Ray casts against the body in its rest pose."""
+
+    def __init__(self, vertices: np.ndarray, triangles: np.ndarray):
+        self.tree = BVHTree.FromPolygons([Vector(v) for v in vertices], [tuple(int(i) for i in t) for t in triangles])
+
+    def ray(self, origin, direction, limit=0.6):
+        """@return hit point as an array, or None."""
+        hit = self.tree.ray_cast(Vector(origin), Vector(direction).normalized(), limit)[0]
+        return None if hit is None else np.array(hit)
+
+    def torso(self, angles: np.ndarray, heights: np.ndarray, sigma=1.5, centre=(0.0, 0.01)) -> np.ndarray:
+        """Smoothed radius of the torso per (height, angle). Angle 0 is the front (-Y), positive toward +X."""
+        radii = np.zeros((len(heights), len(angles)))
+        for i, z in enumerate(heights):
+            for j, a in enumerate(angles):
+                d = np.array([np.sin(a), -np.cos(a), 0])
+                start = np.array([centre[0], centre[1], z]) + d * 0.27
+                hit = self.ray(start, -d, 0.27)
+                radii[i, j] = 0.13 if hit is None else np.hypot(hit[0] - centre[0], hit[1] - centre[1])
+        wrap = "wrap" if angles[-1] - angles[0] > 6 else "nearest"
+        smoothed = ndimage.gaussian_filter(ndimage.maximum_filter(radii, 3, mode=("nearest", wrap)), sigma, mode=("nearest", wrap))
+        return np.maximum(smoothed, radii)
+
+    def on_torso(self, angle, z, offset=0.0, centre=(0.0, 0.01)):
+        """Point and outward normal on the torso."""
+        near = np.linspace(-0.12, 0.12, 3)
+        radius = self.torso(angle + near, np.array([z - 0.02, z, z + 0.02]), 0.7, centre)[1, 1] + offset
+        d = np.array([np.sin(angle), -np.cos(angle), 0])
+        return np.array([centre[0], centre[1], z]) + d * radius, d
+
+
+def fitted_shell(fit: Fitter, angles, heights, offset, thickness, swatch, uv_scale=(1, 1), bind="near", centre=(0.0, 0.01), width=None) -> Part:
+    """Panel wrapped around the torso with closed edges. `width(z)` scales the angles, to taper the panel."""
+    angles, heights = np.asarray(angles, float), np.asarray(heights, float)
+    closed = angles[-1] - angles[0] > 6.2
+    base = fit.torso(angles, heights, 1.4, centre)
+    rows, columns = len(heights), len(angles)
+
+    def surface(extra):
+        grid = np.zeros((rows, columns, 3))
+        for i, z in enumerate(heights):
+            a = angles * (width(z) if width else 1)
+            r = np.interp(a, angles, base[i]) + extra
+            grid[i] = np.stack([centre[0] + np.sin(a) * r, centre[1] - np.cos(a) * r, np.full(columns, z)], 1)
+        return grid
+    outer, inner = surface(offset + thickness), surface(offset - 0.02)
+    v = np.linspace(0, 1, rows); u = np.linspace(0, 1, columns)
+    uv = np.stack([np.tile(u, rows), np.repeat(v, columns)], 1)
+    t = grid_triangles(rows, columns)
+    corner = uv[t] * np.array(uv_scale)
+    corner = corner - np.floor(corner.min(1, keepdims=True) + 1e-6)
+    parts_v, parts_t, parts_uv = [outer.reshape(-1, 3)], [t], [map_uv(corner, swatch)]
+    count = rows * columns
+
+    def edge(outer_line, inner_line, flip):
+        nonlocal count
+        n = len(outer_line)
+        # A narrow chamfer keeps the edge from looking like cut cardboard.
+        middle = outer_line * 0.75 + inner_line * 0.25
+        line = np.vstack([outer_line, middle, inner_line])
+        tt = grid_triangles(3, n)
+        if flip:
+            tt = tt[:, ::-1]
+        uu = np.stack([np.tile(np.linspace(0, 1, n), 3), np.repeat([0.12, 0.09, 0.02], n)], 1)
+        parts_v.append(line); parts_t.append(tt + count); parts_uv.append(map_uv(uu, "cordura")[tt]); count += len(line)
+    edge(outer[0], inner[0], True); edge(outer[-1], inner[-1], False)
+    if not closed:
+        edge(outer[:, 0], inner[:, 0], False); edge(outer[:, -1], inner[:, -1], True)
+    return Part(np.concatenate(parts_v), np.concatenate(parts_t), np.concatenate(parts_uv), bind, 45)
+
+
+def shoulder_path(fit: Fitter, x: float, front_z=1.40, back_z=1.42, offset=0.012, steps=11):
+    """Path over the shoulder from chest to back at a given x, with normals."""
+    centre = np.array([x, 0.02, 1.36])
+    points, normals = [], []
+    for a in np.linspace(np.radians(-62), np.radians(242), 60):
+        d = np.array([0, -np.cos(a), np.sin(a)])
+        hit = fit.ray(centre + d * 0.32, -d, 0.32)
+        if hit is not None:
+            points.append(hit); normals.append(d)
+    points, normals = np.array(points), np.array(normals)
+    points = ndimage.gaussian_filter1d(points, 2.2, axis=0, mode="nearest") + normals * offset
+    top = int(points[:, 2].argmax())
+    front = next(i for i in range(top, -1, -1) if points[i, 2] < front_z or i == 0)
+    back = next(i for i in range(top, len(points)) if points[i, 2] < back_z or i == len(points) - 1)
+    pick = np.linspace(front, back, steps).round().astype(int)
+    return points[pick], normals[pick]
+
+
+def pouch(fit, angle, z, size, swatch="flap", offset=0.016, turn=0.0, puff=0.006, **options) -> Part:
+    """Rounded box standing on the torso surface, flat against its local normal."""
+    point, normal = fit.on_torso(angle, z, offset)
+    return rounded_box(*size, front=swatch, puff=puff, **options).moved(frame(normal) @ tilt(turn), point)
+
+
+def magazine_pouch(fit, angle, z, offset=0.016, tall=0.135, showing=0.055) -> list[Part]:
+    """Open pouch with the top of a rifle magazine sticking out, held by a bungee."""
+    point, normal = fit.on_torso(angle, z, offset)
+    basis = frame(normal)
+    body = rounded_box(0.074, tall, 0.030, "molle", radius=0.007, puff=0.004).moved(basis, point)
+    mag = rounded_box(0.060, tall, 0.022, "magazine", "magazine", radius=0.004, cells=2).moved(basis, point + basis @ [0, showing, 0.004])
+    pull = ribbon([point + basis @ [0, tall / 2 + y, 0.031 + 0.001 * k] for k, y in enumerate((-0.045, 0.0, showing * 0.8, showing + 0.003))],
+                  [normal] * 4, 0.020, 0.002, bind="rigid")
+    return [body, mag, pull]
+
+
+def plate_carrier(fit, front_swatch="molle") -> list[Part]:
+    """Front and back plate bags, shoulder straps with pads and a cummerbund."""
+    parts = []
+    heights = np.linspace(1.115, 1.445, 9)
+
+    def taper(z):  # Shooter's cut: narrower above the armpits.
+        return 1 - 0.42 * float(np.clip((z - 1.31) / 0.12, 0, 1)) ** 1.3
+    front = np.linspace(-0.92, 0.92, 11)
+    parts.append(fitted_shell(fit, front, heights, 0.000, 0.020, front_swatch, (2, 2), "near", width=taper))
+    parts.append(back_plate(fit, taper, front_swatch))
+    parts.append(fitted_shell(fit, np.linspace(-np.pi, np.pi, 33), np.array([1.075, 1.085, 1.145, 1.215, 1.225]), 0.0, 0.010, "molle", (8, 0.8), "near"))
+    for x in (-0.108, 0.108):
+        points, normals = shoulder_path(fit, x)
+        parts.append(ribbon(points, normals, 0.058, 0.007, "cordura", repeat=0.25))
+        pad_points, pad_normals = points[3:-3], normals[3:-3]
+        parts.append(ribbon(pad_points + pad_normals * 0.007, pad_normals, 0.074, 0.009, "molle", repeat=0.25))
+        parts.append(rounded_box(0.05, 0.036, 0.012, "buckle", radius=0.004, cells=2).moved(frame(normals[1]), points[1] + normals[1] * 0.004))
+    return parts
+
+
+def back_plate(fit, taper, swatch) -> Part:
+    """Same as the front plate, turned to face backward."""
+    class Turned:
+        """View of the fitter that looks at the soldier's back."""
+        @staticmethod
+        def torso(angles, heights, sigma, centre):
+            return fit.torso(np.asarray(angles) + np.pi, heights, sigma, centre)
+    shell = fitted_shell(Turned, np.linspace(-0.92, 0.92, 11), np.linspace(1.115, 1.475, 9), 0.000, 0.020, swatch, (2, 2), "near", width=taper)
+    centre = np.array([0.0, 0.01, 0])
+    shell.vertices = (shell.vertices - centre) * [-1, -1, 1] + centre
+    return shell
+
+
+def belt(fit, z=0.985) -> list[Part]:
+    """Padded battle belt with a buckle."""
+    ring = fitted_shell(fit, np.linspace(-np.pi, np.pi, 33), np.array([z - 0.028, z - 0.022, z + 0.022, z + 0.028]), 0.0, 0.010, "webbing", (16, 1), "near")
+    point, normal = fit.on_torso(0.0, z, 0.010)
+    return [ring, rounded_box(0.062, 0.050, 0.014, "buckle", radius=0.005).moved(frame(normal), point)]
+
+
+def thigh_rig(fit, side: int, holster=True) -> list[Part]:
+    """Drop-leg holster (right) or pouch (left) with two leg straps and a hanger to the belt."""
+    parts, bone = [], f"Bip01 {'L' if side > 0 else 'R'} Thigh"
+    centre = np.array([0.098 * side, 0.0])
+    for z in (0.70, 0.78):
+        points, normals = [], []
+        for a in np.linspace(0, 2 * np.pi, 17):
+            d = np.array([np.sin(a), -np.cos(a), 0])
+            hit = fit.ray(np.array([*centre, z]) + d * 0.001, d, 0.2)
+            hit = hit if hit is not None else np.array([*centre, z]) + d * 0.09
+            points.append(hit + d * 0.003); normals.append(d)
+        points = ndimage.gaussian_filter1d(np.array(points[:-1]), 1, axis=0, mode="wrap")
+        points = np.vstack([points, points[:1]])
+        parts.append(ribbon(points, normals, 0.036, 0.004, bind=bone, repeat=0.12))
+    d = np.array([side, -0.05, 0.0]); d /= np.linalg.norm(d)
+    hit = fit.ray(np.array([*centre, 0.76]), d, 0.3)
+    basis = frame(d)
+    if holster:
+        parts.append(rounded_box(0.115, 0.19, 0.012, "polymer", "polymer", 0.005, cells=2, bind=bone).moved(basis, hit + d * 0.002))
+        parts.append(rounded_box(0.058, 0.150, 0.036, "polymer", "polymer", 0.010, cells=2, bind=bone, taper=0.72).moved(basis, hit + basis @ [0.0, -0.018, 0.012]))
+        parts.append(rounded_box(0.034, 0.085, 0.028, "magazine", "rubber", 0.007, cells=2, bind=bone).moved(basis @ tilt(-14 * side), hit + basis @ [0.024 * -side, 0.078, 0.014]))
+        parts.append(rounded_box(0.040, 0.034, 0.026, "metal", "metal", 0.005, cells=2, bind=bone).moved(basis, hit + basis @ [-0.004, 0.066, 0.016]))
+    else:
+        parts.append(rounded_box(0.12, 0.155, 0.045, "flap", radius=0.012, puff=0.012, bind=bone).moved(basis, hit + d * 0.002))
+    for y in (-0.03, 0.03):
+        top = fit.ray([0.05 * side, y, 0.985], [side, 0, 0], 0.4)
+        path = np.linspace([hit[0] + side * 0.006, y, 0.83], [top[0] + side * 0.012, y, 0.985], 4)
+        parts.append(ribbon(path, [d] * 4, 0.026, 0.003, bind="near"))
+    return parts
+
+
+def knee_pads(fit) -> list[Part]:
+    """Hard caps over the knees with two straps each."""
+    parts = []
+    for side in (-1, 1):
+        centre = np.array([0.108 * side, -0.012])
+        rows, columns = 7, 7
+        grid = np.zeros((rows, columns, 3))
+        for i, z in enumerate(np.linspace(0.415, 0.575, rows)):
+            for j, a in enumerate(np.linspace(-1.05, 1.05, columns)):
+                d = np.array([np.sin(a), -np.cos(a), 0])
+                hit = fit.ray(np.array([*centre, z]), d, 0.2)
+                r = 0.075 if hit is None else np.hypot(*(hit[:2] - centre))
+                grid[i, j] = (r, a, z)
+        grid[..., 0] = ndimage.gaussian_filter(grid[..., 0], 1.6, mode="nearest")
+        v, h = np.mgrid[-1:1:rows * 1j, -1:1:columns * 1j]
+        edge = np.clip(np.maximum(np.abs(v) ** 3 * 0.9 + np.abs(h) ** 3 * 0.9, 0), 0, 1)
+        r = grid[..., 0] + 0.024 * (1 - edge) + 0.002
+        a = grid[..., 1] * (1 - 0.22 * np.abs(v) ** 3)
+        points = np.stack([centre[0] + np.sin(a) * r, centre[1] - np.cos(a) * r, grid[..., 2]], -1).reshape(-1, 3)
+        t = grid_triangles(rows, columns)
+        uv = np.stack([h.ravel() * 0.5 + 0.5, v.ravel() * 0.5 + 0.5], 1)
+        bone = f"Bip01 {'L' if side > 0 else 'R'} Calf"
+        parts.append(Part(points, t, map_uv(uv, "pad")[t], "near", 70))
+        for z in (0.435, 0.555):
+            ring, normals = [], []
+            for a in np.linspace(0.9, 2 * np.pi - 0.9, 13):
+                d = np.array([np.sin(a), -np.cos(a), 0])
+                hit = fit.ray(np.array([*centre, z]), d, 0.2)
+                ring.append((hit if hit is not None else np.array([*centre, z]) + d * 0.075) + d * 0.003); normals.append(d)
+            parts.append(ribbon(ndimage.gaussian_filter1d(np.array(ring), 0.8, axis=0, mode="nearest"), normals, 0.030, 0.003, bind="near"))
+    return parts
+
+
+def neck_cloth(swatch, radius, height, z=1.545, lumps=0.010, seed=1, slope=0.12, bind="near") -> Part:
+    """Gaiter or scarf: a few rolled, uneven folds around the neck."""
+    rng = np.random.default_rng(seed)
+    columns, rows = 26, 13
+    a = np.linspace(0, 2 * np.pi, columns)
+    phase = rng.random((4, 2)) * 6.28
+    points = np.zeros((rows, columns, 3))
+    for i, t in enumerate(np.linspace(0, 1, rows)):
+        fold = np.abs(np.sin(t * np.pi * 2.6 + 0.6 * np.sin(a + phase[0, 0]))) * 0.55 + 0.45
+        belly = np.sin(np.clip(t * 1.04, 0, 1) * np.pi) ** 0.5
+        r = radius + lumps * fold * belly * 1.8 + lumps * 0.6 * np.sin(a * 3 + phase[1, 0] + t * 4) * belly - 0.018 * (1 - belly)
+        front = np.cos(a)  # a = 0 is the front (-Y).
+        points[i] = np.stack([np.sin(a) * r * 1.0, 0.004 - np.cos(a) * r * 1.12, z + (t - 0.5) * height - slope * front * 0.12 * (1 - t) - 0.012 * front], 1)
+    t = grid_triangles(rows, columns)
+    uv = np.stack([np.tile(np.linspace(0, 3, columns), rows), np.repeat(np.linspace(0, 1, rows), columns)], 1)
+    corner = uv[t]; corner[..., 0] -= np.floor(corner[..., 0].min(1, keepdims=True) + 1e-6)
+    return Part(points.reshape(-1, 3), t, map_uv(corner, swatch), bind, 80)
+
+
+HELMET_CENTRE = np.array([0.0, -0.016, 1.712])
+
+
+def helmet(night_vision=True, cover=True) -> list[Part]:
+    """High-cut ballistic helmet with side rails, front shroud, battery pack and optional goggles tube pair."""
+    columns, rows = 30, 9
+    azimuth = np.linspace(0, 2 * np.pi, columns)
+    semi = np.array([0.112, 0.138, 0.122])
+    front = np.cos(azimuth)
+
+    def rim(a):  # Height of the lower edge around the head: brow, high over the ears, low at the nape.
+        c = np.cos(a)
+        ear = np.exp(-((np.abs(np.sin(a)) - 1) / 0.32) ** 2)
+        return 0.004 + 0.012 * np.clip(c, 0, 1) - 0.046 * np.clip(-c, 0, 1) ** 1.2 + 0.030 * ear * (c > -0.55)
+    low = ndimage.gaussian_filter1d(rim(azimuth[:-1]), 1.0, mode="wrap"); low = np.r_[low, low[0]]
+    points, uv = [], []
+    for i in range(rows):
+        t = i / (rows - 1)
+        z = low + (semi[2] - low) * np.sin(t * np.pi / 2)
+        level = np.clip(z / semi[2], -1, 1)
+        ring = np.sqrt(np.clip(1 - np.abs(level) ** 2.3, 0, 1)) if i < rows - 1 else np.zeros(columns)
+        points.append(np.stack([np.sin(azimuth) * semi[0] * ring, -np.cos(azimuth) * semi[1] * ring, z], 1))
+        polar = 0.48 * (1 - t) ** 0.92
+        uv.append(np.stack([0.5 + np.sin(azimuth) * polar, 0.5 + front * polar], 1))
+    inner = points[0] * [0.90, 0.91, 1] + [0, 0, 0.004]
+    lip = points[0] * [0.985, 0.987, 1] - [0, 0, 0.005]
+    vertices = np.concatenate([inner, lip, *points]) + HELMET_CENTRE
+    edge_uv = np.stack([0.5 + np.sin(azimuth) * 0.495, 0.5 + front * 0.495], 1)
+    all_uv = np.concatenate([edge_uv, edge_uv, *uv])
+    t = grid_triangles(rows + 2, columns)
+    shell = Part(vertices, t, map_uv(all_uv, "helmet")[t], "Bip01 Head", 75, "helmet")
+    parts = [shell]
+
+    def on_shell(a, z, lift=0.0):
+        level = np.clip(z / semi[2], -1, 1); r = np.sqrt(1 - np.abs(level) ** 2.3)
+        p = np.array([np.sin(a) * semi[0] * r, -np.cos(a) * semi[1] * r, z])
+        n = p / semi ** 2; n /= np.linalg.norm(n)
+        return p + n * lift + HELMET_CENTRE, n
+    head = {"bind": "Bip01 Head"}
+    for side in (-1, 1):  # Accessory rails above the ears.
+        path = [on_shell(side * a, z, 0.002) for a, z in ((0.85, 0.022), (1.15, 0.036), (1.57, 0.044), (2.0, 0.036), (2.3, 0.016))]
+        parts.append(ribbon([p for p, _ in path], [n for _, n in path], 0.022, 0.009, "polymer", "Bip01 Head", 0.3))
+    p, n = on_shell(0, 0.050, 0.0)
+    parts.append(rounded_box(0.044, 0.050, 0.010, "polymer", "polymer", 0.004, cells=2, **head).moved(frame(n), p))
+    parts.append(rounded_box(0.026, 0.024, 0.012, "metal", "metal", 0.003, cells=2, **head).moved(frame(n), p + n * 0.008))
+    p, n = on_shell(np.pi, 0.010, 0.0)
+    parts.append(rounded_box(0.080, 0.046, 0.026, "velcro", "cordura", 0.007, **head).moved(frame(n), p))
+    for x in (-1, 1):  # Bungees from the shroud to the rails.
+        path = [on_shell(x * a, z, 0.004)[0] for a, z in ((0.18, 0.052), (0.45, 0.060), (0.8, 0.052), (1.1, 0.045))]
+        parts.append(tube(path, 0.0025, "rubber", 4, "Bip01 Head", False))
+    if night_vision:
+        p, n = on_shell(0, 0.066, 0.016)
+        # Stowed upward: the tubes point to the sky, slightly forward.
+        axis = np.array([0, 0.18, 0.98]); axis /= np.linalg.norm(axis)
+        base = p + np.array([0, -0.014, 0.006])
+        parts.append(rounded_box(0.030, 0.040, 0.030, "polymer", "polymer", 0.005, cells=2, **head).moved(frame([0, -1, 0.3]), base + [0, 0.022, -0.016]))
+        parts.append(rounded_box(0.074, 0.020, 0.022, "polymer", "polymer", 0.005, cells=2, **head).moved(frame([0, -1, 0.4]), base + [0, -0.002, 0.004]))
+        for x in (-0.027, 0.027):
+            start = base + np.array([x, -0.012, -0.014])
+            stations = np.array([-0.003, 0.0, 0.012, 0.014, 0.032, 0.034, 0.047, 0.049])
+            radii = [0.010, 0.0150, 0.0150, 0.0128, 0.0128, 0.0158, 0.0158, 0.0130]
+            parts.append(tube([start + axis * s for s in stations], radii, "polymer", 10, "Bip01 Head"))
+            lens = tube([start + axis * 0.0485, start + axis * 0.0500], [0.0132, 0.0128], "lens", 10, "Bip01 Head")
+            parts.append(lens)
+    return parts
+
+
+def boonie(seed=3) -> list[Part]:
+    """Soft wide-brimmed hat."""
+    columns, rows = 30, 11
+    a = np.linspace(0, 2 * np.pi, columns)
+    profile = [(1.66, 0.012), (1.64, 0.010), (1.02, 0.030), (0.99, 0.036), (1.0, 0.055), (0.99, 0.075), (0.93, 0.098), (0.80, 0.108), (0.55, 0.113), (0.3, 0.115), (0.0, 0.116)]
+    points, uv = [], []
+    wave = 0.010 * np.sin(a * 2 + 0.7) + 0.006 * np.sin(a * 5 + 2) - 0.010 * np.cos(2 * a)
+    for i, (r, z) in enumerate(profile):
+        droop = wave * max(0, r - 1) * 1.6
+        points.append(np.stack([np.sin(a) * 0.106 * r, -np.cos(a) * 0.128 * r, z + droop], 1))
+        polar = 0.48 * (1 - i / (rows - 1)) ** 0.8
+        uv.append(np.stack([0.5 + np.sin(a) * polar, 0.5 + np.cos(a) * polar], 1))
+    under = points[0] * [0.62, 0.62, 1] + [0, 0, 0.012]
+    vertices = np.concatenate([under, *points]) + HELMET_CENTRE + [0, 0, -0.012]
+    t = grid_triangles(rows + 1, columns)
+    all_uv = np.concatenate([uv[2], *uv])
+    band = [(np.array([np.sin(x) * 0.108, -np.cos(x) * 0.130, 0.036]) + HELMET_CENTRE, (np.sin(x), -np.cos(x), 0)) for x in a]
+    return [Part(vertices, t, map_uv(all_uv, "helmet")[t], "Bip01 Head", 60, "helmet"),
+            ribbon([p for p, _ in band], [n for _, n in band], 0.022, 0.003, "webbing", "Bip01 Head", 0.12)]
+
+
+def radio(fit, angle=1.75, z=1.20) -> list[Part]:
+    """Handheld radio in a side pouch with a long whip antenna and a press-to-talk cable."""
+    point, normal = fit.on_torso(angle, z, 0.014)
+    basis = frame(normal)
+    top = point + basis @ [0.0, 0.10, 0.018]
+    whip = [top, top + [0, 0.004, 0.05], top + [0, 0.02, 0.16], top + [0.0, 0.05, 0.27]]
+    talk, talk_normal = fit.on_torso(0.55, 1.36, 0.030)
+    cable = np.array([top + [0, -0.01, 0], top + [0.0, -0.06, 0.06], talk + talk_normal * 0.02 + [0.02, 0, 0.05], talk + talk_normal * 0.012])
+    dense = np.stack([np.interp(np.linspace(0, 3, 10), range(4), cable[:, k]) for k in range(3)], 1)
+    dense = ndimage.gaussian_filter1d(dense, 1.0, axis=0, mode="nearest")
+    return [rounded_box(0.072, 0.13, 0.036, "flap", radius=0.007).moved(basis, point),
+            rounded_box(0.056, 0.16, 0.026, "radio", "polymer", 0.005, cells=2).moved(basis, point + basis @ [0, 0.028, 0.005]),
+            tube(whip, [0.0055, 0.004, 0.003, 0.0022], "rubber", 5),
+            tube(dense, 0.0032, "rubber", 5, "near"),
+            rounded_box(0.034, 0.052, 0.020, "polymer", "polymer", 0.006, cells=2).moved(frame(talk_normal), talk)]
+
+
+def backpack(fit, scale=1.0, bedroll=False) -> list[Part]:
+    """Assault pack or large ruck on the back plate, with side pockets and compression straps."""
+    w, h, d = 0.27 * scale, 0.40 * scale, 0.13 * scale
+    point, _ = fit.on_torso(np.pi, 1.30, 0.022)
+    centre = np.array([0, point[1], 1.475 - h / 2 + 0.03 * scale])
+    basis = frame([0, 1, 0.02])
+    parts = [rounded_box(w, h, d, "pack", "cordura", 0.045 * scale, puff=0.022, cells=5, metre=2.2).moved(basis, centre),
+             rounded_box(w * 0.74, h * 0.40, 0.055 * scale, "flap", "cordura", 0.022, puff=0.010, cells=4).moved(basis, centre + [0, d * 0.96, -h * 0.20])]
+    for side in (-1, 1):
+        parts.append(rounded_box(d * 0.72, h * 0.46, 0.040, "flap", "cordura", 0.014, puff=0.010, cells=3).moved(frame([side, 0.1, 0]), centre + [side * w * 0.485, d * 0.5, -h * 0.16]))
+        for z in (-0.02, 0.28):
+            y = np.linspace(0.01, d * 1.02, 4)
+            parts.append(ribbon([centre + [side * (w * 0.505 + (0.012 if z < 0 else 0)), v, h * z] for v in y], [(side, 0, 0)] * 4, 0.022, 0.003, bind="rigid"))
+    handle = [centre + [x, 0.02, h * 0.5 + 0.022 * (1 - (x / 0.05) ** 2)] for x in np.linspace(-0.05, 0.05, 6)]
+    parts.append(tube(handle, 0.007, "webbing", 6, caps=False))
+    if bedroll:
+        roll = [centre + [x, d * 0.55, h * 0.5 + 0.060] for x in np.linspace(-w * 0.62, w * 0.62, 6)]
+        parts.append(tube(roll, [0.060, 0.066, 0.063, 0.063, 0.066, 0.060], "roll", 12))
+    return parts
+
+
+def shell_loops(fit, angle=-0.95, z=1.16) -> list[Part]:
+    """Row of shotgun shells or pistol magazines on the cummerbund."""
+    parts = []
+    for k in range(3):
+        point, normal = fit.on_torso(angle - k * 0.23, z, 0.012)
+        basis = frame(normal)
+        parts.append(rounded_box(0.036, 0.105, 0.026, "molle", radius=0.005, cells=2).moved(basis, point))
+        parts.append(rounded_box(0.028, 0.10, 0.018, "magazine", "magazine", 0.003, cells=2).moved(basis, point + basis @ [0, 0.036, 0.004]))
+    return parts

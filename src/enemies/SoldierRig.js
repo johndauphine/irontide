@@ -1,0 +1,463 @@
+/**
+ * Poses one soldier. Layers, from the ground up:
+ *
+ * 1. Feet: strides from motion capture, turned toward the direction of travel and scaled so that a
+ *    planted foot moves exactly as fast as the ground. A standing soldier locks his feet to the
+ *    world and takes small steps when he turns.
+ * 2. Pelvis: height and sway from the capture, lowered for crouching, shifted for leaning.
+ * 3. Spine and head: turn from the hips toward the aim.
+ * 4. Gun: held against the shoulder on the line of fire, or in a ready, sprint or reload pose.
+ * 5. Arms: two-bone IK from the shoulders to the grips on the gun.
+ * 6. Springs for recoil and hits are added to layers 2 to 4.
+ *
+ * Everything is computed in the root space of the mesh: origin between the feet, facing -Z along
+ * the hips. The skeleton has unrotated rest bones, so all rotations here are global in that space.
+ */
+import * as THREE from 'three';
+import { Pose } from './motion.js';
+import { B, BONE_COUNT, SoldierSkeleton } from './skeleton.js';
+
+const V = () => new THREE.Vector3();
+const Q = () => new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const TAU = Math.PI * 2;
+
+export const wrapAngle = (a) => a - TAU * Math.round(a / TAU);
+/** Frame-rate independent approach. */
+export const damp = (from, to, rate, dt) => to + (from - to) * Math.exp(-rate * dt);
+
+const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _f = V(), _m = new THREE.Matrix4();
+const _q = Q(), _r = Q(), _s = Q(), _yaw = Q();
+
+/** Rotation whose X axis is `direction` and whose Y axis leans toward `pole`. */
+function basisOf(out, direction, pole) {
+  _a.copy(direction).normalize();
+  _b.copy(pole).addScaledVector(_a, -_a.dot(pole));
+  if (_b.lengthSq() < 1e-8) _b.set(_a.y, -_a.x, 0.01).addScaledVector(_a, -_b.dot(_a));
+  _b.normalize();
+  _c.crossVectors(_a, _b);
+  return out.setFromRotationMatrix(_m.makeBasis(_a, _b, _c));
+}
+
+/** Two bones that reach for a point: arm or leg. */
+class Limb {
+  constructor(rest, upper, lower, end) {
+    Object.assign(this, { upper, lower, end });
+    const [a, b, c] = [rest.joint[upper], rest.joint[lower], rest.joint[end]];
+    const first = V().subVectors(b, a), second = V().subVectors(c, b);
+    this.lengthA = first.length(); this.lengthB = second.length();
+    this.reach = this.lengthA + this.lengthB;
+    const whole = V().subVectors(c, a).normalize();
+    const pole = first.clone().addScaledVector(whole, -first.dot(whole)).normalize();
+    this.inverseA = basisOf(Q(), first, pole).invert();
+    this.inverseB = basisOf(Q(), second, pole).invert();
+    this.along = second.clone().normalize();
+  }
+
+  /** @param {THREE.Vector3} pole direction the elbow or knee should point to */
+  solve(skeleton, target, pole) {
+    const { rotation, position } = skeleton;
+    const root = position[this.upper], middle = position[this.lower];
+    _d.subVectors(target, root);
+    const distance = clamp(_d.length(), Math.abs(this.lengthA - this.lengthB) + 0.02, this.reach * 0.9985);
+    _d.normalize();
+    const cosine = clamp((this.lengthA ** 2 + distance ** 2 - this.lengthB ** 2) / (2 * this.lengthA * distance), -1, 1);
+    _e.copy(pole).addScaledVector(_d, -pole.dot(_d)).normalize();
+    middle.copy(root).addScaledVector(_d, cosine * this.lengthA).addScaledVector(_e, Math.sqrt(1 - cosine * cosine) * this.lengthA);
+    position[this.end].copy(root).addScaledVector(_d, distance);
+    _f.subVectors(middle, root);
+    basisOf(rotation[this.upper], _f, _e).multiply(this.inverseA);
+    _f.subVectors(position[this.end], middle);
+    basisOf(rotation[this.lower], _f, _e).multiply(this.inverseB);
+  }
+}
+
+/** Knuckle line and thumb side of the open hands in the rest pose, from the source skeleton (game axes). */
+const HANDS = { L: { fingers: V().set(-0.058, -0.069, -0.030), thumb: V().set(0.002, 0.008, -0.065) }, R: { fingers: V().set(0.058, -0.069, -0.030), thumb: V().set(-0.002, 0.008, -0.065) } };
+const PALM = { L: 1, R: -1 };
+
+/** Damped spring for a vector, used for recoil and hits. */
+class Spring {
+  constructor(stiffness, damping) { this.stiffness = stiffness; this.damping = damping; this.value = V(); this.velocity = V(); }
+  kick(x, y, z) { this.velocity.x += x; this.velocity.y += y; this.velocity.z += z; }
+  update(dt) {
+    const steps = dt > 0.02 ? Math.ceil(dt / 0.016) : 1, h = dt / steps;
+    for (let i = 0; i < steps; i += 1) {
+      this.velocity.addScaledVector(this.value, -this.stiffness * h).multiplyScalar(Math.exp(-this.damping * h));
+      this.value.addScaledVector(this.velocity, h);
+    }
+  }
+  reset() { this.value.set(0, 0, 0); this.velocity.set(0, 0, 0); }
+}
+
+class Foot {
+  constructor(side) {
+    this.side = side;
+    this.world = V(); this.yaw = 0;                // Where the sole is locked while standing.
+    this.from = V(); this.fromYaw = 0; this.goal = V(); this.goalYaw = 0;
+    this.step = -1;                               // Progress of a small step, or -1.
+    this.lift = 0;
+    this.target = V(); this.sole = V();           // Ankle goal in root space, and the walking sole in the world.
+  }
+}
+
+export class SoldierRig {
+  /** @param {import('./SoldierAssets.js').SoldierAssets} assets @param {string} look */
+  constructor(assets, look) {
+    const { rest } = assets.looks[look];
+    this.rest = rest;
+    this.motion = assets.motion;
+    this.skeleton = new SoldierSkeleton(rest);
+    this.pose = new Pose(BONE_COUNT);
+    this.joints = Array.from({ length: BONE_COUNT }, V);
+    this.legs = { L: new Limb(rest, B.L_THIGH, B.L_CALF, B.L_FOOT), R: new Limb(rest, B.R_THIGH, B.R_CALF, B.R_FOOT) };
+    this.arms = { L: new Limb(rest, B.L_UPPER, B.L_FORE, B.L_HAND), R: new Limb(rest, B.R_UPPER, B.R_FORE, B.R_HAND) };
+    this.handInverse = { L: basisOf(Q(), HANDS.L.fingers, HANDS.L.thumb).invert(), R: basisOf(Q(), HANDS.R.fingers, HANDS.R.thumb).invert() };
+    this.ankle = rest.joint[B.L_FOOT].y;
+    this.feet = { L: new Foot('L'), R: new Foot('R') };
+    this.gunPosition = V(); this.gunRotation = Q();
+    this.magazinePosition = V(); this.magazineRotation = Q();
+    this.recoil = new Spring(420, 17);            // z is the kick back, x the climb, y the sideways twist.
+    this.flinch = new Spring(120, 9);             // Rotation of the trunk after a hit.
+    this.shove = new Spring(90, 10);              // Movement of the pelvis after a hit.
+    this.reset(V(), 0);
+  }
+
+  /** Forget all motion and stand at a place. */
+  reset(position, yaw) {
+    this.position = position; this.hipYaw = yaw; this.phase = Math.random();
+    this.velocity = V(); this.speed = 0; this.moving = 0; this.backward = false;
+    // Wishes, set from outside.
+    this.aimYaw = yaw; this.aimPitch = 0; this.aimPoint = null; this.lookYaw = null;
+    this.wantCrouch = 0; this.wantAim = 0; this.wantSprint = 0; this.wantLean = 0;
+    // Smoothed state.
+    this.crouch = 0; this.aim = 0; this.sprint = 0; this.lean = 0;
+    this.reload = -1; this.time = Math.random() * 100; this.limp = 0; this.ground = { L: 0, R: 0 };
+    this.recoil.reset(); this.flinch.reset(); this.shove.reset();
+    for (const side of ['L', 'R']) {
+      const foot = this.feet[side];
+      this.#stance(side, foot.world); this.#toWorld(foot.world); foot.yaw = this.#footYaw(side); foot.step = -1; foot.lift = 0;
+    }
+  }
+
+  /** One shot: pushes the gun back and the shoulders with it. */
+  fire(power = 1) {
+    this.recoil.kick((0.75 + Math.random() * 0.5) * power, (Math.random() - 0.5) * 0.8 * power, 1.5 * power);
+    this.flinch.kick(0.28 * power, 0, 0);
+  }
+
+  /** React to a bullet. @param {THREE.Vector3} direction world direction of the bullet @param {string} bone */
+  hit(direction, bone, strength) {
+    _a.copy(direction).applyAxisAngle(Y, -this.hipYaw);
+    const side = bone.endsWith('L') ? -1 : bone.endsWith('R') ? 1 : (Math.random() - 0.5) * 0.8;
+    if (bone.startsWith('leg')) { this.shove.kick(_a.x * strength, -1.7 * strength, _a.z * strength); this.flinch.kick(-1.6 * strength, 0, side * 1.6 * strength); this.limp = 1; }
+    else {
+      const high = bone === 'head' ? 1.6 : 1;
+      this.flinch.kick(-_a.z * -3.2 * strength * high, side * _a.z * 3.4 * strength, -_a.x * 3 * strength * high);
+      this.shove.kick(_a.x * 0.9 * strength, -0.35 * strength, _a.z * 0.9 * strength);
+    }
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  /**
+   * Advance and solve the pose. `position` and `velocity` are read, not changed.
+   * @param {object} gun part of SoldierAssets.guns
+   */
+  update(dt, gun) {
+    this.time += dt;
+    const k = Math.min(dt, 0.1);
+    this.crouch = damp(this.crouch, this.wantCrouch, 7, k);
+    this.aim = damp(this.aim, this.reload >= 0 ? Math.min(this.wantAim, 1) : this.wantAim, this.wantAim > this.aim ? 11 : 6, k);
+    this.sprint = damp(this.sprint, this.wantSprint, 7, k);
+    this.lean = damp(this.lean, this.wantLean, 7, k);
+    this.limp = Math.max(0, this.limp - k * 0.35);
+    this.recoil.update(k); this.flinch.update(k); this.shove.update(k);
+    this.speed = Math.hypot(this.velocity.x, this.velocity.z);
+    this.moving = damp(this.moving, this.speed > 0.25 ? 1 : 0, 10, k);
+    this.#turnHips(k);
+    this.#sample(k);
+    this.#pelvis();
+    this.#footwork(k);
+    this.#trunk();
+    this.#holdGun(gun);
+    this.skeleton.dirty = true;
+  }
+
+  /** Choose where the hips face. Legs run toward the travel, but never twist the waist too far. */
+  #turnHips(dt) {
+    let target = this.aimYaw - 0.42 * this.aim * (1 - this.moving);
+    this.travel = 0;
+    if (this.speed > 0.25) {
+      const relative = wrapAngle(Math.atan2(-this.velocity.x, -this.velocity.z) - this.aimYaw);
+      const c = Math.cos(relative);
+      if (this.backward ? c > 0.25 : c < -0.3) this.backward = !this.backward;
+      const facing = this.backward ? wrapAngle(relative + Math.PI) : relative;
+      target = this.aimYaw + clamp(facing, -0.95, 0.95);
+    }
+    this.hipYaw += wrapAngle(target - this.hipYaw) * (1 - Math.exp(-(this.moving > 0.3 ? 9 : 5) * dt));
+    if (this.speed > 0.05) {
+      const heading = Math.atan2(-this.velocity.x, -this.velocity.z) + (this.backward ? Math.PI : 0);
+      this.travel = wrapAngle(heading - this.hipYaw);
+    }
+  }
+
+  /** Blend the walking clips by speed and move the phase so that the stride matches the ground. */
+  #sample(dt) {
+    const { clips } = this.motion;
+    const s = this.speed;
+    const walk = 1 - smoothstep(s, 1.6, 2.7), sprint = smoothstep(s, 3.4, 5.4), run = Math.max(0, 1 - walk - sprint);
+    const slow = walk * (1 - smoothstep(s, 0.8, 1.3));
+    const natural = slow * clips.stroll.speed + (walk - slow) * clips.walk.speed + run * clips.run.speed + sprint * clips.sprint.speed;
+    const duration = slow * clips.stroll.duration + (walk - slow) * clips.walk.duration + run * clips.run.duration + sprint * clips.sprint.duration;
+    this.stride = clamp(Math.sqrt(s / natural), 0.55, 1.2) * lerp(1, 0.86, this.crouch);
+    this.strideLength = natural * duration * this.stride;
+    this.phase += (this.backward ? -1 : 1) * s * dt / this.strideLength;
+    this.phase -= Math.floor(this.phase);
+    const m = this.moving, { motion, pose } = this;
+    motion.begin(pose);
+    motion.add(pose, clips.idle, this.time / clips.idle.duration, 1 - m);
+    motion.add(pose, clips.stroll, this.phase, m * slow);
+    motion.add(pose, clips.walk, this.phase, m * (walk - slow));
+    motion.add(pose, clips.run, this.phase, m * run);
+    motion.add(pose, clips.sprint, this.phase, m * sprint);
+    motion.end(pose);
+    this.joints[0].copy(pose.pelvis);
+    this.rest.forward(pose.rotation, this.joints);
+  }
+
+  #pelvis() {
+    const { pose, crouch, moving, aim } = this;
+    const { rotation, position } = this.skeleton;
+    const low = lerp(0.56, 0.62, moving);
+    const height = lerp(pose.pelvis.y - 0.035 * aim, low + (pose.pelvis.y - 0.88) * 0.8, crouch);
+    const p = position[B.PELVIS].set(pose.pelvis.x + this.lean * 0.13, height, (0.04 * aim + 0.06 * crouch) * (1 - moving));
+    p.x += clamp(this.shove.value.x, -0.18, 0.18); p.z += clamp(this.shove.value.z, -0.18, 0.18);
+    p.y += clamp(this.shove.value.y, -0.25, 0.05) - this.limp * 0.05 * Math.max(0, Math.sin(this.phase * TAU));
+    rotation[B.PELVIS].copy(pose.rotation[B.PELVIS]);
+    _q.setFromAxisAngle(X, -0.10 * aim * moving - 0.20 * crouch - this.flinch.value.x * -0.2);
+    rotation[B.PELVIS].premultiply(_q);
+    _q.setFromAxisAngle(Z, -this.lean * 0.10 + this.flinch.value.z * 0.25);
+    rotation[B.PELVIS].premultiply(_q);
+  }
+
+  // ---------------------------------------------------------------- legs
+
+  /** Preferred place of a standing foot in root space: left foot ahead, right foot back. */
+  #stance(side, out) {
+    const s = side === 'L' ? -1 : 1, a = this.aim, c = this.crouch;
+    return out.set(s * lerp(lerp(0.115, 0.15, a), 0.13, c), this.ankle, s < 0 ? -lerp(0.16 * a, 0.27, c) : lerp(0.15 * a, 0.30, c));
+  }
+
+  #footYaw(side) { return this.hipYaw + (side === 'L' ? 0.16 : -0.30 * (1 - this.crouch * 0.5)); }
+
+  #toWorld(v) { return v.applyAxisAngle(Y, this.hipYaw).add(this.position); }
+  #toRoot(v) { return v.sub(this.position).applyAxisAngle(Y, -this.hipYaw); }
+
+  #footwork(dt) {
+    const { rotation, position } = this.skeleton;
+    const { pose, joints, moving, travel, feet } = this;
+    this.rest.forward(rotation, position, B.L_THIGH, B.L_THIGH + 1);
+    position[B.R_THIGH].copy(this.rest.offset[B.R_THIGH]).applyQuaternion(rotation[B.PELVIS]).add(position[B.PELVIS]);
+    const straight = Math.cos(travel);
+    let drop = 0;
+    for (const side of ['L', 'R']) {
+      const foot = feet[side], leg = this.legs[side], s = side === 'L' ? -1 : 1;
+      const source = joints[leg.end];
+      const target = foot.target;
+      // Standing: hold the lock, or make a small step when the body has moved away from it.
+      this.#stance(side, _a); this.#toWorld(_a);
+      const goalYaw = this.#footYaw(side);
+      if (moving > 0.5) { foot.step = -1; foot.world.copy(foot.sole); foot.yaw = this.hipYaw; }
+      const other = feet[side === 'L' ? 'R' : 'L'];
+      const away = Math.hypot(foot.world.x - _a.x, foot.world.z - _a.z);
+      if (foot.step < 0 && other.step < 0 && moving <= 0.5 && (away > 0.10 || Math.abs(wrapAngle(goalYaw - foot.yaw)) > 0.45)) {
+        foot.step = 0; foot.from.copy(foot.world); foot.fromYaw = foot.yaw;
+      }
+      foot.lift = 0;
+      if (foot.step >= 0) {
+        foot.step = Math.min(1, foot.step + dt / 0.27);
+        const t = smoothstep(foot.step, 0, 1);
+        foot.world.lerpVectors(foot.from, _a, t); foot.yaw = foot.fromYaw + wrapAngle(goalYaw - foot.fromYaw) * t;
+        foot.lift = Math.sin(foot.step * Math.PI) * 0.065;
+        if (foot.step >= 1) foot.step = -1;
+      }
+      target.copy(foot.world); this.#toRoot(target); target.y = this.ankle + foot.lift + this.ground[side];
+
+      // Moving: the captured foot path, swung toward the direction of travel.
+      const spread = Math.max(Math.abs(source.x), lerp(0.055, 0.15, Math.abs(Math.sin(travel)) + 0.35 * this.crouch));
+      const swing = (source.z - 0.02) * this.stride;
+      _b.set(s * spread + Math.sin(travel) * swing, Math.max(source.y, this.ankle * 0.9) + this.ground[side], swing * straight);
+      foot.sole.copy(_b); foot.sole.y = 0; this.#toWorld(foot.sole);
+      target.lerp(_b, moving);
+
+      // Foot orientation: flat and locked, or rolling from heel to toe as captured.
+      const kneel = side === 'R' ? this.crouch * (1 - moving) : 0;
+      _q.setFromAxisAngle(Y, wrapAngle(foot.yaw - this.hipYaw));
+      if (kneel > 0) { _q.multiply(_r.setFromAxisAngle(X, -1.05 * kneel)); target.y += 0.085 * kneel; }
+      _r.identity().slerp(pose.rotation[leg.end], lerp(0.35, 1, Math.max(0, straight)));
+      rotation[leg.end].copy(_q).slerp(_r, moving);
+      const toe = leg.end + 1;
+      _q.setFromAxisAngle(Y, wrapAngle(foot.yaw - this.hipYaw));
+      rotation[toe].copy(_q).slerp(_r.identity().slerp(pose.rotation[toe], Math.max(0, straight)), moving);
+
+      _c.subVectors(target, position[leg.upper]);
+      const flat = Math.hypot(_c.x, _c.z), limit = leg.reach * 0.992;
+      drop = Math.max(drop, -_c.y - Math.sqrt(Math.max(0.01, limit * limit - flat * flat)));
+    }
+    if (drop > 0) { position[B.PELVIS].y -= drop; position[B.L_THIGH].y -= drop; position[B.R_THIGH].y -= drop; }
+    for (const side of ['L', 'R']) {
+      const leg = this.legs[side], s = side === 'L' ? -1 : 1;
+      // Knees point where the capture bends them, a little outward for a soldier with bent legs.
+      _f.set(s * lerp(0.16, 0.30, this.crouch), 0, -1);
+      if (side === 'R') { _f.y -= this.crouch * (1 - moving) * 0.9; _f.x += this.crouch * (1 - moving) * 0.1; }
+      leg.solve(this.skeleton, feet[side].target, _f.clone().normalize());
+      position[leg.end + 1].copy(this.rest.offset[leg.end + 1]).applyQuaternion(rotation[leg.end]).add(position[leg.end]);
+    }
+  }
+
+  // ---------------------------------------------------------------- trunk
+
+  #trunk() {
+    const { pose, aim, crouch, moving, flinch } = this;
+    const { rotation, position } = this.skeleton;
+    const turn = wrapAngle(this.aimYaw - this.hipYaw);
+    const breath = Math.sin(this.time * 1.7) * 0.012;
+    // Chest while aiming: bladed a little to the right and leaning into the gun.
+    const chest = this.chest ??= Q();
+    chest.setFromAxisAngle(Y, turn - 0.30);
+    chest.multiply(_q.setFromAxisAngle(X, -0.20 - 0.10 * moving - 0.10 * crouch + this.aimPitch * 0.55 + breath));
+    chest.multiply(_q.setFromAxisAngle(Z, -this.lean * 0.30));
+    // Chest while carrying: the captured sway, turned toward the aim.
+    _yaw.setFromAxisAngle(Y, turn * 0.75);
+    _r.copy(pose.rotation[B.SPINE2]).premultiply(_yaw);
+    _r.multiply(_q.setFromAxisAngle(X, -0.10 - 0.16 * this.sprint - 0.18 * crouch + breath));
+    chest.slerp(_r, 1 - aim);
+    chest.premultiply(_q.setFromAxisAngle(X, clamp(flinch.value.x, -0.5, 0.5)));
+    chest.premultiply(_q.setFromAxisAngle(Y, clamp(flinch.value.y, -0.5, 0.5)));
+    chest.premultiply(_q.setFromAxisAngle(Z, clamp(flinch.value.z, -0.4, 0.4)));
+    rotation[B.SPINE].copy(rotation[B.PELVIS]).slerp(chest, 0.30);
+    rotation[B.SPINE1].copy(rotation[B.PELVIS]).slerp(chest, 0.66);
+    rotation[B.SPINE2].copy(chest);
+
+    const look = this.lookYaw === null ? turn : clamp(wrapAngle(this.lookYaw - this.hipYaw), turn - 1.1, turn + 1.1);
+    const head = rotation[B.HEAD].setFromAxisAngle(Y, lerp(look, turn, aim));
+    head.multiply(_q.setFromAxisAngle(X, lerp(-0.04, this.aimPitch - 0.04, aim) + flinch.value.x * 0.6));
+    head.multiply(_q.setFromAxisAngle(Z, -0.20 * aim * (this.reload >= 0 ? 0.2 : 1)));
+    rotation[B.NECK].copy(chest).slerp(head, 0.45).multiply(_q.setFromAxisAngle(X, -0.38 * aim));
+    rotation[B.L_CLAVICLE].copy(chest).multiply(_q.setFromAxisAngle(Y, -0.22 * aim));
+    rotation[B.R_CLAVICLE].copy(chest).multiply(_q.setFromAxisAngle(Y, 0.16 * aim)).multiply(_q.setFromAxisAngle(Z, 0.10 * aim));
+    this.rest.forward(rotation, position, B.SPINE, B.L_UPPER + 1);
+    this.rest.forward(rotation, position, B.R_CLAVICLE, B.R_UPPER + 1);
+  }
+
+  // ---------------------------------------------------------------- gun and arms
+
+  #holdGun(gun) {
+    const { rotation, position } = this.skeleton;
+    const { aim, sprint, chest, recoil } = this;
+    const shoulder = position[B.R_UPPER];
+    const turn = wrapAngle(this.aimYaw - this.hipYaw);
+    const g = this.gunPosition, r = this.gunRotation;
+
+    // Shouldered: the butt sits in the pocket of the shoulder and the barrel follows the aim.
+    r.setFromAxisAngle(Y, turn).multiply(_q.setFromAxisAngle(X, this.aimPitch));
+    const butt = _d.set(-0.055, 0.070, -0.035).applyQuaternion(chest).add(shoulder);
+    g.set(0, 0, -(gun.stock - 0.01)).applyQuaternion(r).add(butt);
+    if (this.aimPoint && aim > 0.8) { // Remove the parallax between eye and barrel.
+      _e.copy(this.aimPoint); this.#toRoot(_e); _e.sub(g); _e.y -= 0.045;
+      if (_e.lengthSq() > 1) {
+        _s.setFromAxisAngle(Y, Math.atan2(-_e.x, -_e.z)).multiply(_q.setFromAxisAngle(X, Math.atan2(_e.y, Math.hypot(_e.x, _e.z))));
+        if (r.angleTo(_s) < 0.35) r.slerp(_s, smoothstep(aim, 0.8, 1));
+      }
+    }
+    // Muzzle low and to the left, or across the chest while sprinting.
+    const swing = Math.sin(this.phase * TAU) * this.moving;
+    _s.setFromAxisAngle(Y, lerp(0.72, 1.02, sprint) + swing * 0.10 * (0.4 + sprint));
+    _s.multiply(_q.setFromAxisAngle(X, lerp(-0.62, 0.42, sprint) + Math.cos(this.phase * TAU * 2) * 0.03 * this.moving));
+    _s.multiply(_q.setFromAxisAngle(Z, lerp(0.10, -0.35, sprint)));
+    _s.premultiply(chest);
+    _e.set(lerp(-0.075, -0.05, sprint) + swing * 0.02, lerp(-0.155, -0.20, sprint) + Math.cos(this.phase * TAU * 2) * 0.012 * this.moving, lerp(-0.215, -0.205, sprint)).applyQuaternion(chest).add(shoulder);
+    g.lerp(_e, 1 - aim); r.slerp(_s, 1 - aim);
+
+    const t = this.reload;
+    let busy = 0;
+    if (t >= 0) { // Pull the gun in and roll the magazine well toward the left hand.
+      busy = smoothstep(t, 0, 0.12) * (1 - smoothstep(t, 0.86, 1));
+      _s.setFromAxisAngle(Y, turn + 0.20).multiply(_q.setFromAxisAngle(X, 0.26)).multiply(_q.setFromAxisAngle(Z, 0.42));
+      _e.set(-0.09, -0.095, -0.27).applyQuaternion(chest).add(shoulder);
+      const jolt = Math.exp(-(((t - 0.68) / 0.02) ** 2)) * 0.02 + Math.exp(-(((t - 0.80) / 0.02) ** 2)) * -0.015;
+      _e.y += jolt;
+      g.lerp(_e, busy); r.slerp(_s, busy);
+    }
+    // Recoil and breathing.
+    _e.set(Math.sin(this.time * 1.3) * 0.0015, breathing(this.time) * 0.003, clamp(recoil.value.z, -0.02, 0.06)).applyQuaternion(r);
+    g.add(_e);
+    r.multiply(_q.setFromAxisAngle(X, clamp(recoil.value.x, -0.05, 0.10))).multiply(_q.setFromAxisAngle(Y, recoil.value.y));
+
+    // Right hand on the pistol grip.
+    this.#place('R', g, r, _a.set(0.004, -0.052, 0.030), [0.05, -0.12, -1], [0.02, 1, -0.25]);
+    _f.set(0.62, -1, 0.15).applyQuaternion(chest).lerp(_e.set(0.55, -0.8, 0.5).applyQuaternion(chest), sprint).normalize();
+    this.arms.R.solve(this.skeleton, this.wrist, _f.clone());
+    this.#finishArm('R');
+
+    // Left hand under the handguard, or busy with the magazine.
+    const hold = this.leftGrip ??= V();
+    hold.set(0, gun.hand[1], gun.hand[0]);
+    this.#place('L', g, r, _a.copy(hold), [0.72, 0.42, -0.52], [-0.45, 0.0, -0.9]);
+    this.magazineInHand = false;
+    if (busy > 0) {
+      const wrist = _d.copy(this.wrist), turnHand = _s.copy(rotation[B.L_HAND]);
+      const well = this.well ??= V(); const pouch = this.pouch ??= V();
+      this.#place('L', g, r, _a.set(0, -0.115, gun.magazineZ), [0.85, 0.35, -0.2], [0.1, 0.2, -1]);
+      well.copy(this.wrist); const wellTurn = this.wellTurn ??= Q(); wellTurn.copy(rotation[B.L_HAND]);
+      pouch.set(-0.10, 0.02, -0.20).applyQuaternion(rotation[B.SPINE]).add(position[B.SPINE1]);
+      const toWell = smoothstep(t, 0.04, 0.14), toPouch = smoothstep(t, 0.18, 0.36), back = smoothstep(t, 0.46, 0.66), home = smoothstep(t, 0.84, 0.97);
+      this.wrist.copy(wrist).lerp(well, toWell).lerp(pouch, toPouch).lerp(well, back);
+      this.wrist.y -= Math.sin(clamp((t - 0.18) / 0.18, 0, 1) * Math.PI) * 0.05;
+      this.wrist.lerp(wrist, home);
+      rotation[B.L_HAND].copy(turnHand).slerp(wellTurn, toWell).slerp(turnHand, home);
+      this.magazineInHand = (t > 0.16 && t < 0.30) || (t > 0.44 && t < 0.67);
+    }
+    _f.set(-0.42, -1, 0.10).applyQuaternion(chest).normalize();
+    this.arms.L.solve(this.skeleton, this.wrist, _f.clone());
+    this.#finishArm('L');
+    if (this.magazineInHand) { // Magazine moves with the hand instead of the gun.
+      this.magazineRotation.copy(r);
+      _e.copy(HANDS.L.fingers).setLength(0.095).applyQuaternion(rotation[B.L_HAND]).add(position[B.L_HAND]);
+      this.magazinePosition.set(0, -0.115, gun.magazineZ).applyQuaternion(r).negate().add(_e);
+    }
+  }
+
+  /**
+   * Work out the wrist position and hand rotation for a grip.
+   * @param {THREE.Vector3} grip centre of the palm in gun space
+   * @param {number[]} fingers direction from wrist to knuckles in gun space
+   * @param {number[]} thumb thumb side in gun space
+   */
+  #place(side, gunPosition, gunRotation, grip, fingers, thumb) {
+    const wrist = this.wrist ??= V();
+    wrist.copy(grip).applyQuaternion(gunRotation).add(gunPosition);
+    const along = _e.set(...fingers).normalize().applyQuaternion(gunRotation), up = _f.set(...thumb).applyQuaternion(gunRotation);
+    const index = side === 'L' ? B.L_HAND : B.R_HAND;
+    basisOf(this.skeleton.rotation[index], along, up); // Leaves the third axis in _c.
+    wrist.addScaledVector(along, -0.082).addScaledVector(_c, -0.030 * PALM[side]);
+    this.skeleton.rotation[index].multiply(this.handInverse[side]);
+  }
+
+  /** Share the roll of the wrist with the forearm. */
+  #finishArm(side) {
+    const { rotation, position } = this.skeleton;
+    const fore = side === 'L' ? B.L_FORE : B.R_FORE, twist = fore + 1, hand = fore + 2;
+    _e.copy(this.arms[side].along).applyQuaternion(rotation[fore]);
+    _q.copy(rotation[fore]).invert().premultiply(rotation[hand]);
+    if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+    const amount = _q.x * _e.x + _q.y * _e.y + _q.z * _e.z;
+    const angle = 2 * Math.atan2(amount, _q.w);
+    rotation[twist].setFromAxisAngle(_e, angle * 0.55).multiply(rotation[fore]);
+    position[twist].copy(this.rest.offset[twist]).applyQuaternion(rotation[fore]).add(position[fore]);
+  }
+}
+
+const breathing = (time) => Math.sin(time * 1.7);
