@@ -46,7 +46,7 @@ export default class RenderSystem {
     this.lastForward = new THREE.Vector3();
     this.forward = new THREE.Vector3();
     this.reproject = new THREE.Matrix4();
-    this.frame = { options: null, camera: null, viewCamera: null, sunInView: this.sunInView, sunMap: null, reproject: this.reproject, dt: 0, time: 0, blurAmount: 0, mark: noop };
+    this.frame = { options: null, camera: null, viewCamera: null, sunInView: this.sunInView, sunMap: null, reproject: this.reproject, dt: 0, time: 0, blurAmount: 0, openness: 1, mark: noop };
     this.needsLevel = false;
   }
 
@@ -239,6 +239,7 @@ export default class RenderSystem {
     this.calls = renderer.info.render.calls; this.triangles = renderer.info.render.triangles;
 
     Object.assign(frame, { options, camera, viewCamera, dt, time: this.time, sunMap: this.shadows.staticTarget.depthTexture, mark: this.timings.mark });
+    frame.openness = this.probes.openness(camera.position);
     this.#fadeEffects(dt);
     post.draw(frame);
     this.timings.end();

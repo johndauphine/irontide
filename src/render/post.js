@@ -37,7 +37,7 @@ ${DEPTH}
 uniform vec2 texel; // of the full-size depth
 uniform mat4 viewToWorld, sunMatrix;
 uniform vec4 sun; // direction in view space, w: shafts on
-uniform float strength;
+uniform float strength, side;
 uniform sampler2DShadow sunMap;
 vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * lens.zw * z, - z ); }
 vec3 fetch( vec2 at ) { return place( at, metres( textureLod( depthMap, at, 0.0 ).x ) ); }
@@ -89,7 +89,7 @@ void main() {
       shaft += texture( sunMap, c );
     }
     // Forward scattering lobe plus a constant part, times optical depth.
-    shaft *= 0.1 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( 0.02 + 0.9 * pow( toward, 6.0 ) );
+    shaft *= 0.1 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( side + 0.9 * pow( toward, 6.0 ) );
   }
   color = vec4( open, shaft, z, 1.0 );
 }`;
@@ -368,7 +368,7 @@ export class PostChain {
     const white = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); white.needsUpdate = true;
     this.lens = new THREE.Vector4(); this.gunLens = new THREE.Vector2();
     const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens };
-    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, sunMap: null });
+    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, sunMap: null });
     this.occlusion.u.sunMatrix.value = shared.ironStaticMatrix.value;
     this.smooth = new Pass(SMOOTH, { map: null });
     this.down = new Pass(DOWN, { map: null, texel: new THREE.Vector2(), first: false });
@@ -450,6 +450,8 @@ export class PostChain {
       const { u } = this.occlusion;
       u.strength.value = options.ao ? 1 : 0;
       u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
+      // Indoors the beams stand out against dark walls from every side. Outdoors that would only be a veil.
+      u.side.value += (0.02 + 0.13 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
       u.sunMap.value = frame.sunMap; u.viewToWorld.value.copy(camera.matrixWorld);
       this.occlusion.render(renderer, this.extra[0]); mark('occlusion');
       this.smooth.u.map.value = this.extra[0].texture;
