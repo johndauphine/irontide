@@ -33,7 +33,7 @@ float metres( float depth ) {
 }
 uniform vec2 focus; // aim 0..1, focus distance
 /** Blur radius of a part of the gun in pixels at 1080 lines. The world stays sharp while aiming. */
-float blurDisc( float z ) { return focus.x * 15.0 * smoothstep( 0.30, 0.07, z ); }
+float blurDisc( float z ) { return focus.x * 8.0 * smoothstep( 0.30, 0.07, z ); }
 float noise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
 `;
 
