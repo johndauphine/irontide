@@ -132,6 +132,12 @@ export const LOADOUT = ['carbine', 'pistol'];
 export const MAX_SLOTS = 3;
 
 export const GRENADE = { count: 2, max: 4, fuse: 3.6, speed: 15.5, lift: 2.6, radius: 8.5, damage: 190, playerDamage: 135, bounce: 0.36, friction: 0.62, size: 0.036, impulse: 14 };
+/**
+ * Smoke grenade. `seconds` is how long it burns and `linger` how long the cloud takes to thin out after that. `fill` is
+ * the time to full size. The dome that blocks sight has `radius` and sits `lift` radii above the ground. A look ends
+ * after `opaque` metres of smoke.
+ */
+export const SMOKE = { count: 2, fuse: 1.4, seconds: 12, linger: 3.5, fill: 2.2, radius: 3.4, lift: 0.35, opaque: 1.6 };
 export const MELEE = { range: 2.1, damage: 120, windup: 0.13, total: 0.62, impulse: 6 };
 
 /** Damage multiplier at a distance, linear between the listed points. */

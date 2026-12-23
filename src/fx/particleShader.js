@@ -178,13 +178,16 @@ uniform mat4 ironViewToWorld;
 #endif
 uniform mat4 ironStaticMatrix;
 uniform highp sampler2DShadow ironStaticMap;
+uniform float uTime;
 
 /**
  * Soft sun shadow of the level on a flat picture of a round cloud. The taps spread through the volume, sideways as well
  * as in depth, so the edge of a building's shadow does not cut the smoke like a sheet of paper.
  */
 float cloudShadow( vec3 at, float size ) {
-  float turn = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+  // Every puff has a slightly different colour. It shifts the noise, so that the dots of a thick cloud average out
+  // instead of falling on the same pixels in every layer. It also changes with every frame, which the eye averages.
+  float turn = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) + vColor.r * 97.0 + uTime * 37.1 );
   vec3 world = ( ironViewToWorld * vec4( at, 1.0 ) ).xyz;
   vec3 eye = normalize( ironViewToWorld[ 3 ].xyz - world );
   vec3 side = normalize( cross( eye, vec3( 0.0, 1.0, 0.001 ) ) ), top = cross( side, eye );

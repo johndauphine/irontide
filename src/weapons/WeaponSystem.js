@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { createLogger } from '../core/logger.js';
 import { Ballistics, scatter } from './Ballistics.js';
 import { clipSeconds, findClip } from './clips.js';
-import { GRENADE, LOADOUT, MAX_SLOTS, MELEE, MODES, WEAPONS } from './definitions.js';
+import { GRENADE, LOADOUT, MAX_SLOTS, MELEE, MODES, SMOKE, WEAPONS } from './definitions.js';
 import { Grenades } from './Grenades.js';
 import { approach, clamp01, lerp } from './motion.js';
 import { Viewmodel } from './Viewmodel.js';
@@ -47,7 +47,9 @@ export default class WeaponSystem {
     this.grenadesInFlight = new Grenades(ctx);
     this.slots = LOADOUT.map((id) => new Carried(WEAPONS[id]));
     this.index = 0;
-    this.grenades = GRENADE.count;
+    this.grenades = GRENADE.count; this.smokes = SMOKE.count;
+    /** What the throw under way throws: `grenade` or `smoke`, which are also the names of the inputs. */
+    this.throwing = 'grenade';
     this.action = null;
     this.ads = 0; this.adsWanted = false; this.adsToggled = false;
     this.bloom = 0; this.shotIndex = 0; this.sinceShot = 9; this.nextShot = 0; this.triggerAge = 9; this.burstLeft = 0; this.needsRelease = false;
@@ -61,7 +63,7 @@ export default class WeaponSystem {
   async init() {
     const { events } = this.ctx;
     await this.view.load(WEAPONS);
-    this.grenadesInFlight.build(this.view.fragGeometry, this.view.fragMaterial);
+    for (const [kind, model] of Object.entries(this.view.grenades)) this.grenadesInFlight.build(kind, model);
     events.on('player:land', ({ speed = 4 }) => this.view.land(speed));
     events.on('player:jump', () => this.view.jump());
     events.on('player:died', () => { this.#interrupt(); this.ads = 0; });
@@ -87,7 +89,7 @@ export default class WeaponSystem {
   }
 
   /** Full magazines, reserves and grenades. */
-  refill() { for (const slot of this.slots) slot.fill(); this.grenades = Math.max(this.grenades, GRENADE.count); this.view.boltHeld = 0; }
+  refill() { for (const slot of this.slots) slot.fill(); this.grenades = Math.max(this.grenades, GRENADE.count); this.smokes = Math.max(this.smokes, SMOKE.count); this.view.boltHeld = 0; }
 
   /** Equip a whole checkpoint inventory in one operation. With no arguments, start fresh. */
   reset(ids = LOADOUT, selected = 0) {
@@ -98,7 +100,7 @@ export default class WeaponSystem {
     this.slots = carried.map((id) => new Carried(WEAPONS[id]));
     this.index = Math.max(0, carried.indexOf(ids[selected]));
     this.lastSlot = this.index === 0 && this.slots.length > 1 ? 1 : 0;
-    this.grenades = GRENADE.count; this.grenadesInFlight.clear();
+    this.grenades = GRENADE.count; this.smokes = SMOKE.count; this.grenadesInFlight.clear();
     this.pose = null; this.view.frozen = false;
     this.adsWanted = this.adsToggled = this.needsRelease = false;
     this.ads = this.sprintLock = this.bloom = this.shotIndex = 0;
@@ -112,6 +114,9 @@ export default class WeaponSystem {
     if (player?.thirdPerson && player.body.active) return player.body.muzzle(target);
     return this.#toWorld(this.view.muzzleView(target));
   }
+
+  /** @returns {boolean} true when the cloud of a smoke grenade hides `b` from `a` */
+  smokeBetween(a, b) { return this.grenadesInFlight.screens.blocks(a, b); }
 
   /** Change to a slot by index. */
   select(index) {
@@ -204,7 +209,7 @@ export default class WeaponSystem {
     if (!input.down('fire')) this.needsRelease = false;
     if (input.pressed('reload')) this.reload();
     if (input.pressed('melee')) this.#melee();
-    if (input.pressed('grenade')) this.#raiseGrenade();
+    for (const kind of ['grenade', 'smoke']) if (input.pressed(kind)) this.#raiseGrenade(kind);
     if (input.pressed('inspect') && !this.action) this.#start('inspect', 'inspect');
     if (input.pressed('firemode') && !this.action && d.modes.length > 1) {
       gun.modeIndex = (gun.modeIndex + 1) % d.modes.length; this.burstLeft = 0;
@@ -418,10 +423,12 @@ export default class WeaponSystem {
 
   // ---------------------------------------------------------------- grenade and melee
 
-  #raiseGrenade() {
-    if (this.grenades <= 0 || (this.action && !['inspect', 'reload'].includes(this.action))) return;
+  /** @param {'grenade'|'smoke'} kind */
+  #raiseGrenade(kind) {
+    if ((kind === 'smoke' ? this.smokes : this.grenades) <= 0 || (this.action && !['inspect', 'reload'].includes(this.action))) return;
     this.#interrupt();
-    this.fuse = GRENADE.fuse; this.pinned = true; this.thrown = false;
+    this.throwing = kind; this.view.holdGrenade?.(kind === 'smoke' ? 'smoke' : 'frag');
+    this.fuse = kind === 'smoke' ? SMOKE.fuse : GRENADE.fuse; this.pinned = true; this.thrown = false;
     this.#start('grenade', 'grenade', (event) => {
       if (event === 'pin') { this.pinned = false; this.ctx.audio?.play?.('grenade_pin', { volume: 0.8 }); }
       if (event === 'throw') this.#throwGrenade();
@@ -429,11 +436,11 @@ export default class WeaponSystem {
     this.view.holding = true;
   }
 
-  /** Holding the key cooks the grenade: the fuse burns after the pin is out. */
+  /** Holding the key cooks a frag grenade: the fuse burns after the pin is out. A smoke grenade only waits. */
   #cook(dt, input) {
     if (this.thrown) return;
-    if (!this.pinned) this.fuse -= dt;
-    if (!input.down('grenade')) this.view.holding = false;
+    if (!this.pinned && this.throwing === 'grenade') this.fuse -= dt;
+    if (!input.down(this.throwing)) this.view.holding = false;
     if (this.fuse <= 0) {
       this.thrown = true; this.grenades -= 1; this.#interrupt();
       this.grenadesInFlight.explodeAt(this.ctx.player?.eye ?? this.ctx.camera.position);
@@ -442,7 +449,9 @@ export default class WeaponSystem {
 
   #throwGrenade() {
     const { camera, player } = this.ctx;
-    this.thrown = true; this.grenades -= 1;
+    this.thrown = true;
+    const smoke = this.throwing === 'smoke';
+    if (smoke) this.smokes -= 1; else this.grenades -= 1;
     this.#sightLine();
     _tip.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(-0.12).add(_origin).addScaledVector(_aim, 0.35);
     // Never start inside a wall that the player leans on.
@@ -450,7 +459,7 @@ export default class WeaponSystem {
     if (wall) _tip.copy(_origin).addScaledVector(_aim, Math.max(0, wall.distance - 0.12));
     _v.copy(_aim).multiplyScalar(GRENADE.speed); _v.y += GRENADE.lift;
     if (player?.velocity) _v.addScaledVector(player.velocity, 0.45);
-    this.grenadesInFlight.throw(_tip, _v, this.fuse);
+    this.grenadesInFlight.throw(_tip, _v, this.fuse, smoke ? 'smoke' : 'frag');
   }
 
   #melee() {

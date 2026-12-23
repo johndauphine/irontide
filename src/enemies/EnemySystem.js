@@ -128,7 +128,7 @@ export default class EnemySystem {
     const near = (position, radius, action) => { for (const soldier of this.list) if (soldier.alive && soldier.brain && soldier.position.distanceTo(position) < radius) action(soldier.brain, soldier); };
     events.on('weapon:fired', ({ origin, suppressed }) => { if (origin) near(origin, suppressed ? 14 : 70, (brain, soldier) => brain.hear(origin, Math.min(6, 1 + soldier.position.distanceTo(origin) * 0.08))); });
     events.on('player:step', ({ speed = 0 }) => { const { player } = this.ctx; if (player?.position && speed > 2.4) near(player.position, speed > 5 ? 13 : 7, (brain) => brain.hear(player.eye ?? player.position, 1.5)); });
-    const land = ({ position, source }) => { if (position && !source?.isEnemy) near(position, 7, (brain) => { if (Math.random() < 0.85) brain.evade(position); }); };
+    const land = ({ position, source, kind }) => { if (position && kind !== 'smoke' && !source?.isEnemy) near(position, 7, (brain) => { if (Math.random() < 0.85) brain.evade(position); }); };
     events.on('grenade:bounce', land);
     events.on('explosion', ({ position, radius = 6, damage = 120, source }) => { if (position) this.#blast(position, radius, damage, source); });
     events.on('enemy:killed', ({ enemy }) => near(enemy.position, 18, (brain, soldier) => { if (soldier.alive) this.squad.bark(brain, 'down'); }));

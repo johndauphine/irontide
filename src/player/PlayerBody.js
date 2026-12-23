@@ -224,6 +224,9 @@ export class PlayerBody {
     for (const [copy, source] of held.moving) { copy.position.copy(source.position); copy.quaternion.copy(source.quaternion); }
     held.grips.left.wrist.z = held.guard + (held.pump ? view.values.pump[0] * held.pump : 0);
     this.frag.visible = soldier.alive && soldier.rig.toss >= 0 && !!view.carried.frag?.visible;
-    if (this.frag.visible) soldier.palm('L', this.frag);
+    if (!this.frag.visible) return;
+    // The hand may hold a frag or a smoke grenade.
+    this.frag.geometry = view.carried.frag.geometry; this.frag.material = view.carried.frag.material;
+    soldier.palm('L', this.frag);
   }
 }

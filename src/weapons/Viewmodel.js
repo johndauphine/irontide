@@ -14,6 +14,7 @@ import { ArmRig, PALM, POSE_SIZE, lookRotation, mirrorPosition, mirrorQuaternion
 import { GunModel, loadMaterial, TUNNEL } from './GunModel.js';
 import { clamp01, approach, lerp, smooth, smoother, Spring, Spring3 } from './motion.js';
 import { POSES } from './poses.js';
+import { createCanister } from './smokeCanister.js';
 
 const log = createLogger('viewmodel');
 const DEG = Math.PI / 180;
@@ -111,6 +112,8 @@ export class Viewmodel {
     this.carried.shell = dress(shell.scene.children[0].geometry, await loadMaterial(assets, 'shell'));
     this.fragMaterial = await loadMaterial(assets, 'frag'); this.fragGeometry = frag.scene.children[0].geometry;
     this.carried.frag = dress(this.fragGeometry, this.fragMaterial);
+    /** Looks of the grenade in the left hand, by kind. */
+    this.grenades = { frag: { geometry: this.fragGeometry, material: this.fragMaterial }, smoke: createCanister(this.fragMaterial) };
     this.carried.dropped = new THREE.Group(); this.carried.dropped.visible = false;
     this.rig.add(this.carried.shell, this.carried.frag, this.carried.dropped);
   }
@@ -475,6 +478,12 @@ export class Viewmodel {
     }
     this.left.reach(left.position, left.quaternion); this.left.setPose(this.leftPose);
     this.#carry(d);
+  }
+
+  /** Choose which grenade the next throw shows: `frag` or `smoke`. */
+  holdGrenade(kind) {
+    const look = this.grenades?.[kind];
+    if (look) Object.assign(this.carried.frag, look);
   }
 
   /** Shells and grenades ride in the left hand. */

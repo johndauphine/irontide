@@ -10,7 +10,7 @@ export class Demo {
     hud.source = {
       camera, settings: ctx.settings, physics: null,
       player: { ads: 0, health: 82, maxHealth: 100, alive: true, sprinting: false },
-      weapons: { current: this.gun, grenades: 2, slots: [this.gun, { id: 'pistol', name: 'Talon P9' }] },
+      weapons: { current: this.gun, grenades: 2, smokes: 2, slots: [this.gun, { id: 'pistol', name: 'Talon P9' }] },
       mode: { score: 4350, kills: 27, elapsed: 312, wave: 3 },
     };
     hud.setObjective('Hold the crane control room', 0.42, 'Hostiles nearby: 4');

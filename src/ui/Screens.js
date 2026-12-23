@@ -9,7 +9,7 @@ import { clock, el, reducedMotion, setClass, setText, setTransform, svg, thousan
 
 const BINDS = [
   ['Move', [['Walk', 'W A S D', 'Left stick'], ['Sprint', 'Shift', 'L3'], ['Jump, mantle', 'Space', 'A'], ['Crouch, slide', 'C', 'B'], ['Look', 'Mouse', 'Right stick'], ['Pause', 'Esc or P', 'Menu']]],
-  ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Grenade', 'G', 'RB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', 'D-pad ←']]],
+  ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Frag grenade', 'G', 'RB'], ['Smoke grenade', 'H', 'LB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', 'D-pad ←']]],
   ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', 'D-pad →'], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', 'D-pad ↑'], ['First or third person', '', 'D-pad ↓']]],
 ];
 const DIFFICULTY_NOTES = {

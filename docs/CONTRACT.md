@@ -55,7 +55,7 @@ Order: ui, render, physics, world, player, weapons, enemies, fx, audio, mode.
 | `physics` | `raycast(origin, direction, maxDistance, {mask, exclude}) -> {point, normal, distance, surface, kind: 'static'/'prop'/'enemy', ref, bone} or null`; `addStatic(mesh, surface)`; `addProp(mesh, {shape, mass, surface}) -> body`; `explode(center, radius, impulse)`; `applyImpulse(hit, impulse)`; `RAPIER`, `world`; `createCharacter({radius, height, position, group}) -> {move(delta, step), position, grounded, setHeight(h)}` |
 | `world` | `views` (named free cameras), `spawns.player`, `spawns.enemy[]`, `cover[] {position, normal, high}`, `objectives[]`, `findPath(from, to) -> Vector3[]`, `lineOfSight(a, b)`, `playable(position)` |
 | `player` | `position` (feet), `eye`, `velocity`, `yaw`, `pitch`, `stance` ('stand','crouch','slide'), `sprinting`, `grounded`, `ads` (0..1, set by weapons), `health`, `maxHealth`, `alive`, `damage(amount, from, source)`, `addRecoil(pitch, yaw)`, `addShake(amplitude, seconds)`, `respawn()`, `thirdPerson` (the camera is behind the operator), `aimLine(origin, direction)` (a shot from the eye to what lies under the crosshair, in either view), `body` (the operator on screen) |
-| `weapons` | `current {id, name, ammo, reserve, magazine, mode, spread, reloading}`, `slots[]`, `grenades`, `give(id)`, `refill()`, `muzzleWorld(target)` |
+| `weapons` | `current {id, name, ammo, reserve, magazine, mode, spread, reloading}`, `slots[]`, `grenades`, `smokes`, `smokeBetween(a, b)` (smoke hides b from a), `give(id)`, `refill()`, `muzzleWorld(target)` |
 | `enemies` | `spawn(position, type) -> enemy`, `list` (living), `clear()`, enemy: `{position, head, alive, health, type, hit({damage, point, direction, bone, source})}` |
 | `fx` | `impact({point, normal, surface, direction})`, `muzzle({position, direction, view, scale})`, `tracer(from, to)`, `casing({position, velocity, view})`, `explosion(position, radius)`, `blood({point, direction})`, `smoke(position, seconds)` |
 | `audio` | `play(name, {position, volume, rate})`, `setMusic(intensity 0..1)`, `unlock()` |
@@ -82,7 +82,8 @@ what soldiers see are the same in both. So take the position of the player from 
 | `weapon:fired` | `{weapon, origin, direction, hits:[raycast hit], suppressed}` | weapons |
 | `weapon:reload` | `{weapon, phase:'start'/'magout'/'magin'/'charge'/'end', empty}` | weapons |
 | `weapon:switch`, `weapon:empty`, `weapon:ads`, `weapon:firemode` | `{weapon, active?, mode?}` | weapons |
-| `grenade:thrown`, `grenade:bounce`, `explosion` | `{position, radius?, damage?, source}` | weapons, world |
+| `grenade:thrown`, `grenade:bounce`, `explosion` | `{position, radius?, damage?, source}`, grenades also `kind: 'frag'/'smoke'` | weapons, world |
+| `grenade:smoke` | `{position, seconds, radius, source}` when a cloud starts | weapons |
 | `enemy:fired` | `{enemy, origin, direction, end}` | enemies |
 | `enemy:hit`, `enemy:killed` | `{enemy, point, bone, headshot, damage, source}` | enemies |
 | `enemy:bark` | `{enemy, kind:'contact'/'reload'/'grenade'/'flank'/'down'}` | enemies |
