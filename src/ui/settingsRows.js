@@ -14,7 +14,7 @@ const PRESET_NOTES = {
   ultra: 'Ultra: drawn above screen resolution with the sharpest shadows. For a dedicated graphics card.',
 };
 /** The render system stores here who chose the preset: 'user', or the preset that its measurement picked. */
-const CHOSEN_BY = 'irontide.preset.v2';
+const CHOSEN_BY = 'irontide.preset.v3';
 const chosenBy = () => { try { return localStorage.getItem(CHOSEN_BY); } catch { return 'user'; } };
 let measuring = false;
 
@@ -31,8 +31,7 @@ const quality = {
     if (value !== 'auto') { settings.set('quality', value); return; }
     if (!render?.chooser) { try { localStorage.removeItem(CHOSEN_BY); } catch { /* Nothing was stored. */ } return; }
     measuring = true;
-    const pause = () => new Promise((resolve) => { requestAnimationFrame(() => resolve()); });
-    try { await render.chooser.choose(() => render.draw(1 / 60), render.renderer.getContext(), pause); } catch (error) { log.warn('the measurement failed', error); }
+    try { await render.chooser.choose(() => render.draw(1 / 60), render.renderer.getContext()); } catch (error) { log.warn('the measurement failed', error); }
     measuring = false; done();
   },
 };

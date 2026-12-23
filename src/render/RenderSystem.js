@@ -245,7 +245,7 @@ export default class RenderSystem {
     await this.warmUp(scene);
     const small = await shrinkTextures(this.renderer, this.ctx, this.ctx.settings.get('quality'));
     log.info(`${small} textures reduced`);
-    if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext(), nextFrame);
+    if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext());
     else if (!this.ctx.engine.harness) { this.draw(0); await nextFrame(); } // Uploads the textures now.
     log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);
   }
