@@ -9,9 +9,10 @@ const log = createLogger('render');
 // 'user' or the preset that was measured. Version 1 measured the warm-up and often chose `low` by mistake.
 export const KEY = 'irontide.preset.v2';
 const OLD_KEY = 'irontide.preset.v1';
-const SAMPLES = 5; // Settled frames that are measured
-const SETTLED = 1.3; // A frame counts as settled below this multiple of the fastest frame so far.
-const WARM_UP = 6000; // Longest wait in milliseconds for shaders and textures
+const RAMP = 1200; // Milliseconds of steady drawing before the measurement. A chip that saves power needs them to speed up.
+const MEASURE = 1300; // Milliseconds of measurement
+const FEWEST = 4; // Frames to measure at least, on very slow computers
+const LONGEST = 8000; // Limit for everything together, in milliseconds
 /** Slowest `high` frame in milliseconds, at the size of the window, for which a preset is chosen. */
 const LIMITS = [['ultra', 4.5], ['high', 15], ['medium', 26], ['low', Infinity]];
 
@@ -42,22 +43,22 @@ export class PresetChooser {
   async choose(drawFrame, gl, pause) {
     const { settings } = this.ctx, pixel = new Uint8Array(4), times = [];
     this.#set(settings, 'high');
-    // The first frames compile shaders and upload textures, which can take a second or more on a fast
-    // machine too. So measure only once the frame time has settled.
+    // The first frame compiles shaders and uploads textures, which can take a second on a fast machine too.
+    // After it a laptop still needs about a second of load before its chips leave their idle clock rate.
     const start = performance.now();
-    let best = Infinity;
-    while (times.length < SAMPLES && performance.now() - start < WARM_UP) {
+    let warm = 0; // When the first frame was done
+    for (;;) {
       const started = performance.now();
       drawFrame();
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // Waits for the GPU.
-      const ms = performance.now() - started;
-      if (ms < best / SETTLED) times.length = 0; // Clearly faster than before: the warm-up was still going on.
-      best = Math.min(best, ms);
-      if (ms <= best * SETTLED) times.push(ms);
+      const now = performance.now();
+      if (warm === 0) warm = now; else if (started - warm >= RAMP) times.push(now - started);
+      if (now - start > LONGEST || (now - warm >= RAMP + MEASURE && times.length >= FEWEST)) break;
       await pause();
     }
-    times.sort((a, b) => a - b);
-    const ms = times[times.length >> 1] ?? best;
+    // Other work, such as decoding sounds, only makes frames slower. So the faster ones say more about the graphics chip.
+    times.sort((x, y) => x - y);
+    const ms = times[Math.floor(times.length * 0.3)] ?? performance.now() - start;
     const [preset] = LIMITS.find(([, limit]) => ms <= limit);
     this.#set(settings, preset);
     write(preset);
