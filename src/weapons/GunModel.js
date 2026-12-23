@@ -4,10 +4,14 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addDetail } from './detail.js';
 import { createRedDot, createScope } from './optics.js';
 
 const ROOT = 'weapons/';
-const SILENT = 0.94; // Clear, slightly soft reflections: the environment is blurred already.
+const SILENT = 0.85; // Dark finishes keep their colour under a bright sky.
+const CLOTH = new Set(['glove', 'sleeve']);
+/** How often the fine grain tile repeats over each texture set, about once per 20 mm of surface. */
+const GRAIN = { carbine: 34, red_dot: 10, scope: 18, polymag: 22, rail: 8, pistol: 18, glove: 13, sleeve: 17, smg_main: 28, smg_mag: 14, shotgun_main: 32, marksman_main: 38, marksman_mag: 14 };
 
 /**
  * A magnifying scope shows the world through its whole eyepiece, never the inside of its own tube or the barrel.
@@ -35,8 +39,9 @@ export async function loadMaterial(assets, stem, options = {}) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.tunnelOpen = TUNNEL.open; shader.uniforms.tunnelWindow = TUNNEL.window;
     shader.fragmentShader = `uniform float tunnelOpen; uniform vec4 tunnelWindow;\n${shader.fragmentShader.replace('#include <clipping_planes_fragment>', TUNNEL_CUT)}`;
+    if (GRAIN[stem]) addDetail(shader, CLOTH.has(stem) ? 'glove' : 'gun', GRAIN[stem]);
   };
-  material.customProgramCacheKey = () => 'weapon-tunnel';
+  material.customProgramCacheKey = () => `weapon-${!GRAIN[stem] ? 'plain' : CLOTH.has(stem) ? 'glove' : 'gun'}`;
   return material;
 }
 
@@ -117,7 +122,7 @@ class GunSurface {
       for (const name of names) gun.parts[name]?.traverse((o) => { if (o.isMesh && !o.material.isShaderMaterial) { const g = new THREE.BufferGeometry(); g.setAttribute('position', o.geometry.attributes.position.clone()); g.setIndex(o.geometry.index.clone()); list.push(g); } });
       return list.length ? new MeshBVH(mergeGeometries(list.map((g) => g.toNonIndexed()))) : null;
     };
-    this.trees = { frame: pick(['body', 'bolt', 'pump']), magazine: pick(['magazine']) };
+    this.trees = { frame: pick(['body', 'bolt', 'handle', 'pump']), magazine: pick(['magazine']) };
     this.mirror = 1; this.which = 'frame';
   }
 

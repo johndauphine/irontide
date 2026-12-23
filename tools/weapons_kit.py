@@ -24,7 +24,7 @@ import weapons_texlib as tx  # noqa: E402
 from weapons_glb import write_static_glb  # noqa: E402
 
 LOG = logging.getLogger("weapons_kit")
-POLYMER, ANODISED, STEEL, BRASS, RUBBER, EARTH, RED, WHITE = range(8)
+POLYMER, ANODISED, STEEL, BRASS, RUBBER, EARTH, RED, WHITE, COAT, PHOSPHATE = range(10)
 
 
 # ---------------------------------------------------------------- modelling helpers
@@ -86,6 +86,59 @@ def lathe(sections, material, centre=(0, 0), axis="z", count=48, closed=False, b
         bm.faces.new(rings[0])
         bm.faces.new(rings[-1][::-1])
     return finish(bm, material, bevel, 2, 35)
+
+
+def extrude(section, z0, z1, material, bevel=0.0008, segments=2, mirror=True):
+    """Extrude a front-view outline of (x, y) points along the bore. `mirror` takes the right half, bottom to top."""
+    if mirror:
+        section = list(section) + [(-x, y) for x, y in reversed(section)]
+    bm = bmesh.new()
+    a, b = ([bm.verts.new((x, y, z)) for x, y in section] for z in (z0, z1))
+    bm.faces.new(a)
+    bm.faces.new(b[::-1])
+    for i in range(len(section)):
+        j = (i + 1) % len(section)
+        bm.faces.new((a[i], b[i], b[j], a[j]))
+    return finish(bm, material, bevel, segments)
+
+
+def loft(sections, material, bevel=0.0):
+    """Join closed rings of 3D points, first to last and back to the first: a hollow frame."""
+    bm = bmesh.new()
+    rings = [[bm.verts.new(p) for p in ring] for ring in sections]
+    for a, b in zip(rings, rings[1:] + rings[:1]):
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    return finish(bm, material, bevel, 2, 35)
+
+
+def rounded(half_width, half_height, radius, y, z, steps=6):
+    """Ring of points on a rounded rectangle."""
+    ring = []
+    for quarter, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+        for k in range(steps + 1):
+            angle = math.radians(90 * (quarter + k / steps))
+            ring.append((sx * (half_width - radius) + radius * math.cos(angle), y + sy * (half_height - radius) + radius * math.sin(angle), z))
+    return ring
+
+
+def dense(objects, density):
+    """Share of texture resolution. Parts far from the eye or hidden inside others take less."""
+    for obj in objects:
+        obj["density"] = density
+    return objects
+
+
+def soften(obj, after=0.0006):
+    """Round the edges now, before small cuts would limit the bevel. Later cuts get their own fine edge."""
+    bpy.context.view_layer.objects.active = obj
+    modifier = obj.modifiers.new("round", "BEVEL")
+    modifier.width, modifier.segments = obj["bevel"], obj["segments"]
+    modifier.limit_method, modifier.angle_limit = "ANGLE", math.radians(20)
+    bpy.ops.object.modifier_apply(modifier="round")
+    obj["bevel"], obj["segments"] = after, 2
+    return obj
 
 
 def cut(obj, *cutters):
@@ -170,22 +223,29 @@ def rail_mount(length, base_y, top_y, width=0.021):
 
 
 def red_dot():
-    """Micro tube sight. The optical axis is y = 0.040 above the rail top at y = 0."""
-    axis = 0.0400
-    tube = lathe([(0.0300, 0.0146), (0.0300, 0.0176), (0.0285, 0.0184), (0.0225, 0.0184), (0.0215, 0.0172), (0.0170, 0.0170), (-0.0190, 0.0170), (-0.0200, 0.0186), (-0.0335, 0.0190), (-0.0350, 0.0182), (-0.0350, 0.0154),
-                  (-0.0300, 0.0150), (0.0260, 0.0142)], ANODISED, (0, axis), closed=True, count=64)
-    ribs = [lathe([(z, 0.0170), (z, 0.0179), (z - 0.0014, 0.0179), (z - 0.0014, 0.0170)], ANODISED, (0, axis), closed=True, count=48) for z in (0.0135, 0.0105, 0.0075)]
-    saddle = profile([(-0.0160, axis - 0.0220), (-0.0150, axis - 0.0100), (0.0150, axis - 0.0100), (0.0160, axis - 0.0220)], 0.0205, ANODISED, 0.0014)
-    cut(saddle, lathe([(-0.03, 0.0160), (0.03, 0.0160)], ANODISED, (0, axis), count=48))
-    housing = box((0.0085, 0.0215, 0.0225), (0.0190, axis + 0.0005, -0.0035), ANODISED, 0.0022, 3)
-    dial = lathe([(0.0225, 0.0098), (0.0290, 0.0098), (0.0296, 0.0088), (0.0296, 0.0)], ANODISED, (axis + 0.0005, -0.0035), axis="x", count=48, flutes=16, flute_depth=0.0007, flute_range=(0.0226, 0.0291))
-    turret = lathe([(axis + 0.0160, 0.0074), (axis + 0.0215, 0.0074), (axis + 0.0235, 0.0066), (axis + 0.0235, 0.0)], ANODISED, (0, -0.0035), axis="y", count=48, flutes=14, flute_depth=0.0006, flute_range=(axis + 0.016, axis + 0.0216))
-    slot = box((0.0018, 0.003, 0.0098), (0, axis + 0.0236, -0.0035), ANODISED, 0)
-    cut(turret, slot)
-    left = lathe([(-0.0165, 0.0060), (-0.0205, 0.0060), (-0.0212, 0.0052), (-0.0212, 0.0)], ANODISED, (axis, -0.0035), axis="x", count=32)
-    screws = [lathe([(0.0232, 0.0016), (0.0238, 0.0016), (0.0239, 0.0012)], STEEL, (axis + y, z), axis="x", count=12) for y in (-0.0085, 0.0090) for z in (0.0055, -0.0125)]
-    emitter = box((0.0050, 0.0030, 0.0060), (0, axis - 0.0135, 0.0180), ANODISED, 0.0006)
-    return {"body": [tube, *ribs, saddle, housing, dial, turret, left, *screws, emitter, *rail_mount(0.036, 0.0000, axis - 0.0195)]}
+    """Enclosed reflex sight with a wide window. The optical axis is y = 0.044 above the rail top at y = 0.
+
+    The housing widens toward the muzzle along the lines of sight, so the aiming eye sees a thin rim and no inner wall.
+    """
+    axis, rim = 0.0440, 0.0019
+    w0, h0, w1, h1, back, front = 0.0170, 0.0138, 0.0194, 0.0158, 0.0100, -0.0110
+    frame = loft([rounded(w0, h0, 0.0040, axis, back), rounded(w0 + rim * 0.7, h0 + rim * 0.7, 0.0050, axis, back + 0.0003), rounded(w0 + rim, h0 + rim, 0.0055, axis, back - 0.0012), rounded(w0 + rim + 0.0004, h0 + rim + 0.0003, 0.0055, axis, back - 0.0060),
+                  rounded(w1 + rim, h1 + rim, 0.0060, axis, front + 0.0040), rounded(w1 + rim, h1 + rim, 0.0060, axis, front + 0.0010), rounded(w1 + rim * 0.6, h1 + rim * 0.6, 0.0054, axis, front - 0.0003), rounded(w1, h1, 0.0048, axis, front)], ANODISED)
+    hood = profile([(front - 0.0045, axis + h1 + rim + 0.0004), (front - 0.0040, axis + h1 + 0.0002), (0.0030, axis + h1 - 0.0004 + 0.0006), (0.0050, axis + h0 + rim + 0.0006), (-0.0010, axis + h1 + rim + 0.0010)], 0.0240, ANODISED, 0.0006)
+    # The electronics sit low, inside the outline of the slim riser.
+    deck = profile([(0.0150, axis - h0 - 0.0068), (0.0150, axis - h0 - 0.0026), (0.0118, axis - h0 - 0.0012), (-0.0100, axis - h1 - 0.0016), (-0.0190, axis - h1 - 0.0020), (-0.0215, axis - h1 - 0.0046), (-0.0215, axis - h0 - 0.0068)], 0.0250, ANODISED, 0.0012, 3)
+    cut(deck, *[box((0.0040, 0.0012, 0.0200), (side * 0.0135, axis - h0 - 0.0045, -0.0030), ANODISED, 0) for side in (-1, 1)])
+    battery = lathe([(0.0118, 0.0058), (0.0148, 0.0058), (0.0154, 0.0050), (0.0154, 0.0)], ANODISED, (axis - h0 - 0.0072, -0.0080), axis="x", count=40, flutes=14, flute_depth=0.0005, flute_range=(0.0119, 0.0149))
+    slot = box((0.0020, 0.0012, 0.0080), (0.0154, axis - h0 - 0.0072, -0.0080), ANODISED, 0)
+    cut(battery, slot)
+    buttons = [box((0.0016, 0.0042, 0.0058), (-0.0128, axis - h0 - 0.0040, z), RUBBER, 0.0006) for z in (0.0060, -0.0030, -0.0120)]
+    screws = [lathe([(axis - h0 - 0.0016, 0.0), (axis - h0 - 0.0009, 0.0014)], PHOSPHATE, (x, 0.0125), axis="y", count=12) for x in (-0.0085, 0.0085)]
+    riser = profile([(0.0145, axis - h0 - 0.0060), (0.0100, 0.0135), (0.0165, 0.0060), (0.0180, -0.0030), (-0.0230, -0.0030), (-0.0215, 0.0060), (-0.0150, 0.0135), (-0.0195, axis - h0 - 0.0060)], 0.0136, ANODISED, 0.0010)
+    cut(riser, profile([(0.0070, 0.0075), (0.0040, 0.0150), (0.0075, 0.0200), (-0.0125, 0.0200), (-0.0090, 0.0150), (-0.0120, 0.0075)], 0.05, ANODISED, 0.0015))
+    clamps = [box((0.0052, 0.0082, 0.0370), (side * 0.0112, 0.0014, -0.0025), ANODISED, 0.0013) for side in (-1, 1)]
+    bolts = [lathe([(0.0135, 0.0042), (0.0168, 0.0042), (0.0174, 0.0034), (0.0174, 0.0)], PHOSPHATE, (0.0018, z), axis="x", count=6) for z in (0.0080, -0.0130)]
+    lever = profile([(0.0135, 0.0040), (0.0120, 0.0062), (-0.0100, 0.0060), (-0.0130, 0.0030), (-0.0110, -0.0015), (0.0110, -0.0010)], 0.0026, ANODISED, 0.0008, 2, -0.0152)
+    return {"body": [frame, hood, deck, battery, *buttons, *screws, riser, *clamps, *bolts, lever]}
 
 
 def scope():
@@ -256,7 +316,13 @@ def rail():
     return {"body": [base]}
 
 
-ASSETS = {"rail": (rail, 512), "pistol": (pistol, 2048), "red_dot": (red_dot, 2048), "scope": (scope, 2048), "polymag": (magazine, 1024), "shell": (shell, 256)}
+def carbine():
+    """The rifle lives in its own file."""
+    from weapons_carbine import build
+    return build()
+
+
+ASSETS = {"carbine": (carbine, 2048), "rail": (rail, 512), "pistol": (pistol, 2048), "red_dot": (red_dot, 2048), "scope": (scope, 2048), "polymag": (magazine, 1024), "shell": (shell, 256)}
 
 
 # ---------------------------------------------------------------- baking and painting
@@ -273,6 +339,8 @@ def assemble(nodes):
                 modifier.use_clamp_overlap = True
                 bpy.ops.object.modifier_apply(modifier="bevel")
             mesh = obj.data
+            layer = mesh.attributes.new("density", "FLOAT", "FACE")
+            layer.data.foreach_set("value", [obj.get("density", 1.0)] * len(mesh.polygons))
             for name, value in (("node", index), ("mat", obj["mat"])):
                 layer = mesh.attributes.new(name, "INT", "FACE")
                 layer.data.foreach_set("value", [value] * len(mesh.polygons))
@@ -295,8 +363,21 @@ def assemble(nodes):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.quads_convert_to_tris()
-    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.0015, area_weight=0.3, correct_aspect=False)
+    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.0015, area_weight=0.0, correct_aspect=False)
     bpy.ops.object.mode_set(mode="OBJECT")
+    mesh = obj.data
+    density = np.zeros(len(mesh.polygons))
+    mesh.attributes["density"].data.foreach_get("value", density)
+    if np.ptp(density) > 0:
+        layer = mesh.uv_layers.active.data
+        uv = np.zeros(len(mesh.loops) * 2)
+        layer.foreach_get("uv", uv)
+        layer.foreach_set("uv", (uv.reshape(-1, 2) * np.repeat(density, 3)[:, None]).ravel())
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=0.0015)
+        bpy.ops.object.mode_set(mode="OBJECT")
     return obj
 
 
@@ -340,9 +421,9 @@ def paint(name, size, p, n, mat, node, masks, metres):
     q[..., 0] -= np.round(node)
     occlusion = np.clip(masks[..., 0], 0, 1)
     edge = np.clip((1 - masks[..., 1]) * 1.9 - 0.25, 0, 1)
-    base, fine, grain = tx.fbm(q, 60, 4), tx.fbm(q, 520, 3), tx.fbm(q, 2600, 2)
+    base, fine, grain = tx.fbm(q, 60, 4), tx.fbm(q, 520, 3), tx.fbm(q, 1900, 2)
     tau = 2 * np.pi
-    height = grain * 0.000006
+    height = grain * 0.000003
     white = np.ones(p.shape)
     colour, rough, metal = white * 0.03, np.full(mat.shape, 0.6), np.zeros(mat.shape)
 
@@ -353,11 +434,14 @@ def paint(name, size, p, n, mat, node, masks, metres):
         rough, metal = np.where(mask, r, rough), np.where(mask, m, metal)
 
     put(POLYMER, np.array([0.022, 0.0225, 0.0235]) * (1 + 0.18 * base[..., None] + 0.10 * fine[..., None]), 0.60 + 0.08 * fine + 0.05 * base, 0.0)
-    put(ANODISED, np.array([0.030, 0.031, 0.033]) * (1 + 0.22 * base[..., None] + 0.10 * fine[..., None]), 0.46 + 0.10 * fine + 0.08 * base, 0.35)
+    put(ANODISED, np.array([0.0115, 0.0120, 0.0135]) * (1 + 0.14 * base[..., None] + 0.08 * fine[..., None]), 0.52 + 0.05 * fine + 0.05 * base, 0.35)
+    # Parkerised receiver: matt, faintly mottled and slightly green-grey, so it separates from the bluer anodised parts.
+    put(COAT, np.array([0.0140, 0.0143, 0.0142]) * (1 + 0.20 * base[..., None] + 0.12 * fine[..., None]), 0.61 + 0.06 * fine + 0.06 * base, 0.30)
+    put(PHOSPHATE, np.array([0.050, 0.050, 0.052]) * (1 + 0.2 * fine[..., None]), 0.44 + 0.08 * fine, 0.85)
     put(STEEL, np.array([0.24, 0.235, 0.225]) * (1 + 0.2 * fine[..., None]), 0.36 + 0.12 * fine, 1.0)
     put(BRASS, np.array([0.72, 0.46, 0.20]) * (1 + 0.15 * fine[..., None] + 0.15 * base[..., None]), 0.30 + 0.12 * fine, 1.0)
     put(RUBBER, np.array([0.016, 0.016, 0.0165]) * (1 + 0.2 * fine[..., None]), 0.82, 0.0)
-    put(EARTH, np.array([0.19, 0.145, 0.095]) * (1 + 0.16 * base[..., None]), 0.62, 0.0)
+    put(EARTH, np.array([0.082, 0.064, 0.043]) * (1 + 0.14 * base[..., None] + 0.06 * fine[..., None]), 0.63 + 0.06 * fine, 0.0)
     put(RED, np.array([0.33, 0.022, 0.016]) * (1 + 0.12 * fine[..., None]), 0.42, 0.0)
     put(WHITE, [0.45, 0.62, 0.42], 0.5, 0.0)
 
@@ -378,31 +462,57 @@ def paint(name, size, p, n, mat, node, masks, metres):
         on = body * tx.smooth(0.0112, 0.0117, np.abs(q[..., 0]))
         height += on * cells * 0.0003
         rough = rough + 0.1 * on
-    inner = {"red_dot": (0.0400, 0.0153), "scope": (0.0360, 0.0217)}.get(name)
+    inner = {"scope": (0.0360, 0.0217)}.get(name)
     if inner:
         # The inside of a sight is matt black against stray light.
         radius = np.hypot(q[..., 0], q[..., 1] - inner[0])
         outward = (q[..., 0] * n[..., 0] + (q[..., 1] - inner[0]) * n[..., 1]) / np.maximum(radius, 1e-5)
         dark = tx.smooth(inner[1] + 0.0004, inner[1], radius) * tx.smooth(0.2, -0.2, outward) * (np.abs(mat - RUBBER) > 0.5)
         colour, rough, metal = tx.mix(colour, white * 0.004, dark), tx.mix(rough, 0.95, dark), metal * (1 - dark)
+    if name == "red_dot":
+        inside = tx.smooth(0.0200, 0.0190, np.abs(q[..., 0])) * tx.smooth(0.0165, 0.0159, np.abs(q[..., 1] - 0.0440)) * tx.smooth(0.0101, 0.0098, q[..., 2]) * tx.smooth(-0.0112, -0.0109, q[..., 2])
+        toward = tx.smooth(0.1, -0.1, (q[..., 0] * n[..., 0] / 0.018 + (q[..., 1] - 0.0440) * n[..., 1] / 0.0145))
+        dark = inside * toward
+        colour, rough, metal = tx.mix(colour, white * 0.004, dark), tx.mix(rough, 0.95, dark), metal * (1 - dark)
+    if name == "carbine":
+        from weapons_carbine import markings
+        # Moulded stipple on the grip, inside a clean border that follows its slant.
+        along = q[..., 2] + q[..., 1] * 0.46 + 0.0035
+        zone = np.maximum(np.abs(along - 0.0055) - 0.0135, np.abs(q[..., 1] + 0.0520) - 0.0300)
+        held = (np.abs(mat - EARTH) < 0.5) & (q[..., 1] < -0.012) & (q[..., 2] < 0.08)
+        cells = np.maximum(tx.fbm(q, 1000, 1), 0)
+        on = tx.smooth(0.0003, -0.0003, zone) * held
+        height += on * cells * 0.0005 - tx.smooth(0.0005, 0.0002, np.abs(zone)) * held * 0.0003
+        colour = colour * (1 - 0.30 * on * tx.smooth(0.12, 0.0, cells) - 0.35 * held * tx.smooth(0.0005, 0.0002, np.abs(zone)))[..., None]
+        rough = rough + 0.12 * on
+        paint_mask, engraved = markings(q, n)
+        height -= engraved * 0.00022
+        colour = tx.mix(colour, np.array([0.34, 0.33, 0.30]) * white, paint_mask * tx.smooth(-0.75, -0.25, fine + base) * 0.8)
+        rough, metal = tx.mix(rough, 0.75, paint_mask), metal * (1 - paint_mask)
     # Machining lines on metal, moulding grain on polymer.
-    metallic = (np.abs(mat - ANODISED) < 0.5) | (np.abs(mat - STEEL) < 0.5)
+    coated = (np.abs(mat - ANODISED) < 0.5) | (np.abs(mat - COAT) < 0.5)
+    metallic = coated | (np.abs(mat - STEEL) < 0.5) | (np.abs(mat - PHOSPHATE) < 0.5)
+    moulded = (np.abs(mat - POLYMER) < 0.5) | (np.abs(mat - EARTH) < 0.5)
     brushed = tx.noise(q * np.array([1.0, 1.0, 0.03]), 3200)
-    height += metallic * brushed * 0.0000035
-    height += (np.abs(mat - POLYMER) < 0.5) * tx.fbm(q, 1700, 2) * 0.000014
+    height += metallic * brushed * 0.0000020
+    height += moulded * tx.fbm(q, 1700, 2) * 0.000008
 
     # Handling wear: bare metal on worn edges, sheen on touched faces, dust in corners.
     broken = tx.smooth(-0.25, 0.45, fine + base * 0.9)
-    worn = np.clip(edge * broken * 1.3, 0, 1) * (np.abs(mat - ANODISED) < 0.5)
-    scratch = tx.smooth(0.62, 0.70, np.abs(tx.noise(q * np.array([1.0, 1.0, 0.10]) + tx.noise(q, 30)[..., None] * 0.002, 900))) * tx.smooth(0.1, 0.5, base) * (np.abs(mat - ANODISED) < 0.5)
-    worn = np.clip(worn + scratch * 0.5, 0, 1)
-    colour = tx.mix(colour, white * np.array([0.27, 0.26, 0.245]), worn * 0.85)
+    edge = edge * tx.smooth(0.45, 0.8, occlusion)  # Wear needs contact, so nothing rubs inside a recess.
+    if name == "red_dot":
+        edge = edge * tx.smooth(0.0425, 0.0445, np.hypot(q[..., 0], (q[..., 1] - 0.0440) * 1.25) * 2)
+    broken = broken * tx.smooth(-0.55, 0.35, tx.fbm(q, 24, 2))  # Whole regions stay fresh, handled ones are worn.
+    worn = np.clip(edge * broken * 1.2, 0, 1) * coated
+    scratch = tx.smooth(0.62, 0.70, np.abs(tx.noise(q * np.array([1.0, 1.0, 0.10]) + tx.noise(q, 30)[..., None] * 0.002, 900))) * tx.smooth(0.2, 0.6, base) * coated
+    worn = np.clip(worn + scratch * 0.35, 0, 1)
+    colour = tx.mix(colour, white * np.array([0.20, 0.195, 0.185]), worn * 0.8)
     rough, metal = tx.mix(rough, 0.34, worn), tx.mix(metal, 1.0, worn)
-    rub = edge * broken * ((np.abs(mat - POLYMER) < 0.5) | (np.abs(mat - RUBBER) < 0.5))
-    colour = tx.mix(colour, white * np.array([0.075, 0.074, 0.070]), rub * 0.7)
+    rub = edge * broken * (moulded | (np.abs(mat - RUBBER) < 0.5))
+    colour = tx.mix(colour, colour * 1.5 + 0.012, rub * 0.7)
     dust = tx.smooth(0.85, 0.35, occlusion) * tx.smooth(-0.5, 0.5, base + fine) * 0.42
-    colour = tx.mix(colour, white * np.array([0.14, 0.115, 0.085]), dust * (np.abs(mat - WHITE) > 0.5) * 0.6)
-    rough, metal = np.clip(rough + dust * 0.35, 0.18, 1), metal * (1 - dust * 0.7)
+    colour = tx.mix(colour, white * np.array([0.075, 0.064, 0.050]), dust * (np.abs(mat - WHITE) > 0.5) * 0.45)
+    rough = np.clip(rough + dust * 0.3, 0.18, 1)
     prints = tx.smooth(0.15, 0.5, tx.fbm(q, 130, 3))
     rough = np.clip(rough - prints * 0.07 * (1 - dust), 0.16, 1)
     return height, colour, np.stack([occlusion, rough, np.clip(metal, 0, 1)], -1)
@@ -452,6 +562,7 @@ def main() -> int:
     parser.add_argument("--only", help="comma-separated asset names")
     parser.add_argument("--draft", action="store_true", help="small textures without the bake, to check shapes")
     args = parser.parse_args()
+    sys.modules.setdefault("weapons_kit", sys.modules[__name__])  # The rifle imports these helpers back.
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args.out.mkdir(parents=True, exist_ok=True)
     for name, (build, size) in ASSETS.items():

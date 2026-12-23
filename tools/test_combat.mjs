@@ -25,7 +25,7 @@ const step = 1 / 60;
 function target(z, look = 'rifleman') {
   const data = readFileSync(new URL(`../public/assets/enemies/${look}.bin`, import.meta.url));
   const header = JSON.parse(data.subarray(4, 4 + data.readUInt32LE(0)));
-  const skeleton = new SoldierSkeleton(new RestSkeleton(header.bones));
+  const skeleton = new SoldierSkeleton(new RestSkeleton(header.bones, header.hands));
   return {
     position: new Vector3(0, 0, z), alive: true, scale: TYPES[look].scale ?? 1,
     rig: { skeleton, hipYaw: 0 }, wounds: [], hit(wound) { this.wounds.push(wound); },

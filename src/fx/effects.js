@@ -38,7 +38,7 @@ export function muzzle(fx, { position, direction, view = false, scale = 1, suppr
     pool.emit(p);
   }
   p = pool.next('sprites').at(_p.copy(position).addScaledVector(_d, 0.05));
-  p.frame = 0; p.color([5.5, 3.1, 1.25], power); p.size = 0.24 * strength; p.grow = 0.30 * strength; p.life = 0.05; p.fadeIn = 0; p.fadeOut = 0.1; p.soft = 0.2;
+  p.frame = 0; p.color([2.2, 1.15, 0.42], power); p.size = 0.13 * strength; p.grow = 0.17 * strength; p.life = 0.05; p.fadeIn = 0; p.fadeOut = 0.1; p.soft = 0.2;
   pool.emit(p);
 
   if (!suppressed) for (let i = 2 + pick(4); i > 0; i -= 1) {
@@ -120,12 +120,12 @@ export function explosion(fx, position, radius = 6) {
   _world.set(position.x, ground, position.z);
   if (floor) fx.decals.add('scorch', floor.point, floor.normal, 1.75 * s, { relief: 0.02 });
 
-  // Flash: one or two frames of white that the bloom spreads.
+  // Flash: one or two frames of white. Keep it small and the lights modest, or the picture clips and hides the fire.
   let p = pool.next('sprites').at(_p.copy(_world).addScaledVector(UP, 0.7 * s));
-  p.frame = 0; p.color([34, 23, 13]); p.size = 2.2 * s; p.grow = 3.0 * s; p.life = 0.07; p.fadeIn = 0; p.fadeOut = 0.1; p.soft = 1.2;
+  p.frame = 0; p.color([13, 8.2, 4.2]); p.size = 1.3 * s; p.grow = 1.8 * s; p.life = 0.05; p.fadeIn = 0; p.fadeOut = 0.1; p.soft = 1.2;
   pool.emit(p);
-  fx.light(_p.copy(_world).addScaledVector(UP, 1.1 * s), 0xffb070, 420 * s, 0.22);
-  fx.light(_p.addScaledVector(UP, 0.8), 0xff7a30, 90 * s, 0.6);
+  fx.light(_p.copy(_world).addScaledVector(UP, 1.1 * s), 0xffb070, 130 * s, 0.20);
+  fx.light(_p.addScaledVector(UP, 0.8), 0xff7a30, 26 * s, 0.6);
 
   // Fireball: the simulated burst, layered at different sizes, angles and ages.
   for (let i = 0; i < 4; i += 1) {
@@ -134,11 +134,15 @@ export function explosion(fx, position, radius = 6) {
     p = pool.next('explosion').at(_p.copy(_world).add(_v));
     p.vx = _v.x * 1.2; p.vz = _v.z * 1.2; p.drag = 2.5;
     p.angle = lead ? 0 : random(-0.45, 0.45); p.anchor = 0.93; p.size = big * 0.72; p.grow = big; p.ease = 0.3;
-    p.color([0.105, 0.092, 0.080]); p.opacity = 1; p.heat = random(8, 12); p.life = random(1.5, 2.1); p.play = 0.625;
+    p.color([0.070, 0.062, 0.055]); p.opacity = 1; p.heat = lead ? 3.4 : random(2.2, 3.2); p.life = random(1.5, 2.1); p.play = 0.625;
     p.fadeIn = 0; p.fadeOut = 0.45; p.soft = 0.7;
     pool.emit(p);
   }
-  // Clods and grit shot upward.
+  // The crown of earth around the blast, then single clods and grit shot upward.
+  p = pool.next('burst').at(_world).move(UP);
+  p.mode = MODE.AXIS; p.color(dust, 0.45); p.opacity = 1; p.anchor = 0.86; p.size = 2.1 * s; p.grow = 3.9 * s; p.ease = 0.32; p.aspect = 1;
+  p.life = 1.15; p.play = 0.7; p.fadeIn = 0; p.fadeOut = 0.45; p.soft = 0.3;
+  pool.emit(p);
   for (let i = 0; i < 5; i += 1) {
     p = pool.next('dirt').at(_world).move(_v.set(random(-0.75, 0.75), 1, random(-0.75, 0.75)).normalize());
     p.mode = MODE.AXIS; p.color(dust, 0.55); p.opacity = 1; p.anchor = 0.8; p.size = random(1.2, 1.7) * s; p.grow = random(2.2, 3.4) * s; p.ease = 0.35; p.aspect = random(1, 1.35);
@@ -163,8 +167,8 @@ export function explosion(fx, position, radius = 6) {
     const h = i / column, shade = random(0.6, 1);
     p = pool.next('billow').at(_world); p.x += random(-0.6, 0.6) * s; p.z += random(-0.6, 0.6) * s; p.y += (0.4 + h * 1.6) * s;
     p.vx = fx.wind.x * 0.8 + random(-0.4, 0.4); p.vz = fx.wind.z * 0.8 + random(-0.4, 0.4); p.vy = (0.8 + h * 3.2) * s;
-    const dark = 0.35 + 0.65 * h;
-    p.color([dust[0] * (1 - dark) + 0.10 * dark, dust[1] * (1 - dark) + 0.092 * dark, dust[2] * (1 - dark) + 0.085 * dark], shade);
+    const dark = 0.62 + 0.38 * h; // Soot, with some dust of the ground in the lower part.
+    p.color([dust[0] * (1 - dark) + 0.062 * dark, dust[1] * (1 - dark) + 0.058 * dark, dust[2] * (1 - dark) + 0.055 * dark], shade);
     p.opacity = random(0.6, 0.9); p.drag = 1.1; p.gravity = 0.16; p.size = random(0.7, 1.1) * s; p.grow = random(1.9, 3.1) * s; p.ease = 0.5; p.swirl = 0.14;
     p.ground = ground; p.life = random(4.5, 9.5); p.play = 0.8; p.spin = random(-0.16, 0.16); p.fadeIn = 0.06; p.fadeOut = 0.25; p.soft = 0.9; p.delay = 0.10 + 0.25 * Math.random();
     pool.emit(p);

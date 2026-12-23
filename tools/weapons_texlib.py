@@ -66,11 +66,13 @@ def normal_map(height: np.ndarray, metres_per_texel: np.ndarray | float, strengt
 
 _RNG = np.random.default_rng(7)
 _LATTICE = _RNG.random((64, 64, 64)).astype(np.float32) * 2 - 1
+# The lattice is turned away from the axes. Gun surfaces lie along the axes, where an unturned lattice shows as a woven grid.
+_TURN = np.linalg.qr(np.random.default_rng(3).normal(size=(3, 3)))[0].astype(np.float32)
 
 
 def noise(p: np.ndarray, frequency: float) -> np.ndarray:
     """Tri-linear value noise in 3D with smooth interpolation, -1..1."""
-    q = p * frequency + 100.0
+    q = (p @ _TURN) * frequency + 100.0
     i = np.floor(q).astype(np.int32)
     f = q - i
     f = f * f * (3 - 2 * f)

@@ -8,7 +8,8 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createLogger } from '../core/logger.js';
 import { MotionLibrary, Pose } from './motion.js';
-import { B, BONE_COUNT, RestSkeleton } from './skeleton.js';
+import GRIPS from './grips.json' with { type: 'json' };
+import { B, BODY_BONES, RestSkeleton } from './skeleton.js';
 
 const log = createLogger('enemies');
 const ROOT = './assets/enemies/';
@@ -24,15 +25,66 @@ function describeSupport() {
   return { isWebGPURenderer: false, extensions: { has: (name) => find(name) !== null, get: (name) => context?.getExtension(find(name) ?? name) } };
 }
 
+/** Side of the tile of cloth in the detail map, in texels, and the threads across it. */
+const CLOTH = 128, THREADS = 32;
+
 /**
- * A little more bounced light on the soldiers, strongest along their outline. Real men in shade are hard to see
- * against a dark wall, and a player who is shot by a shadow feels cheated. It scales with the light of the place.
+ * Ripstop cloth that repeats over all fabric: red and green hold the slope, blue the shade of the threads.
+ * The painted maps have about one texel per millimetre, which is too coarse for a weave seen from two metres.
  */
-function liftFromBackground(material) {
+function clothTexture() {
+  const height = new Float32Array(CLOTH * CLOTH), data = new Uint8Array(CLOTH * CLOTH * 4);
+  let seed = 7;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const warp = Array.from({ length: THREADS }, random), weft = Array.from({ length: THREADS }, random);
+  const pitch = CLOTH / THREADS;
+  for (let y = 0; y < CLOTH; y += 1) {
+    for (let x = 0; x < CLOTH; x += 1) {
+      const a = Math.floor(x / pitch), b = Math.floor(y / pitch);
+      const over = (a + b) % 2 === 0; // Plain weave, with a thick thread every eighth.
+      const across = Math.sin(((x + 0.5) % pitch) / pitch * Math.PI), along = Math.sin(((y + 0.5) % pitch) / pitch * Math.PI);
+      const rib = Math.max(a % 8 === 0 ? 1 : 0, b % 8 === 0 ? 1 : 0);
+      height[y * CLOTH + x] = (over ? across * (0.75 + warp[a] * 0.5) : along * (0.75 + weft[b] * 0.5)) + rib * 1.1 + random() * 0.25;
+    }
+  }
+  const at = (x, y) => height[((y + CLOTH) % CLOTH) * CLOTH + ((x + CLOTH) % CLOTH)];
+  for (let y = 0; y < CLOTH; y += 1) {
+    for (let x = 0; x < CLOTH; x += 1) {
+      const i = (y * CLOTH + x) * 4;
+      data[i] = 128 + 42 * (at(x - 1, y) - at(x + 1, y)); data[i + 1] = 128 + 42 * (at(x, y - 1) - at(x, y + 1));
+      data[i + 2] = Math.min(255, 128 + 62 * (at(x, y) - 0.95)); data[i + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, CLOTH, CLOTH, THREE.RGBAFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true; texture.anisotropy = 4; texture.needsUpdate = true;
+  return texture;
+}
+let cloth = null;
+/** Repeats of the cloth tile over the body map and the gear atlas, for squares of about five millimetres. */
+const CLOTH_REPEAT = { 'soldier-body': 58, 'soldier-gear': 30 };
+
+/**
+ * Cloth detail on rough surfaces, and a little more bounced light on the soldiers, strongest along their outline.
+ * Real men in shade are hard to see against a dark wall, and a player who is shot by a shadow feels cheated. The
+ * lift scales with the light of the place, and it looks like the fuzz of worn cotton.
+ */
+function dressMaterial(material) {
+  cloth ??= clothTexture();
+  const repeat = { value: CLOTH_REPEAT[material.name] };
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.clothMap = { value: cloth }; shader.uniforms.clothRepeat = repeat;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', 'uniform sampler2D clothMap;\nuniform float clothRepeat;\n#include <common>')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      vec3 clothTexel = texture2D( clothMap, vMapUv * clothRepeat ).xyz - 0.5;
+      float clothAmount = smoothstep( 0.76, 0.84, roughnessFactor );
+      diffuseColor.rgb *= 1.0 + clothTexel.z * 0.85 * clothAmount;`)
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('normal = normalize( tbn * mapN );', 'mapN.xy += clothTexel.xy * 1.5 * clothAmount;\n\tnormal = normalize( tbn * mapN );'));
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float soldierEdge = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
-      outgoingLight += reflectedLight.indirectDiffuse * ( 0.55 + 5.0 * soldierEdge * soldierEdge * soldierEdge );
+      outgoingLight += reflectedLight.indirectDiffuse * ( 0.40 + 2.6 * soldierEdge * soldierEdge * soldierEdge );
       #include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => 'soldier';
@@ -61,7 +113,7 @@ export class SoldierAssets {
       Promise.all(GUNS.map((gun) => model(`gun_${gun}`))),
     ]);
     LOOKS.forEach((look, i) => { this.looks[look].materials = this.#materials(maps[i].scene); });
-    GUNS.forEach((gun, i) => { this.guns[gun] = this.#gun(guns[i].scene); });
+    GUNS.forEach((gun, i) => { this.guns[gun] = this.#gun(guns[i].scene); this.guns[gun].grips = this.#grips(GRIPS[gun]); });
     ktx2.dispose();
     this.#motion(motions);
     log.info('soldiers loaded');
@@ -84,7 +136,7 @@ export class SoldierAssets {
         map.offset.set(0, 0); map.repeat.set(1, 1); // gltfpack adds a transform for its own quantised quads.
       }
       mesh.geometry.dispose();
-      return liftFromBackground(material);
+      return dressMaterial(material);
     });
   }
 
@@ -93,7 +145,7 @@ export class SoldierAssets {
     const entry = this.looks[look];
     entry.shades ??= new Map([[0xffffff, entry.materials]]);
     if (!entry.shades.has(colour)) {
-      entry.shades.set(colour, entry.materials.map((source) => { const copy = liftFromBackground(source.clone()); copy.color.setHex(colour); return copy; }));
+      entry.shades.set(colour, entry.materials.map((source) => { const copy = dressMaterial(source.clone()); copy.color.setHex(colour); return copy; }));
     }
     return entry.shades.get(colour);
   }
@@ -118,7 +170,20 @@ export class SoldierAssets {
     return parts;
   }
 
-  /** Levels of detail are different index ranges over the same vertex buffers. */
+  /** Hand placement in gun space, and finger rotations moved from hand space to the unrotated bones of the skeleton. */
+  #grips(grips) {
+    const { hands } = this.looks.rifleman.rest;
+    return Object.fromEntries(Object.entries(grips).map(([name, { wrist, hand, fingers }]) => {
+      const rest = hands[name === 'right' ? 'R' : 'L'], back = rest.clone().invert();
+      const list = Array.from({ length: fingers.length / 4 }, (_, i) => new THREE.Quaternion().fromArray(fingers, i * 4).normalize().premultiply(rest).multiply(back));
+      return [name, { wrist: new THREE.Vector3(...wrist), hand: new THREE.Quaternion(...hand).normalize().multiply(back), fingers: list }];
+    }));
+  }
+
+  /**
+   * Levels of detail and versions are different index lists over the same vertex buffers. The file stores one run of
+   * indices per material and optional part (cap, helmet, pack), and a version joins the runs that it wears.
+   */
   #parse(buffer) {
     const length = new DataView(buffer).getUint32(0, true);
     const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
@@ -136,35 +201,32 @@ export class SoldierAssets {
       position: new THREE.BufferAttribute(position, 3), normal: attribute('normal', true), tangent: attribute('tangent', true), uv: attribute('uv', true),
       skinIndex: attribute('skinIndex', false), skinWeight: attribute('skinWeight', true), color: attribute('occlusion', true),
     };
-    const total = header.levels.reduce((sum, level) => sum + level.body + level.gear, 0);
-    const index = new Uint16Array(total);
-    let cursor = 0;
-    const ranges = header.levels.map((level) => {
-      index.set(new Uint16Array(buffer, base + level.offset, level.body + level.gear), cursor);
-      const range = { start: cursor, body: level.body, gear: level.gear };
-      cursor += level.body + level.gear;
-      return range;
-    });
-    const sharedIndex = new THREE.BufferAttribute(index, 1);
     const sphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35);
-    const levels = ranges.map((range) => {
+    const box = new THREE.Box3(new THREE.Vector3(-1.3, -0.4, -1.3), new THREE.Vector3(1.3, 2.3, 1.3));
+    const variants = header.variants.map((tags) => header.levels.map((runs) => {
+      const worn = runs.filter((run) => tags.includes(run.tag));
+      const index = new Uint16Array(worn.reduce((sum, run) => sum + run.count, 0));
+      const counts = [0, 0];
+      for (const run of worn) { // Runs are sorted by material.
+        index.set(new Uint16Array(buffer, base + run.offset, run.count), counts[0] + counts[1]);
+        counts[run.material] += run.count;
+      }
       const geometry = new THREE.BufferGeometry();
       for (const [name, value] of Object.entries(shared)) geometry.setAttribute(name, value);
-      geometry.setIndex(sharedIndex);
-      geometry.addGroup(range.start, range.body, 0);
-      geometry.addGroup(range.start + range.body, range.gear, 1);
-      geometry.boundingSphere = sphere;
-      geometry.boundingBox = new THREE.Box3(new THREE.Vector3(-1.3, -0.4, -1.3), new THREE.Vector3(1.3, 2.3, 1.3));
+      geometry.setIndex(new THREE.BufferAttribute(index, 1));
+      geometry.addGroup(0, counts[0], 0);
+      geometry.addGroup(counts[0], counts[1], 1);
+      geometry.boundingSphere = sphere; geometry.boundingBox = box;
       return geometry;
-    });
-    return { levels, ranges, rest: new RestSkeleton(header.bones), materials: null };
+    }));
+    return { variants, rest: new RestSkeleton(header.bones, header.hands), materials: null };
   }
 
   #motion(buffer) {
     const { rest } = this.looks.rifleman;
     this.motion = new MotionLibrary(buffer, rest.names);
-    const joints = Array.from({ length: BONE_COUNT }, () => new THREE.Vector3());
-    this.motion.alignPhases((pose = new Pose(BONE_COUNT)) => {
+    const joints = Array.from({ length: BODY_BONES }, () => new THREE.Vector3());
+    this.motion.alignPhases((pose = new Pose(BODY_BONES)) => {
       joints[0].copy(pose.pelvis);
       rest.forward(pose.rotation, joints);
       return joints[B.L_FOOT];

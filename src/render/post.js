@@ -1,10 +1,11 @@
 /**
  * Everything between the lit HDR image and the canvas.
  *
- *   scene (full, 32-bit HDR + depth)
+ *   scene (full, 32-bit HDR + depth, 4 samples)
  *     -> occlusion + light shafts (half) -> depth-aware blur (half)
  *     -> bloom chain (half to 1/64 and back to a quarter) -> exposure meter (1 pixel)
- *     -> composite (full): motion blur, depth of field, occlusion, shafts, bloom, exposure, tone curve, grade
+ *     -> depth of field of the gun (half, only while aiming)
+ *     -> composite (full): motion blur, focus layer, occlusion, shafts, bloom, exposure, tone curve, grade
  *     -> SMAA (3 passes, touches edges only) or FXAA inside the last pass
  *     -> finish (canvas size): sharpening, colour fringes, vignette, grain, damage effects
  */
@@ -30,6 +31,9 @@ float metres( float depth ) {
   if ( depth < GUN ) { depth /= GUN; return gunLens.x * gunLens.y / ( gunLens.y - depth * ( gunLens.y - gunLens.x ) ); }
   return lens.x * lens.y / ( lens.y - worldDepth( depth ) * ( lens.y - lens.x ) );
 }
+uniform vec2 focus; // aim 0..1, focus distance
+/** Blur radius of a part of the gun in pixels at 1080 lines. The world stays sharp while aiming. */
+float blurDisc( float z ) { return focus.x * 15.0 * smoothstep( 0.30, 0.07, z ); }
 float noise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
 `;
 
@@ -98,6 +102,45 @@ void main() {
     shaft *= 0.142857 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( side + ahead * pow( toward, 6.0 ) );
   }
   color = vec4( open, shaft, z, 1.0 );
+}`;
+
+/**
+ * Depth of field of the gun at half size. Finds the blurred parts around a pixel, spreads them over their own
+ * discs and stores colour times coverage, so that the layer fades out softly over the hands and the world.
+ */
+const NEAR = /* glsl */`
+${DEPTH}
+uniform sampler2D scene;
+uniform vec2 size;
+float disc( vec2 at ) { float d = textureLod( depthMap, at, 0.0 ).x; return d < GUN ? blurDisc( metres( d ) ) : 0.0; }
+vec2 turn( int i ) { float a = float( i ) * 2.399963; return vec2( cos( a ), sin( a ) ); }
+void main() {
+  vec2 unit = size.y / 1080.0 / size;
+  float own = disc( uv ), most = own, widest = focus.x * 15.0;
+  for ( int i = 0; i < 12; i ++ ) most = max( most, disc( uv + turn( i ) * sqrt( ( float( i ) + 0.7 ) / 12.0 ) * widest * unit ) );
+  color = vec4( 0.0 );
+  if ( most < 0.6 ) return;
+  vec3 front = textureLod( scene, uv, 0.0 ).rgb * step( 0.6, own ), back = vec3( 0.0 ); float hits = step( 0.6, own ), discs = own * hits, behind = 0.0;
+  for ( int i = 0; i < 28; i ++ ) {
+    float r = sqrt( ( float( i ) + 0.5 ) / 28.0 ) * most;
+    vec2 at = uv + turn( i ) * r * unit; float d = disc( at ); vec3 c = min( textureLod( scene, at, 0.0 ).rgb, vec3( 40.0 ) );
+    float w = clamp( d - r + 1.0, 0.0, 1.0 ) * step( 0.6, d ), b = 1.0 - smoothstep( 0.6, 2.0, d );
+    front += c * w; hits += w; discs += d * w; back += c * b; behind += b;
+  }
+  if ( hits < 0.01 ) return;
+  float mean = min( discs / hits / most, 1.0 ), cover = clamp( hits / ( 28.0 * mean * mean + 1.0 ) * 1.05, 0.0, 1.0 );
+  vec3 c = front / hits;
+  // Inside the silhouette the background would show through the soft edge. Fill it from outside.
+  if ( own > 0.6 ) { c = mix( behind > 0.5 ? back / behind : c, c, cover ); cover = 1.0; }
+  color = vec4( c * cover, cover );
+}`;
+
+/** Tent filter that joins the samples of the pass before into a smooth layer. */
+const TENT = /* glsl */`
+uniform sampler2D map;
+void main() {
+  vec2 t = 0.75 / vec2( textureSize( map, 0 ) );
+  color = 0.25 * ( textureLod( map, uv + t, 0.0 ) + textureLod( map, uv - t, 0.0 ) + textureLod( map, uv + vec2( t.x, - t.y ), 0.0 ) + textureLod( map, uv + vec2( - t.x, t.y ), 0.0 ) );
 }`;
 
 const SMOOTH = /* glsl */`
@@ -170,20 +213,12 @@ void main() { uv = position.xy * 0.5 + 0.5; exposure = texelFetch( meter, ivec2(
 const COMPOSITE = /* glsl */`
 flat in float exposure;
 ${DEPTH}
-uniform sampler2D scene, halfScene, bloom, extra, dirt;
+uniform sampler2D scene, halfScene, bloom, extra, dirt, near;
 uniform vec2 size;
 uniform vec4 use; // occlusion or shafts, bloom, motion blur, depth of field
 uniform vec3 sunColor;
 uniform mat4 reproject;
 uniform vec4 pulse; // flash, damage, blur, desaturate
-uniform vec2 focus; // aim 0..1, focus distance
-
-/** Radius of the blur disc in pixels at 1080 lines: near parts of the gun, and a little of the far distance. */
-float disc( float depth ) {
-  float z = metres( depth );
-  if ( depth < GUN ) return focus.x * 15.0 * smoothstep( 0.30, 0.07, z );
-  return focus.x * 1.7 * smoothstep( focus.y * 1.6 + 6.0, focus.y * 3.0 + 45.0, z );
-}
 
 /** Fitted ACES curve (Stephen Hill), after the usual change of primaries. */
 vec3 curve( vec3 c ) {
@@ -194,12 +229,12 @@ vec3 curve( vec3 c ) {
 
 vec3 grade( vec3 c ) {
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c = mix( vec3( l ), c, 0.98 );
+  c = mix( vec3( l ), c, 1.10 );
   // Teal-grey shadows against warm highlights, then a small lift: haze never leaves true black.
   float dark = 1.0 - smoothstep( 0.0, 0.42, l );
   float light = smoothstep( 0.35, 0.95, l );
-  c *= mix( vec3( 1.0 ), vec3( 0.95, 1.01, 1.05 ), dark );
-  c *= mix( vec3( 1.0 ), vec3( 1.03, 1.0, 0.94 ), light );
+  c *= mix( vec3( 1.0 ), vec3( 0.93, 1.0, 1.08 ), dark );
+  c *= mix( vec3( 1.0 ), vec3( 1.03, 1.0, 0.95 ), light );
   // Contrast around middle grey, in display space.
   vec3 s = c * c * ( 3.0 - 2.0 * c );
   c = mix( c, s, 0.34 );
@@ -209,8 +244,7 @@ vec3 grade( vec3 c ) {
 void main() {
   float depth = textureLod( depthMap, uv, 0.0 ).x;
   vec3 c = textureLod( scene, uv, 0.0 ).rgb;
-  float jitter = noise( gl_FragCoord.xy );
-  bool gun = depth < GUN;
+    bool gun = depth < GUN;
 
   if ( use.z > 0.0 && ! gun ) {
     vec4 was = reproject * vec4( uv * 2.0 - 1.0, worldDepth( depth ) * 2.0 - 1.0, 1.0 );
@@ -220,7 +254,7 @@ void main() {
       path *= min( 1.0, 0.028 * size.x / pixels );
       float weight = 1.0;
       for ( int i = 0; i < 7; i ++ ) {
-        vec2 at = uv + path * ( ( float( i ) + jitter ) / 7.0 - 0.5 );
+        vec2 at = uv + path * ( ( float( i ) + noise( gl_FragCoord.xy ) ) / 7.0 - 0.5 );
         if ( textureLod( depthMap, at, 0.0 ).x < GUN ) continue;
         c += textureLod( scene, at, 0.0 ).rgb; weight += 1.0;
       }
@@ -228,32 +262,15 @@ void main() {
     }
   }
 
-  float softness = pulse.z * 9.0;
-  if ( use.w > 0.0 || softness > 0.01 ) {
-    vec2 unit = size.y / 1080.0 / size;
-    float own = max( disc( depth ), softness );
-    float widest = max( focus.x * 15.0, softness );
-    // Most pixels are neither blurred nor close to the blurred gun. Four depth taps find those.
-    bool near = gun || softness > 0.01;
-    for ( int i = 0; i < 4 && ! near; i ++ ) near = textureLod( depthMap, uv + ( vec2( i & 1, i >> 1 ) * 2.0 - 1.0 ) * widest * 0.7 * unit, 0.0 ).x < GUN;
-    if ( near ) {
-      vec3 sum = c; float weight = 1.0;
-      for ( int i = 0; i < 18; i ++ ) {
-        float r = sqrt( ( float( i ) + jitter ) / 18.0 ) * widest;
-        float a = float( i ) * 2.399963 + jitter * 6.2831853;
-        vec2 at = uv + vec2( cos( a ), sin( a ) ) * r * unit;
-        float other = textureLod( depthMap, at, 0.0 ).x;
-        // A sample counts when its own blur reaches this pixel. A sharp sample only spreads into pixels that are blurred themselves.
-        float reach = max( disc( other ), softness );
-        if ( ! ( other < GUN && ! gun && reach < r ) ) reach = max( reach, other < GUN ? min( own, reach + 1.0 ) : own );
-        float w = clamp( reach - r + 1.0, 0.0, 1.0 );
-        sum += ( reach > 2.5 ? textureLod( halfScene, at, 0.0 ).rgb : textureLod( scene, at, 0.0 ).rgb ) * w; weight += w;
-      }
-      c = sum / weight;
-    } else if ( own > 0.4 ) {
-      vec2 o = own * unit * vec2( 0.92, 0.38 );
-      c = ( c + textureLod( scene, uv + o, 0.0 ).rgb + textureLod( scene, uv - o, 0.0 ).rgb + textureLod( scene, uv + vec2( - o.y * size.y / size.x, o.x * size.x / size.y ), 0.0 ).rgb + textureLod( scene, uv - vec2( - o.y * size.y / size.x, o.x * size.x / size.y ), 0.0 ).rgb ) * 0.2;
-    }
+  if ( use.w > 0.0 ) { // The blurred near parts of the gun lie over everything as a soft layer of their own.
+    vec4 soft = textureLod( near, uv, 0.0 );
+    float own = gun ? smoothstep( 0.8, 3.0, blurDisc( metres( depth ) ) ) : 0.0;
+    c = mix( c, soft.rgb / max( soft.a, 1e-3 ), max( min( soft.a, 1.0 ), own * step( 0.02, soft.a ) ) );
+  }
+  if ( pulse.z > 0.01 ) { // A blast blurs the whole picture for a moment.
+    vec2 r = pulse.z * 9.0 * size.y / 1080.0 / size; vec3 sum = textureLod( halfScene, uv, 0.0 ).rgb;
+    for ( int i = 0; i < 12; i ++ ) sum += textureLod( halfScene, uv + vec2( cos( float( i ) * 2.399963 ), sin( float( i ) * 2.399963 ) ) * sqrt( ( float( i ) + 1.0 ) / 12.0 ) * r, 0.0 ).rgb;
+    c = mix( c, sum / 13.0, smoothstep( 0.0, 0.12, pulse.z ) );
   }
 
   if ( use.x > 0.0 ) {
@@ -334,7 +351,8 @@ void main() {
     if ( impulse > 0.01 ) col = mix( col, mix( smoothEdges( uv ), mean, 0.27 ), impulse * 0.65 );
   }
   vec3 amount = sqrt( clamp( min( low, 1.0 - high ) / max( high, 1e-3 ), 0.0, 1.0 ) ) * - sharpness;
-  col = clamp( ( col + ( n + s + e + w ) * amount ) / ( 1.0 + 4.0 * amount ), 0.0, 1.0 );
+  // Never past the brightest and darkest neighbour: that would outline silhouettes with bright dots.
+  col = clamp( ( col + ( n + s + e + w ) * amount ) / ( 1.0 + 4.0 * amount ), low, high );
   if ( fringe > 0.0 && edge > 0.12 ) {
     vec2 shift = c * ( edge - 0.12 ) * fringe;
     float g = col.g;
@@ -380,16 +398,19 @@ export class PostChain {
     this.renderer = renderer;
     const white = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); white.needsUpdate = true;
     this.lens = new THREE.Vector4(); this.gunLens = new THREE.Vector2();
-    const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens };
+    this.focus = new THREE.Vector2(0, 20);
+    const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens, focus: this.focus };
     this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, ahead: 0.9, sunMap: null, gunTan: new THREE.Vector2() });
     this.occlusion.u.sunMatrix.value = shared.ironStaticMatrix.value;
     this.smooth = new Pass(SMOOTH, { map: null });
+    this.near = new Pass(NEAR, { ...depth, scene: null, size: new THREE.Vector2() });
+    this.tent = new Pass(TENT, { map: null });
     this.down = new Pass(DOWN, { map: null, texel: new THREE.Vector2(), first: false });
     this.up = new Pass(UP, { map: null, below: null, texel: new THREE.Vector2(), spread: 0.6 });
     this.meter = new Pass(METER, { map: null, before: null, rate: 1, key: 1, bias: 0 });
     this.composite = new Pass(COMPOSITE, {
       ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
-      sunColor: new THREE.Vector3(...SUN_TINT).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
+      sunColor: new THREE.Vector3(...SUN_TINT).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), near: null,
     }, { vertex: COMPOSITE_VERTEX });
     this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.10, fringe: 0.0011, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
@@ -416,14 +437,14 @@ export class PostChain {
     this.composite.u.dirt.value = this.dirt.texture;
   }
 
-  /** Allocate the targets for a render size. */
-  setSize(width, height) {
-    if (this.width === width && this.height === height) return;
+  /** Allocate the targets for a render size. `samples` per pixel keep rails, trusses and wires whole. */
+  setSize(width, height, samples = 0) {
+    if (this.width === width && this.height === height && this.scene.samples === samples) return;
     this.width = width; this.height = height;
     for (const target of this.targets ?? []) target.dispose();
     const half = [Math.max(1, width >> 1), Math.max(1, height >> 1)];
     const depthTexture = new THREE.DepthTexture(width, height, THREE.FloatType);
-    this.scene = new THREE.WebGLRenderTarget(width, height, { ...HDR, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture });
+    this.scene = new THREE.WebGLRenderTarget(width, height, { ...HDR, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture, samples });
     this.depthCopy = new THREE.WebGLRenderTarget(width, height, { ...THIN, depthTexture: new THREE.DepthTexture(width, height, THREE.FloatType) });
     this.extra = [0, 1].map(() => colorTarget(...half, { filter: THREE.NearestFilter }));
     this.mips = []; this.ups = [];
@@ -432,14 +453,17 @@ export class PostChain {
       this.mips.push(colorTarget(w, h, HDR));
       if (i > 0 && i < BLOOM_LEVELS - 1) this.ups[i] = (colorTarget(w, h, HDR));
     }
+    this.soft = [0, 1].map(() => colorTarget(Math.max(1, width >> 1), Math.max(1, height >> 1)));
     const ldr = { type: THREE.UnsignedByteType };
     this.display = [0, 1].map(() => colorTarget(width, height, ldr));
     this.smaa.setSize(width, height);
-    this.targets = [this.scene, this.depthCopy, ...this.extra, ...this.mips, ...this.ups.filter(Boolean), ...this.display];
+    this.targets = [this.scene, this.depthCopy, ...this.extra, ...this.soft, ...this.mips, ...this.ups.filter(Boolean), ...this.display];
     this.occlusion.u.texel.value.set(1 / width, 1 / height);
     this.composite.u.size.value.set(width, height);
     this.finish.u.texel.value.set(1 / width, 1 / height);
-    for (const pass of [this.occlusion, this.composite]) pass.u.depthMap.value = depthTexture;
+    this.near.u.size.value.set(width, height); this.near.u.scene.value = this.scene.texture;
+    this.composite.u.near.value = this.soft[1].texture;
+    for (const pass of [this.occlusion, this.composite, this.near]) pass.u.depthMap.value = depthTexture;
     this.composite.u.scene.value = this.scene.texture;
     this.composite.u.halfScene.value = this.mips[0].texture;
     this.composite.u.bloom.value = this.ups[1].texture;
@@ -464,9 +488,9 @@ export class PostChain {
       u.strength.value = options.ao ? 1 : 0;
       u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
       // Indoors the beams stand out against dark walls from every side. Outdoors that would only be a veil.
-      u.side.value += (0.015 + 0.07 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
+      u.side.value += (0.008 + 0.15 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
       // Toward the sun a hall would drown in its own beams, so they are weaker there.
-      u.ahead.value = THREE.MathUtils.lerp(0.9, 0.22, THREE.MathUtils.clamp((u.side.value - 0.015) / 0.07, 0, 1));
+      u.ahead.value = THREE.MathUtils.lerp(0.28, 0.30, THREE.MathUtils.clamp((u.side.value - 0.008) / 0.15, 0, 1));
       const gunTan = Math.tan(THREE.MathUtils.degToRad(viewCamera.fov) / 2) / viewCamera.zoom;
       u.gunTan.value.set(gunTan * viewCamera.aspect, gunTan);
       u.sunMap.value = frame.sunMap; u.viewToWorld.value.copy(camera.matrixWorld);
@@ -499,9 +523,15 @@ export class PostChain {
     this.meter.render(renderer, now);
     this.meters.reverse();
 
+    const aiming = this.focus.x > 0.01;
+    if (aiming) {
+      this.near.render(renderer, this.soft[0]);
+      this.tent.u.map.value = this.soft[0].texture; this.tent.render(renderer, this.soft[1]); mark('focus');
+    }
+
     const { u } = this.composite;
     u.meter.value = now.texture;
-    u.use.value.set(extra ? 1 : 0, options.bloom ? 1 : 0, frame.blurAmount, u.focus.value.x > 0.01 ? 1 : 0);
+    u.use.value.set(extra ? 1 : 0, options.bloom ? 1 : 0, frame.blurAmount, aiming ? 1 : 0);
     u.reproject.value.copy(frame.reproject);
     this.composite.render(renderer, this.display[0]); mark('composite');
 

@@ -54,12 +54,12 @@ void main() {
   code *= code;
   vec3 sky = code / max( 1.0 - code, 0.012 ) * radiance;
   float toward = dot( dir, ironSun.xyz );
-  // The photograph was taken earlier in the day. Late light is amber near the horizon, most of all below the
-  // sun, and deeper overhead.
+  // The photograph was taken earlier in the day. Late light is amber near the horizon below the sun only. The rest
+  // of the sky stays blue, because the shadows get their colour from it.
   float low = exp( - max( elevation, 0.0 ) * 0.055 );
-  vec3 late = mix( vec3( 0.80, 0.80, 0.80 ), mix( vec3( 1.12, 0.93, 0.74 ), vec3( 1.55, 1.0, 0.56 ), smoothstep( -0.4, 0.95, toward ) ), low );
-  // Dust in the air takes the strongest blue out of the upper sky.
-  sky = mix( sky, vec3( dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.42 );
+  vec3 late = mix( vec3( 0.66, 0.80, 0.94 ), mix( vec3( 0.86, 0.90, 0.96 ), vec3( 1.42, 1.06, 0.74 ), smoothstep( 0.1, 0.98, toward ) ), low );
+  // Dust in the air takes a little of the strongest blue out of the upper sky.
+  sky = mix( sky, vec3( dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.06 );
   sky *= forEnvironment ? mix( vec3( 0.92 ), late, 0.55 ) : late;
   if ( forEnvironment ) {
     // The lower half is lit ground. Reflections of the disc itself come from the directional light.
@@ -114,14 +114,14 @@ export class Sky {
       this.material.uniformsNeedUpdate = true;
     };
     shared.ironSun.value.set([toSun.x, toSun.y, toSun.z, 0]);
-    this.haze = info.horizonAway.map((c, i) => c * SKY_RADIANCE * [0.94, 0.86, 0.79][i]);
+    this.haze = info.horizonAway.map((c, i) => c * SKY_RADIANCE * [0.70, 0.86, 1.06][i]);
     this.setDusk(false);
   }
 
   /** Set the horizon independently of direct sunlight, so distant stacks retain their silhouettes. */
   setDusk(dusk) {
     shared.ironFogColor.value.set(dusk ? [0.095, 0.145, 0.23] : this.haze);
-    shared.ironFogSun.value.set(dusk ? [0.34, 0.165, 0.090] : SUN_TINT.map((c) => c * 0.75));
+    shared.ironFogSun.value.set(dusk ? [0.34, 0.165, 0.090] : [0.95, 0.74, 0.50]);
     shared.ironFog.value.set([dusk ? 0.0102 : FOG.density, 1 / FOG.height, dusk ? 1 : 0, 0]);
     shared.ironAmbientTint.value.set(dusk ? [0.26, 0.34, 0.47] : [1, 1, 1]);
   }

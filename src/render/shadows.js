@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { shared, shareTexture } from './chunks.js';
+import { Pass, colorTarget } from './fullscreen.js';
 import { LAYER_DYNAMIC, LAYER_STATIC } from './lighting.js';
 
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
@@ -31,6 +32,30 @@ function depthTarget(width, height, type) {
   // three needs a colour texture on every target, so give it the smallest one.
   return new THREE.WebGLRenderTarget(width, height, { ...THIN, depthTexture: texture });
 }
+
+/** Metres from the light's near plane to the nearest blocker, from 4 x 4 texels of the static map. */
+const NEAREST = /* glsl */`
+uniform sampler2D map;
+uniform float range;
+void main() {
+  ivec2 at = ivec2( gl_FragCoord.xy ) * 4;
+  float near = 1.0;
+  for ( int y = 0; y < 4; y ++ ) for ( int x = 0; x < 4; x ++ ) near = min( near, texelFetch( map, at + ivec2( x, y ), 0 ).r );
+  color = vec4( near * range );
+}`;
+/** Grows the blockers by one texel (blur off) or smooths the result (blur on). */
+const SPREAD = /* glsl */`
+uniform sampler2D map;
+uniform bool blur;
+void main() {
+  ivec2 at = ivec2( gl_FragCoord.xy ), last = textureSize( map, 0 ) - 1;
+  float near = 1e4, sum = 0.0;
+  for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+    float v = texelFetch( map, clamp( at + ivec2( x, y ), ivec2( 0 ), last ), 0 ).r;
+    near = min( near, v ); sum += v * float( ( 2 - abs( x ) ) * ( 2 - abs( y ) ) );
+  }
+  color = vec4( blur ? sum / 16.0 : near );
+}`;
 
 const hostScene = new THREE.Scene();
 const hostCamera = new THREE.OrthographicCamera();
@@ -126,6 +151,9 @@ export class SunShadows {
     this.bounds = new THREE.Box3(new THREE.Vector3(-30, 0, -30), new THREE.Vector3(30, 6, 30));
     this.staticTarget = depthTarget(4, 4, THREE.UnsignedShortType);
     this.movingTarget = depthTarget(4, 4, THREE.UnsignedShortType);
+    this.blockers = colorTarget(4, 4, { format: THREE.RedFormat, type: THREE.HalfFloatType });
+    // three replaces textures of render targets by nothing when it copies uniforms, so do not let it know.
+    shareTexture(this.blockers.texture).isRenderTargetTexture = false;
     this.statics = new Map(); // mesh -> last seen world matrix, summed
     this.moving = new Set();
     this.dirty = true;
@@ -134,11 +162,11 @@ export class SunShadows {
     this.none = new THREE.Vector4(0, 0, 0, 0);
   }
 
-  get textures() { return { staticMap: this.staticTarget.depthTexture, dynamicMap: this.movingTarget.depthTexture }; }
+  get textures() { return { staticMap: this.staticTarget.depthTexture, blockers: this.blockers.texture, dynamicMap: this.movingTarget.depthTexture }; }
 
   /** Apply a quality preset. */
   configure(gfx, maxTextureSize) {
-    this.staticSize = Math.min(gfx.shadowSize * 3, 8192, maxTextureSize);
+    this.staticSize = Math.min(gfx.shadowSize * 2.75, 8192, maxTextureSize);
     this.tile = Math.min(gfx.shadowSize, 2048);
     this.taps = gfx.shadowSize >= 2048 ? 9 : 4;
     this.movingTarget.setSize(this.tile * 2, this.tile);
@@ -209,11 +237,27 @@ export class SunShadows {
     view.render(renderer, scene, viewer, LAYER_STATIC);
     this.staticView = view;
     shared.ironStaticMatrix.value.set(view.matrix.elements);
-    // A radius of 2.2 cm in the world, but never under 1.1 texels, or the edges show steps.
-    const radius = Math.max(0.022 * scale, 1.1);
-    shared.ironShadow.value.set([radius / this.staticTarget.width, radius / this.staticTarget.height, 1 / (view.camera.far - view.camera.near), this.taps]);
+    const range = view.camera.far - view.camera.near;
+    shared.ironShadow.value.set([scale / this.staticTarget.width, scale / this.staticTarget.height, 1 / range, this.taps]);
+    // Under 1.2 texels the edges would show steps. The upper limit keeps the pattern of the hall windows on its floor.
+    shared.ironSoft.value.set([Math.max(0.02, 1.2 / scale), Math.max(0.06, 1.8 / scale)]);
+    this.#findBlockers(renderer, range);
     shared.ironSun.value.set([this.toSun.x, this.toSun.y, this.toSun.z, 1]);
     return true;
+  }
+
+  /** Make the map of the nearest blockers. It is as rare as the static map itself. */
+  #findBlockers(renderer, range) {
+    const width = this.staticTarget.width >> 2, height = this.staticTarget.height >> 2, spare = colorTarget(width, height, { format: THREE.RedFormat, type: THREE.HalfFloatType });
+    this.blockers.setSize(width, height);
+    const depth = this.staticTarget.depthTexture, gl = renderer.getContext();
+    const nearest = new Pass(NEAREST, { map: depth, range }), spread = new Pass(SPREAD, { map: null, blur: false });
+    // Plain look-ups need the comparison of the shadow sampler off for a moment.
+    const compare = (mode) => { renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(depth).__webglTexture); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, mode); };
+    compare(gl.NONE); nearest.render(renderer, this.blockers); compare(gl.COMPARE_REF_TO_TEXTURE);
+    spread.u.map.value = this.blockers.texture; spread.render(renderer, spare);
+    spread.u.map.value = spare.texture; spread.u.blur.value = true; spread.render(renderer, this.blockers);
+    spare.dispose(); nearest.material.dispose(); spread.material.dispose();
   }
 
   /** Draw the moving casters of the world and of the first-person scene. */
@@ -242,9 +286,8 @@ export class SunShadows {
     const texel = 1 / this.tile;
     if (which === 'none' || (which === 'world' && this.moving.size === 0)) { ironDynamic.value[0] = 0; return; }
     ironDynamicMatrix.value.set((which === 'world' ? this.worldMatrix : this.viewMatrix).elements);
-    const radius = which === 'world' ? 1.3 : 2.2;
     const left = which === 'world' ? 0 : 0.5;
-    ironDynamic.value.set([radius * texel * 0.5, radius * texel, left + texel, left + 0.5 - texel]);
+    ironDynamic.value.set([1, 0, left + texel, left + 0.5 - texel]);
   }
 }
 

@@ -9,9 +9,9 @@ export const POSES = {
   open: pose([-6, -8, 0, 6, 6], [6, 10, 6, 4], [8, 12, 8, 0], [10, 14, 8, -3], [12, 16, 10, -8]),
   gripOpen: pose([-14, 0, 0, 0, 0], [5, 5, 0, 0], [5, 5, 0, 0], [5, 5, 0, 0], [5, 5, 0, 0]),
   /** Firing hand: the thumb wraps over the left side and the index finger rests on the trigger. */
-  grip: pose([20, 32, 0, 38, 30], [20, 42, 24, 2], [92, 100, 62, 0], [92, 100, 62, 0], [92, 100, 62, -2]),
-  /** Support hand around the handguard. */
-  guard: pose([34, 4, 0, 40, 34], [80, 90, 60, 3], [80, 90, 60, 1], [82, 90, 60, -1], [84, 90, 60, -4]),
+  grip: pose([20, 32, 0, 38, 30], [10, 46, 26, 2], [92, 100, 62, 0], [92, 100, 62, 0], [92, 100, 62, -2]),
+  /** Support hand around the handguard: the thumb lies forward along it, the fingers wrap under and up the far side. */
+  guard: pose([22, 8, 0, 14, 8], [66, 74, 44, 5], [72, 80, 48, 1], [76, 84, 50, -2], [80, 86, 52, -6]),
   /** Support hand on a pistol: like `guard`, with the thumb pointing forward along the frame. */
   clasp: pose([22, 26, 0, 12, 8], [80, 90, 60, 3], [80, 90, 60, 1], [82, 90, 60, -1], [84, 90, 60, -4]),
   mag: pose([34, -12, 6, 36, 30], [74, 86, 54, 2], [76, 88, 54, 0], [78, 88, 54, -2], [80, 88, 54, -4]),

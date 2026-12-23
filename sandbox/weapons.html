@@ -18,7 +18,16 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const step = () => {};
 window.__game = {
   ready: true, THREE, scene, step, renderer, logs: () => [],
-  async load(url) { if (model) scene.remove(model); model = (await loader.loadAsync(url)).scene; scene.add(model); return model; },
+  /** Show a file. With `stem`, meshes wear `<stem>[_set]_color/normal/orm.webp`. */
+  async load(url, stem = null) {
+    if (model) scene.remove(model); model = (await loader.loadAsync(url)).scene; scene.add(model);
+    if (stem) for (const mesh of model.children) {
+      const set = mesh.name.split('__')[1], name = `/assets/weapons/${stem}${set ? `_${set}` : ''}`, get = async (suffix) => { const t = await new THREE.TextureLoader().loadAsync(`${name}_${suffix}.webp`); t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+      const [map, normalMap, orm] = await Promise.all([get('color'), get('normal'), get('orm')]); map.colorSpace = THREE.SRGBColorSpace;
+      mesh.material = new THREE.MeshStandardMaterial({ map, normalMap, aoMap: orm, roughnessMap: orm, metalnessMap: orm, metalness: 1 });
+    }
+    return model;
+  },
   /** side: 'left' | 'right' | 'top' | 'front' | 'back'; centre [x,y,z]; width metres */
   ortho(side, centre, width) {
     const h = width * innerHeight / innerWidth;

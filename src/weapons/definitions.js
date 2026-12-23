@@ -17,7 +17,8 @@ export const PENETRATION = {
 /** Fire modes and rounds per pull. */
 export const MODES = { auto: Infinity, burst: 3, semi: 1, pump: 1, bolt: 1 };
 
-const RIFLE_GUARD_HAND = { fingers: [0.80, 0.16, -0.58], back: [-0.30, -0.94, -0.16] };
+/** The handguard rests in the hand: thumb along its left side, fingers under it and up the right side, where their tips show. */
+const RIFLE_GUARD_HAND = { fingers: [0.54, 0.02, -0.84], back: [-0.71, -0.66, -0.24] };
 
 export const WEAPONS = {
   carbine: {
@@ -32,14 +33,14 @@ export const WEAPONS = {
     },
     timing: { ads: 0.235, sprintOut: 0.20, draw: 0.62, firstDraw: 1.35, holster: 0.34, reload: 2.05, reloadEmpty: 2.65 },
     zoom: 1.32, mobility: 0.97, viewFov: 0.74,
-    clip: 'rifle', muzzle: [0, 0.0525, -0.479], ejection: [0.022, 0.050, -0.105], ejectVelocity: [1.9, 1.35, 0.55],
+    clip: 'rifle', muzzle: [0, 0.0525, -0.518], ejection: [0.022, 0.050, -0.105], ejectVelocity: [1.9, 1.35, 0.55],
     boltTravel: [0, 0, 0.055], flash: 1, casing: 'rifle',
-    sight: { y: 0.1235, z: -0.062, distance: 0.138, optic: [0, 0.0835, -0.062] },
+    sight: { y: 0.1275, z: -0.062, distance: 0.138, optic: [0, 0.0835, -0.062] },
     hip: { position: [0.100, -0.152, -0.300], rotation: [1.0, 3.4, -2.5] },
-    right: { at: [0.0150, -0.019, 0.032], fingers: [-0.14, -0.34, -0.93], back: [0.97, 0.04, -0.16] },
-    left: { at: [-0.0165, 0.0285, -0.300], ...RIFLE_GUARD_HAND },
+    right: { at: [0.0155, -0.004, 0.028], fingers: [-0.14, -0.32, -0.94], back: [0.97, 0.04, -0.16] },
+    left: { at: [-0.0150, 0.0325, -0.285], ...RIFLE_GUARD_HAND },
     leftMag: { at: [-0.0125, -0.088, -0.118], fingers: [0.22, 0.30, -0.93], back: [-0.94, -0.16, -0.26] },
-    release: [-0.022, 0.026, -0.075], handle: [0, 0.071, 0.028], trigger: [0, -0.024, -0.046],
+    release: [-0.018, 0.034, -0.083], handle: [0, 0.071, 0.040], trigger: [0, 0.012, -0.052],
     magDrop: [0, -1, 0.10],
   },
   smg: {
@@ -56,7 +57,7 @@ export const WEAPONS = {
     zoom: 1.28, mobility: 1.03, viewFov: 0.74,
     clip: 'smg', muzzle: [0, 0.0715, -0.390], ejection: [0.020, 0.090, -0.100], ejectVelocity: [2.1, 1.1, -0.4],
     boltTravel: [0, 0, 0.050], flash: 0.75, casing: 'pistol',
-    sight: { y: 0.1515, z: -0.100, distance: 0.138, optic: [0, 0.1115, -0.100] },
+    sight: { y: 0.1555, z: -0.100, distance: 0.138, optic: [0, 0.1115, -0.100] },
     hip: { position: [0.104, -0.172, -0.305], rotation: [1.0, 3.6, -2.5] },
     right: { at: [0.0150, -0.007, 0.028], fingers: [-0.14, -0.32, -0.94], back: [0.97, 0.04, -0.16] },
     left: { at: [-0.0195, 0.0330, -0.265], ...RIFLE_GUARD_HAND },
@@ -75,7 +76,7 @@ export const WEAPONS = {
     zoom: 1.2, mobility: 0.96, viewFov: 0.76,
     clip: 'shotgun', muzzle: [0, 0.057, -0.651], ejection: [0.022, 0.042, -0.075], ejectVelocity: [2.0, 1.0, 0.5],
     boltTravel: [0, 0, 0], pumpTravel: 0.082, flash: 1.5, casing: 'shell',
-    sight: { y: 0.1165, z: -0.060, distance: 0.138, optic: [0, 0.0765, -0.060] },
+    sight: { y: 0.1205, z: -0.060, distance: 0.138, optic: [0, 0.0765, -0.060] },
     hip: { position: [0.100, -0.143, -0.350], rotation: [1.0, 3.2, -2.5] },
     right: { at: [0.0150, -0.015, 0.092], fingers: [-0.14, -0.24, -0.96], back: [0.97, 0.04, -0.16] },
     left: { at: [-0.0140, 0.0050, -0.350], ...RIFLE_GUARD_HAND, on: 'pump' },
@@ -117,7 +118,7 @@ export const WEAPONS = {
     right: { at: [0.0150, -0.025, 0.022], fingers: [-0.12, -0.16, -0.98], back: [0.97, 0.04, -0.16] },
     left: { at: [-0.0290, -0.040, -0.004], fingers: [0.42, -0.42, -0.80], back: [-0.82, -0.18, -0.54], pose: 'clasp' },
     leftMag: { at: [-0.004, -0.093, 0.035], fingers: [0.30, 0.50, -0.80], back: [-0.30, -0.80, -0.50] },
-    release: [-0.017, 0.022, -0.015], handle: [0, 0.050, 0.015], trigger: [0, 0.002, -0.050],
+    release: [-0.017, 0.022, -0.015], handle: [0, 0.050, 0.015], trigger: [0, 0.014, -0.048],
     magDrop: [0, -1, 0.31],
   },
 };

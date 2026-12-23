@@ -3,8 +3,8 @@
  * so every built-in material of every system gets them without extra work:
  *
  * - The first directional light (the sun) reads two shadow maps: a sharp one of the static level that
- *   is drawn once, and a small one of the moving objects that is drawn each frame. A second look-up,
- *   shifted toward the sun, finds distant blockers and widens the filter (cheap contact hardening).
+ *   is drawn once, and a small one of the moving objects that is drawn each frame. A small map of the
+ *   nearest blockers, made from the static map, sets the width of the filter (contact hardening).
  * - Ambient light comes from the sky environment times a sky-visibility probe grid plus bounced light.
  *   Meshes with a baked lightmap use the lightmap for diffuse light instead, and the grid only darkens
  *   their reflections.
@@ -26,9 +26,11 @@ export const shared = {
   ironViewToWorld: { value: mat() },
   ironStaticMatrix: { value: mat() },
   ironDynamicMatrix: { value: mat() },
-  /** xy: filter radius in UV, z: metres to depth, w: number of taps. */
+  /** xy: metres to coordinates of the static map, z: metres to depth, w: number of taps. */
   ironShadow: { value: new Float32Array(4) },
-  /** xy: filter radius of the moving map, zw: valid range in x of the shared atlas. */
+  /** Smallest and largest radius of the filter of the static map in metres. */
+  ironSoft: { value: new Float32Array(2) },
+  /** x: switch, zw: valid range in x of the shared atlas. */
   ironDynamic: { value: new Float32Array(4) },
   ironSun: { value: new Float32Array(4) }, // World direction to the sun, w: 1 when the maps are valid.
   ironProbeMin: { value: new Float32Array(4) }, // xyz: corner, w: 1 when the grid is valid.
@@ -79,6 +81,8 @@ uniform vec4 ironShadow;
 uniform vec4 ironDynamic;
 uniform vec4 ironProbeMin;
 uniform vec4 ironProbeSize;
+uniform vec2 ironSoft;
+uniform highp sampler2D ironBlockers;
 uniform highp sampler2DShadow ironStaticMap;
 uniform highp sampler2DShadow ironDynamicMap;
 uniform highp sampler3D ironProbes;
@@ -97,17 +101,18 @@ float ironFour( vec3 c, vec2 a, vec2 b ) {
 /** Share of sunlight that reaches a point. */
 float ironSunShadow( vec3 position, vec3 normal ) {
   if ( ironSun.w < 0.5 ) return 1.0;
-  float slope = 1.0 - clamp( dot( normal, ironSun.xyz ), 0.0, 1.0 );
-  vec3 p = position + normal * ( 0.012 + 0.035 * slope );
+  float facing = clamp( dot( normal, ironSun.xyz ), 0.0, 1.0 ), slope = sqrt( 1.0 - facing * facing );
+  vec3 p = position + normal * ( 0.010 + 0.032 * slope );
   float lit = 1.0;
   vec3 c = ( ironStaticMatrix * vec4( p, 1.0 ) ).xyz;
   if ( all( greaterThan( c, vec3( 0.0 ) ) ) && all( lessThan( c, vec3( 1.0 ) ) ) ) {
-    // Fixed offsets in light space keep the penumbra still as the camera pans. Hardware
-    // comparison filtering supplies four depth samples per lookup, always at mip zero.
-    vec2 search = ironShadow.xy * 1.55;
-    float clear = ironFour( vec3( c.xy, c.z - 1.5 * ironShadow.z ), search, vec2( -search.x, search.y ) );
-    if ( clear <= 0.0 ) return 0.0;
-    vec2 radius = ironShadow.xy * mix( 1.85, 0.88, clear * 0.25 );
+    // Metres from the nearest thing to the sun above this place down to the surface. The penumbra grows with it, so
+    // a shadow is sharp where it touches its object and soft far from it. One smooth look-up instead of a search.
+    float gap = max( c.z / ironShadow.z - textureLod( ironBlockers, c.xy, 0.0 ).r, 0.0 );
+    float wide = clamp( gap * 0.0062, ironSoft.x, ironSoft.y ); // metres
+    vec2 radius = ironShadow.xy * wide;
+    // The filter reaches beyond the point, so lift the receiver by what a tilted plane rises over that distance.
+    c.z -= ironShadow.z * wide * min( slope / max( facing, 0.2 ), 3.0 );
     if ( ironShadow.w > 4.0 ) {
       // Rotate the 3 x 3 tent with weights [0.28, 0.44, 0.28] so straight edges see all taps.
       vec2 a = radius * vec2( 0.949, 0.316 ), b = radius * vec2( -0.316, 0.949 );
@@ -122,13 +127,14 @@ float ironSunShadow( vec3 position, vec3 normal ) {
     if ( ironDynamic.z > 0.5 ) p = position + normal * ( 0.0007 + 0.0017 * slope );
     c = ( ironDynamicMatrix * vec4( p, 1.0 ) ).xyz;
     if ( c.x > ironDynamic.z && c.x < ironDynamic.w && c.y > 0.0 && c.y < 1.0 && c.z < 1.0 ) {
-      vec2 lo = c.xy - 0.5 * ironDynamic.xy, hi = c.xy + 0.5 * ironDynamic.xy;
-      lo.x = max( lo.x, ironDynamic.z ); hi.x = min( hi.x, ironDynamic.w );
-      float moving = textureLod( ironDynamicMap, vec3( lo, c.z ), 0.0 )
-                   + textureLod( ironDynamicMap, vec3( hi, c.z ), 0.0 )
-                   + textureLod( ironDynamicMap, vec3( lo.x, hi.y, c.z ), 0.0 )
-                   + textureLod( ironDynamicMap, vec3( hi.x, lo.y, c.z ), 0.0 );
-      lit *= moving * 0.25;
+      // Tent filter of 3 x 3 texels from four bilinear taps, placed so that the steps of the map vanish.
+      vec2 size = vec2( textureSize( ironDynamicMap, 0 ) ), at = c.xy * size, base = floor( at + 0.5 ), f = at + 0.5 - base;
+      vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f;
+      vec2 low = ( base - 0.5 + ( 2.0 - f ) / w0 - 1.0 ) / size, high = ( base - 0.5 + f / w1 + 1.0 ) / size;
+      low.x = clamp( low.x, ironDynamic.z, ironDynamic.w ); high.x = clamp( high.x, ironDynamic.z, ironDynamic.w );
+      float moving = w0.x * w0.y * textureLod( ironDynamicMap, vec3( low, c.z ), 0.0 ) + w1.x * w0.y * textureLod( ironDynamicMap, vec3( high.x, low.y, c.z ), 0.0 )
+        + w0.x * w1.y * textureLod( ironDynamicMap, vec3( low.x, high.y, c.z ), 0.0 ) + w1.x * w1.y * textureLod( ironDynamicMap, vec3( high, c.z ), 0.0 );
+      lit *= moving / 16.0;
     }
   }
   return lit;
@@ -160,10 +166,10 @@ function patch(name, find, replace) {
 
 /**
  * Install the shader changes. Call once, before the first material compiles.
- * @param {{staticMap: THREE.Texture, dynamicMap: THREE.Texture, probes: THREE.Texture, fixtures: THREE.Texture}} textures
+ * @param {{staticMap: THREE.Texture, blockers: THREE.Texture, dynamicMap: THREE.Texture, probes: THREE.Texture, fixtures: THREE.Texture}} textures
  */
-export function installChunks({ staticMap, dynamicMap, probes, fixtures }) {
-  const lightUniforms = { ...shared, ironStaticMap: { value: staticMap }, ironDynamicMap: { value: dynamicMap }, ironProbes: { value: probes }, ironFixtures: { value: fixtures } };
+export function installChunks({ staticMap, blockers, dynamicMap, probes, fixtures }) {
+  const lightUniforms = { ...shared, ironStaticMap: { value: staticMap }, ironBlockers: { value: blockers }, ironDynamicMap: { value: dynamicMap }, ironProbes: { value: probes }, ironFixtures: { value: fixtures } };
   Object.assign(THREE.UniformsLib.lights, lightUniforms);
   Object.assign(THREE.UniformsLib.fog, shared);
   for (const [name, shader] of Object.entries(THREE.ShaderLib)) {

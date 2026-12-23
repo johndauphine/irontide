@@ -11,6 +11,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import struct
 import subprocess
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from scipy.spatial import cKDTree
 
 import enemies_gear as gear
 import enemies_geartex as geartex
+import enemies_hands as hands
 from enemies_bodytex import Palette, paint_body, srgb
 from enemies_common import LOG, OUT, SOURCE, WORK, rasterize, setup_logging
 
@@ -32,9 +34,12 @@ BONES = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head", "L Clavicle", "L
          "R Clavicle", "R UpperArm", "R Forearm", "R ForeTwist", "R Hand", "L Thigh", "L Calf", "L Foot", "L Toe0",
          "R Thigh", "R Calf", "R Foot", "R Toe0"]
 PARENTS = [-1, 0, 1, 2, 3, 4, 4, 6, 7, 8, 8, 4, 11, 12, 13, 13, 0, 16, 17, 18, 0, 20, 21, 22]
+BONES += [f"{side} {bone}" for side in "LR" for bone in hands.BONES]  # Fingers come last, so that the motion clips ignore them.
+PARENTS += [(10 if side == "L" else 15) if joint == 0 else 24 + 15 * (side == "R") + finger * 3 + joint - 1
+            for side in "LR" for finger in range(5) for joint in range(3)]
 INDEX = {name: i for i, name in enumerate(BONES)}
 TO_GAME = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)  # Blender (Z up, facing -Y) to the game (Y up, facing -Z).
-PREFIX = {"Military_Male_01": "sm002", "Military_Male_03": "sm004", "Military_Male_05": "sm022"}
+PREFIX = {"Military_Male_01": "sm002", "Military_Male_02": "sm024", "Military_Male_03": "sm004", "Military_Male_05": "sm022"}
 
 
 @dataclass
@@ -46,90 +51,92 @@ class Look:
     palette: Palette
     seed: int
     gear: callable = None
-    headset: bool = True
-    goggles: bool = False
-    glasses: bool = False
+    headset: str = "all"              # Tag of the parts taken from the source heads. "" leaves them out.
+    goggles: str = ""
+    glasses: str = ""
+    variants: tuple = ((),)           # Tags worn by each version of the soldier. Parts tagged "all" or "" are on every one.
 
 
 def rifleman_gear(fit):
-    """Helmet with night vision, three rifle magazines, radio, holster and a small assault pack."""
-    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.helmet(night_vision=True)
-    for angle in (-0.40, 0.0, 0.40):
-        parts += gear.magazine_pouch(fit, angle, 1.145, 0.028)
-    parts.append(gear.pouch(fit, -0.10, 1.335, (0.14, 0.075, 0.022), "flap", 0.024))
-    parts.append(gear.pouch(fit, 1.10, 1.15, (0.085, 0.125, 0.05), offset=0.003))
-    parts.append(gear.pouch(fit, -1.05, 1.15, (0.095, 0.14, 0.055), offset=0.003))
-    parts.append(gear.pouch(fit, -1.35, 0.975, (0.08, 0.10, 0.045), offset=-0.013))
-    parts.append(gear.pouch(fit, 1.05, 0.965, (0.075, 0.12, 0.04), offset=-0.013))
-    parts.append(gear.pouch(fit, 2.35, 0.955, (0.15, 0.16, 0.055), offset=-0.013, puff=0.014))
-    parts += gear.radio(fit, 1.72, 1.19) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 0.92)
-    parts.append(gear.neck_cloth("knit", 0.076, 0.105, 1.555, 0.006, 2))
+    """Three open rifle magazines, radio, medical pouch, holster. Helmet with night vision, or a cap; pack is optional."""
+    g = gear
+    parts = g.plate_carrier(fit) + g.belt(fit)
+    parts += g.tagged("helmet", g.helmet(night_vision=False)) + g.tagged("nvg", g.helmet(night_vision=True)[len(g.helmet(False)):]) + g.tagged("cap", g.cap())
+    for angle in (-0.44, -0.02, 0.40):
+        parts += g.magazine_pouch(fit, angle, 1.142, 0.024, turn=angle * 5)
+    parts += g.flap_pouch(fit, -0.20, 1.318, (0.115, 0.080, 0.024), 0.022, cover=0.5) + g.name_panel(fit, 0.34, 1.345)
+    parts += g.medical_pouch(fit, 1.12, 1.135) + g.flap_pouch(fit, -1.08, 1.145, (0.088, 0.135, 0.050), 0.008) + g.grenade_pouch(fit, -1.55, 1.13, 0.012)
+    parts += g.flap_pouch(fit, -1.32, 0.962, (0.080, 0.10, 0.042), -0.006) + g.flap_pouch(fit, 0.98, 0.958, (0.072, 0.115, 0.036), -0.006, strap=False) + g.flap_pouch(fit, 1.55, 0.960, (0.085, 0.10, 0.045), -0.006)
+    parts += g.radio(fit, 1.76, 1.19) + g.thigh_rig(fit, -1) + g.tagged("pack", g.backpack(fit, 0.92)) + g.tagged("light", g.back_panel(fit, 1.30, (0.20, 0.24, 0.045), front="zip", puff=0.012, radius=0.02))
+    parts.append(g.neck_cloth("knit", 0.076, 0.105, 1.555, 0.006, 2))
     return parts
 
 
 def assaulter_gear(fit):
-    """Black kit for close quarters: magazines on the side, shells, knee pads, breaching pouch."""
-    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.helmet(night_vision=False) + gear.knee_pads(fit)
-    for angle in (-0.42, -0.14, 0.14, 0.42):
-        point_parts = gear.shell_loops(fit, angle, 1.15)[:2]
-        parts += [p.moved(np.eye(3), (0, -0.022, 0)) for p in point_parts]
-    parts.append(gear.pouch(fit, 0.0, 1.335, (0.17, 0.10, 0.026), "flap", 0.027))
-    parts += gear.shell_loops(fit, -0.95, 1.15)
-    parts.append(gear.pouch(fit, 1.15, 1.15, (0.10, 0.14, 0.06), offset=0.003))
-    parts.append(gear.pouch(fit, 1.10, 0.965, (0.085, 0.12, 0.045), offset=-0.013))
-    parts.append(gear.pouch(fit, -1.15, 0.965, (0.075, 0.11, 0.045), offset=-0.013))
-    parts.append(gear.back_panel(fit, 1.32, (0.24, 0.27, 0.060), front="pack", puff=0.012, radius=0.02))
-    parts.append(gear.pouch(fit, 2.6, 0.965, (0.12, 0.12, 0.05), offset=-0.013))
-    parts += gear.radio(fit, 1.95, 1.21) + gear.thigh_rig(fit, -1) + gear.thigh_rig(fit, 1, holster=False)
+    """Dark kit for close quarters: pistol-calibre magazines, breaching pouch, knee caps, optional shoulder armour."""
+    g = gear
+    parts = g.plate_carrier(fit) + g.belt(fit) + g.helmet(night_vision=False) + g.knee_pads(fit)
+    for angle in (-0.50, -0.22, 0.06, 0.34):
+        parts += g.magazine_pouch(fit, angle, 1.130, 0.024, tall=0.125, showing=0.058, width=0.048)
+    parts += g.flap_pouch(fit, 0.0, 1.318, (0.165, 0.090, 0.026), 0.022, cover=0.55) + g.grenade_pouch(fit, 0.66, 1.15, 0.022)
+    parts += g.shell_loops(fit, -0.98, 1.15) + g.flap_pouch(fit, 1.16, 1.145, (0.10, 0.14, 0.055), 0.008)
+    parts += g.flap_pouch(fit, 1.12, 0.960, (0.082, 0.12, 0.042), -0.006) + g.flap_pouch(fit, -1.15, 0.960, (0.072, 0.105, 0.042), -0.006) + g.flap_pouch(fit, 2.55, 0.960, (0.12, 0.11, 0.045), -0.006)
+    parts += g.tagged("pack", g.back_panel(fit, 1.32, (0.24, 0.27, 0.060), front="pack", puff=0.012, radius=0.02)) + g.tagged("light", g.name_panel(fit, np.pi, 1.40, (0.16, 0.06), 0.022))
+    parts += g.radio(fit, 1.95, 1.21) + g.thigh_rig(fit, -1) + g.tagged("pack", g.thigh_rig(fit, 1, holster=False))
+    for side, sign in (("L", 1), ("R", -1)):
+        parts += g.tagged("guard", g.shoulder_guard(fit, side, sign))
     return parts
 
 
 def heavy_gear(fit):
-    """Machine gunner: helmet with jaw guard, collar, shoulder and groin armour, belt boxes and an ammunition pack."""
-    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.helmet(night_vision=False) + gear.face_guard() + gear.knee_pads(fit)
-    parts.append(gear.collar())
+    """Machine gunner: jaw guard, collar, shoulder, thigh and groin armour, belt boxes and an ammunition pack."""
+    g = gear
+    parts = g.plate_carrier(fit) + g.belt(fit) + g.helmet(night_vision=False) + g.tagged("jaw", g.face_guard()) + g.knee_pads(fit)
+    parts.append(g.collar())
     for side, name in ((-1, "R"), (1, "L")):
-        shoulder, elbow = fit.joints[f"{name} UpperArm"], fit.joints[f"{name} Forearm"]
-        parts.append(gear.limb_plate(fit, shoulder, elbow, (side * 0.8, 0, 0.8), (-0.10, 0.60)))
-        parts.append(gear.limb_plate(fit, fit.joints[f"{name} Thigh"], fit.joints[f"{name} Calf"], (side * 0.55, -1, 0), (0.22, 0.66), 0.95, swatch="cordura"))
-    for angle in (-0.56, -0.19, 0.19, 0.56):
-        parts.append(gear.pouch(fit, angle, 1.145, (0.078, 0.155, 0.045), "flap", 0.022, puff=0.009))
-    parts.append(gear.pouch(fit, 0.0, 1.325, (0.15, 0.08, 0.022), "flap", 0.024))
+        parts += g.shoulder_guard(fit, name, side)
+        thigh, calf = fit.joints[f"{name} Thigh"], fit.joints[f"{name} Calf"]
+        parts += g.tagged("jaw", [g.limb_plate(fit, thigh, calf, (side * 0.62, -1, 0), (0.30, 0.72), 0.85, 0.014, "padding", f"Bip01 {name} Thigh"), g.limb_strap(fit, thigh, calf, 0.60, f"Bip01 {name} Thigh", 0.034)])
+    for angle in (-0.58, -0.20, 0.18, 0.56):
+        parts += g.flap_pouch(fit, angle, 1.138, (0.076, 0.155, 0.044), 0.020, cover=0.36, droop=0.009)
+    parts += g.flap_pouch(fit, -0.16, 1.318, (0.12, 0.080, 0.024), 0.022, cover=0.5) + g.name_panel(fit, 0.36, 1.345)
     for angle in (1.2, -1.2):
-        parts.append(gear.pouch(fit, angle, 1.12, (0.13, 0.17, 0.07), offset=0.006, puff=0.012, radius=0.014))
-    for angle in (0.95, -0.95, 1.75):
-        parts.append(gear.pouch(fit, angle, 0.965, (0.095, 0.12, 0.05), offset=-0.013))
-    point, normal = fit.on_torso(0, 0.90, 0.006)
-    parts.append(gear.rounded_box(0.17, 0.17, 0.018, "molle", radius=0.008, puff=0.012, taper=0.62).moved(gear.frame(normal), point))
-    return parts + gear.radio(fit, 1.80, 1.22) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 1.04)
+        parts += g.flap_pouch(fit, angle, 1.118, (0.125, 0.165, 0.068), 0.008, cover=0.34, droop=0.010)
+    for angle in (0.95, -1.05, 1.70):
+        parts += g.flap_pouch(fit, angle, 0.958, (0.092, 0.115, 0.046), -0.006)
+    point, normal = fit.on_torso(0, 0.900, 0.010)
+    parts.append(g.rounded_box(0.165, 0.165, 0.016, "padding", radius=0.007, puff=0.012, taper=0.62).moved(g.frame(normal + [0, 0, -0.12]), point))
+    return parts + g.radio(fit, 1.80, 1.22) + g.thigh_rig(fit, -1) + g.tagged("pack", g.backpack(fit, 1.04)) + g.tagged("light", g.back_panel(fit, 1.30, (0.24, 0.27, 0.055), front="pack", puff=0.012, radius=0.02))
 
 
 def marksman_gear(fit):
-    """Light kit under a bush hat and a scarf, with a slim pack and a rolled mat."""
-    parts = gear.plate_carrier(fit) + gear.belt(fit) + gear.boonie()
-    for angle in (-0.26, 0.10, 0.46):
-        parts.append(gear.pouch(fit, angle, 1.145, (0.082, 0.13, 0.034), "flap", 0.024, puff=0.007))
-    parts.append(gear.pouch(fit, 1.15, 1.13, (0.10, 0.15, 0.055), offset=0.006, puff=0.010))
-    parts.append(gear.pouch(fit, -1.10, 1.14, (0.085, 0.12, 0.045), offset=0.006))
-    parts.append(gear.pouch(fit, 1.20, 0.965, (0.085, 0.11, 0.04), offset=-0.013))
-    parts += gear.radio(fit, 1.80, 1.20) + gear.thigh_rig(fit, -1) + gear.backpack(fit, 0.84, bedroll=True)
-    parts.append(gear.neck_cloth("shemagh", 0.086, 0.130, 1.535, 0.014, 7, 0.5))
+    """Light kit under a bush hat and a scarf, with a slim pack and a rolled mat, or a cap and no pack."""
+    g = gear
+    parts = g.plate_carrier(fit) + g.belt(fit) + g.tagged("hat", g.boonie()) + g.tagged("cap", g.cap())
+    for angle in (-0.30, 0.10, 0.50):
+        parts += g.flap_pouch(fit, angle, 1.140, (0.080, 0.125, 0.032), 0.022, turn=angle * 6, cover=0.40)
+    parts += g.name_panel(fit, 0.30, 1.340) + g.medical_pouch(fit, 1.15, 1.130) + g.flap_pouch(fit, -1.10, 1.14, (0.085, 0.12, 0.045), 0.008) + g.flap_pouch(fit, 1.20, 0.960, (0.085, 0.11, 0.04), -0.006)
+    parts += g.radio(fit, 1.80, 1.20) + g.thigh_rig(fit, -1) + g.tagged("pack", g.backpack(fit, 0.84, bedroll=True))
+    parts.append(g.neck_cloth("shemagh", 0.086, 0.130, 1.535, 0.014, 7, 0.5))
     return parts
 
 
 LOOKS = {
-    "rifleman": Look("Military_Male_03", "Military_Male_03", "gaiter", Palette(
-        cloth=[srgb(88, 88, 70), srgb(62, 66, 50), srgb(110, 102, 80), srgb(50, 46, 38), srgb(34, 35, 30)],
-        vest=srgb(112, 98, 72), gloves=srgb(62, 58, 50), boots=srgb(74, 60, 46), pads=srgb(66, 66, 58)), 11, rifleman_gear, glasses=True),
+    "rifleman": Look("Military_Male_02", "Military_Male_03", "gaiter", Palette(
+        cloth=[srgb(112, 107, 84), srgb(82, 85, 62), srgb(130, 119, 93), srgb(68, 58, 45), srgb(44, 45, 38)],
+        vest=srgb(118, 103, 78), gloves=srgb(74, 72, 64), leather=srgb(146, 112, 74), mask=srgb(66, 72, 52), boots=srgb(118, 92, 62), pads=srgb(66, 66, 58)), 11, rifleman_gear,
+        headset="all", glasses="all", variants=(("helmet", "nvg", "pack"), ("helmet", "light"), ("cap", "light"))),
     "assaulter": Look("Military_Male_01", "Military_Male_01", "balaclava", Palette(
-        cloth=[srgb(86, 88, 88), srgb(72, 74, 74)], vest=srgb(66, 65, 60), gloves=srgb(40, 40, 40), boots=srgb(44, 42, 40),
-        pads=srgb(42, 42, 42), dirt=srgb(88, 85, 80), dust=0.35, relief=0.62), 23, assaulter_gear, goggles=True),
+        cloth=[srgb(104, 108, 112), srgb(74, 80, 86), srgb(132, 134, 132), srgb(48, 52, 58)], vest=srgb(74, 74, 70), gloves=srgb(56, 56, 56), leather=srgb(84, 78, 70),
+        mask=srgb(44, 45, 48), boots=srgb(58, 54, 50), pads=srgb(44, 45, 46), dirt=srgb(112, 106, 96), dust=0.6), 23, assaulter_gear,
+        headset="all", goggles="all", variants=(("guard", "pack"), ("light",), ("pack",))),
     "heavy": Look("Military_Male_05", "Military_Male_01", "balaclava", Palette(
-        cloth=[srgb(94, 82, 64), srgb(76, 68, 53), srgb(64, 60, 50)], vest=srgb(76, 72, 56), gloves=srgb(70, 60, 46), boots=srgb(66, 52, 40),
-        pads=srgb(54, 56, 46), camo_scale=0.8), 37, heavy_gear, headset=False, goggles=True),
-    "marksman": Look("Military_Male_03", "Military_Male_03", "gaiter", Palette(
-        cloth=[srgb(120, 108, 82), srgb(98, 88, 66), srgb(82, 80, 58), srgb(66, 58, 44)],
-        vest=srgb(84, 80, 60), gloves=srgb(74, 66, 50), boots=srgb(84, 70, 52), pads=srgb(66, 66, 58), camo_scale=0.7), 53, marksman_gear, headset=False, glasses=True),
+        cloth=[srgb(134, 116, 88), srgb(104, 92, 68), srgb(154, 138, 108), srgb(76, 68, 52)], vest=srgb(98, 96, 72), gloves=srgb(82, 78, 66), leather=srgb(120, 94, 64),
+        mask=srgb(88, 78, 60), boots=srgb(98, 74, 52), pads=srgb(62, 66, 54), camo_scale=0.8), 37, heavy_gear, headset="", goggles="all", variants=(("jaw", "pack"), ("light",))),
+    "marksman": Look("Military_Male_05", "Military_Male_03", "gaiter", Palette(
+        cloth=[srgb(150, 136, 104), srgb(116, 106, 76), srgb(98, 98, 68), srgb(82, 70, 50)],
+        vest=srgb(98, 98, 70), gloves=srgb(88, 82, 66), leather=srgb(134, 106, 72), mask=srgb(92, 88, 66), boots=srgb(110, 90, 64), pads=srgb(66, 66, 58), camo_scale=0.7), 53, marksman_gear,
+        headset="", glasses="all", variants=(("hat", "pack"), ("cap",), ("hat",))),
 }
 
 
@@ -141,26 +148,12 @@ class Model:
     uv: list = field(default_factory=list)
     weights: list = field(default_factory=list)
     material: list = field(default_factory=list)
+    tag: list = field(default_factory=list)
 
-    def add(self, position, normal, uv, weights, material):
-        """Append (n, 3, k) arrays of triangle corners."""
+    def add(self, position, normal, uv, weights, material, tag=""):
+        """Append (n, 3, k) arrays of triangle corners. `tag` names an optional part, see `Look.variants`."""
         self.position.append(position); self.normal.append(normal); self.uv.append(uv); self.weights.append(weights)
-        self.material.append(np.full(len(position), material))
-
-
-def finger_pose(armature) -> None:
-    """Curl the fingers around a rifle grip. The hands always hold something, so the fingers need no bones later."""
-    curls = {"L": {0: (18, 22, 20), 1: (52, 58, 30), 2: (56, 62, 32), 3: (60, 62, 32), 4: (62, 60, 30)},
-             "R": {0: (20, 26, 24), 1: (22, 30, 16), 2: (62, 70, 36), 3: (66, 70, 36), 4: (68, 68, 34)}}
-    for side, fingers in curls.items():
-        for finger, angles in fingers.items():
-            for joint, angle in enumerate(angles):
-                bone = armature.pose.bones[f"Bip01 {side} Finger{finger}{joint or ''}"]
-                bone.rotation_mode = "QUATERNION"
-                bone.rotation_quaternion = Matrix.Rotation(math.radians(angle * FINGER_SIGN), 4, FINGER_AXIS).to_quaternion()
-
-
-FINGER_AXIS, FINGER_SIGN = "Z", 1
+        self.material.append(np.full(len(position), material)); self.tag.append(np.full(len(position), tag, dtype="U12"))
 
 
 def read_soldier(folder: str) -> dict:
@@ -172,15 +165,13 @@ def read_soldier(folder: str) -> dict:
     joints = {b.name[6:]: np.array(armature.matrix_world @ b.head_local) for b in armature.data.bones}
     for side in "LR":
         joints[f"{side} ForeTwist"] = joints[f"{side} Forearm"] * 0.45 + joints[f"{side} Hand"] * 0.55
-    finger_pose(armature)
-    bpy.context.view_layer.update()
     evaluated = mesh_object.evaluated_get(bpy.context.evaluated_depsgraph_get())
     mesh = evaluated.to_mesh()
     mesh.calc_loop_triangles()
     matrix = np.array(mesh_object.matrix_world)
     vertices = np.array([v.co for v in mesh.vertices]) @ matrix[:3, :3].T + matrix[:3, 3]
     normals = np.array([n.vector for n in mesh.corner_normals]) @ np.linalg.inv(matrix[:3, :3])
-    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
     uv = np.array([l.uv for l in mesh.uv_layers[0].data])
     triangles = np.array([t.vertices for t in mesh.loop_triangles]); loops = np.array([t.loops for t in mesh.loop_triangles])
     materials = [m.name.split("_", 1)[1] for m in mesh_object.data.materials]
@@ -205,8 +196,14 @@ def read_soldier(folder: str) -> dict:
         weights[:, twist] = weights[:, fore] * share
         weights[:, fore] *= 1 - share
     weights /= np.maximum(weights.sum(1, keepdims=True), 1e-6)
+    down, u = 1 - uv[loops][..., 1].mean(1), uv[loops][..., 0].mean(1)
+    outside = np.abs(vertices[triangles][..., 0]).min(1)
+    bare = (material == "body") & (outside > 0.50) & ((down > HAND_ROW[folder]) & ((u < 0.26) | (u > 0.74)))
     return {"vertices": vertices, "triangles": triangles, "normals": normals[loops], "uv": uv[loops], "material": material,
-            "weights": weights, "joints": joints, "islands": islands(len(vertices), triangles)}
+            "weights": weights, "joints": joints, "islands": islands(len(vertices), triangles), "hands": bare}
+
+
+HAND_ROW = {"Military_Male_01": 0.858, "Military_Male_02": 0.842, "Military_Male_03": 0.80, "Military_Male_05": 0.838}  # Where the skin of the hands starts in the UV map.
 
 
 def islands(count: int, triangles: np.ndarray) -> np.ndarray:
@@ -219,6 +216,8 @@ def islands(count: int, triangles: np.ndarray) -> np.ndarray:
 
 def to_region(uv: np.ndarray, region: str) -> np.ndarray:
     """Move 0..1 UVs of a source texture into its place in the gear atlas."""
+    if region == "equipment":  # Only the corner with the headset is used.
+        uv = np.clip((uv - [0, 1 - geartex.HEADSET[1]]) / geartex.HEADSET, 0, 1)
     x0, y0, x1, y1 = geartex.REGIONS[region]
     return np.stack([(x0 + uv[..., 0] * (x1 - x0)) / 2048, 1 - (y0 + (1 - uv[..., 1]) * (y1 - y0)) / 2048], -1)
 
@@ -251,13 +250,17 @@ def build_model(look: Look) -> tuple[Model, dict]:
     model = Model()
     if look.body != "Military_Male_05":
         slim_torso(body)
-    keep = body["material"] == "body"
-    if look.body == "Military_Male_03":  # A hanging glove pouch sits where our own pouches go.
-        centre = body["vertices"][body["triangles"]].mean(1)
-        sizes = np.bincount(body["islands"][body["triangles"][:, 0]][keep])
-        keep &= (sizes[np.minimum(body["islands"][body["triangles"][:, 0]], len(sizes) - 1)] > 1000) | (centre[:, 2] < 0.9)
+    keep = (body["material"] == "body") & ~body["hands"]
     tri = body["triangles"][keep]
     model.add(body["vertices"][tri], body["normals"][keep], body["uv"][keep], body["weights"][tri], 0)
+
+    for side in "LR":
+        glove = hands.attach(body["joints"], side)
+        body["joints"].update(glove["joints"])
+        columns = [INDEX[f"{side} Hand"], INDEX[f"{side} ForeTwist"]] + [INDEX[f"{side} {b}"] for b in hands.BONES]
+        w = np.zeros((len(glove["vertices"]), len(BONES)), np.float32); w[:, columns] = glove["weights"]
+        t = glove["triangles"]
+        model.add(glove["vertices"][t], glove["normals"][t], to_region(glove["uv"][t], "glove"), w[t], 1)
 
     tri, uv, island = head["triangles"], head["uv"], head["islands"][head["triangles"][:, 0]]
     keep = head["material"] == "head"
@@ -270,12 +273,12 @@ def build_model(look: Look) -> tuple[Model, dict]:
     if look.mask != "none":
         vertices = pad_face(head, vertices, look.mask)
     keep_main = keep & ~extras & (~mouth if look.mask != "none" else True)
-    add = lambda chosen, verts, region: model.add(verts[tri[chosen]], head["normals"][chosen], to_region(uv[chosen], region), head["weights"][tri[chosen]], 1)
+    add = lambda chosen, verts, region, tag="": model.add(verts[tri[chosen]], head["normals"][chosen], to_region(uv[chosen], region), head["weights"][tri[chosen]], 1, tag)
     add(keep_main, vertices, "head")
     if look.mask != "none":
         seal_mouth(model)
     if look.glasses:
-        add(extras, head["vertices"], "head")
+        add(extras, head["vertices"], "head", look.glasses)
     if look.goggles:  # Pull the goggles from the helmet down over the eyes.
         moved = head["vertices"].copy()
         lens = extras & (head["vertices"][tri].mean(1)[:, 1] < -0.075)
@@ -283,7 +286,7 @@ def build_model(look: Look) -> tuple[Model, dict]:
         angle = math.radians(-14)
         turn = np.array([[1, 0, 0], [0, math.cos(angle), -math.sin(angle)], [0, math.sin(angle), math.cos(angle)]])
         moved[used] = (moved[used] - pivot) @ turn.T * [0.95, 1, 1] + [0, -0.115, 1.687]
-        add(lens, moved, "head")
+        add(lens, moved, "head", look.goggles)
     if look.headset:
         headset = read_soldier("Military_Male_01") if look.head != "Military_Male_01" else head
         chosen = (headset["material"] == "equipment") & (headset["vertices"][headset["triangles"]].mean(1)[:, 2] > 1.595) \
@@ -293,7 +296,7 @@ def build_model(look: Look) -> tuple[Model, dict]:
         chosen &= ~np.isin(labels, list(low))
         t = headset["triangles"][chosen]
         weights = np.zeros((len(t), 3, len(BONES)), np.float32); weights[..., INDEX["Head"]] = 1
-        model.add(headset["vertices"][t] * [1.05, 1, 1] + [0, 0.002, 0.002], headset["normals"][chosen], to_region(headset["uv"][chosen], "equipment"), weights, 1)
+        model.add(headset["vertices"][t] * [1.05, 1, 1] + [0, 0.002, 0.002], headset["normals"][chosen], to_region(headset["uv"][chosen], "equipment"), weights, 1, look.headset)
 
     # Gear is fitted to the body plus the parts of the head below the helmet.
     solid = body["material"] == "body"
@@ -310,9 +313,9 @@ def build_model(look: Look) -> tuple[Model, dict]:
             distance, near = tree.query(points, 8)
             share = 1 / (distance + 0.004) ** 2
             w = (body["weights"][torso[near]] * share[..., None]).sum(1) / share.sum(1)[:, None]
-            w[:, [INDEX[f"{s} {b}"] for s in "LR" for b in ("UpperArm", "Forearm", "ForeTwist", "Hand")]] *= 0.25
+            w[:, [INDEX[f"{s} {b}"] for s in "LR" for b in ("UpperArm", "Forearm", "ForeTwist", "Hand")]] *= 0.12
             w = np.broadcast_to(w / w.sum(1, keepdims=True), (len(v), len(BONES)))
-        model.add(v[part.triangles], corner_normals(part), part.uv, w[part.triangles].astype(np.float32), 1)
+        model.add(v[part.triangles], corner_normals(part), part.uv, w[part.triangles].astype(np.float32), 1, part.tag)
         part_region.setdefault(part.region, []).append(part)
     return model, {"body": body, "head": head, "joints": body["joints"], "pad": vertices}
 
@@ -386,15 +389,15 @@ def pad_face(head: dict, vertices: np.ndarray, mask: str) -> np.ndarray:
     return out
 
 
-def ambient_occlusion(position: np.ndarray, normal: np.ndarray, triangles: np.ndarray, rays: int = 48) -> np.ndarray:
-    """Cosine-weighted hemisphere occlusion per vertex, short range so that arms do not darken the trunk."""
+def ambient_occlusion(position: np.ndarray, normal: np.ndarray, triangles: np.ndarray, own: np.ndarray, rays: int = 40) -> np.ndarray:
+    """Cosine-weighted hemisphere occlusion of the vertices in `own`, short range so that arms do not darken the trunk."""
     tree = BVHTree.FromPolygons([Vector(p) for p in position], [tuple(int(i) for i in t) for t in triangles])
     rng = np.random.default_rng(5)
     k = np.arange(rays) + 0.5
     r, phi = np.sqrt(k / rays), k * 2.399963
     local = np.stack([r * np.cos(phi), r * np.sin(phi), np.sqrt(1 - r * r)], 1)
-    result = np.ones(len(position), np.float32)
-    for i, (p, n) in enumerate(zip(position, normal)):
+    result = np.ones(len(own), np.float32)
+    for i, (p, n) in enumerate(zip(position[own], normal[own])):
         basis = gear.frame(n, (0.3, 0.2, 0.93) if abs(n[2]) < 0.9 else (1, 0, 0))
         directions = local @ basis.T
         origin = Vector(p + n * 0.0025)
@@ -407,6 +410,17 @@ def ambient_occlusion(position: np.ndarray, normal: np.ndarray, triangles: np.nd
     return result
 
 
+def layered_occlusion(mesh: dict, variants: tuple) -> np.ndarray:
+    """Occlusion in which an optional part shades itself, but shades the body only if the first version wears it."""
+    result = np.ones(len(mesh["position"]), np.float32)
+    always = [i for i, n in enumerate(mesh["names"]) if n in ("", "all") or n in variants[0]]
+    for i, name in enumerate(mesh["names"]):
+        own = np.flatnonzero(mesh["vertex_tag"] == i)
+        solid = np.isin(mesh["tag"], [*always, i])
+        result[own] = ambient_occlusion(mesh["position"], mesh["normal"], mesh["triangles"][solid], own)
+    return result
+
+
 def weld(model: Model) -> dict:
     """Merge identical corners into indexed vertices, limited to four bones each."""
     position = np.concatenate(model.position).reshape(-1, 3)
@@ -414,15 +428,17 @@ def weld(model: Model) -> dict:
     uv = np.concatenate(model.uv).reshape(-1, 2)
     weights = np.concatenate(model.weights).reshape(-1, len(BONES))
     material = np.repeat(np.concatenate(model.material), 3)
+    names, tag = np.unique(np.concatenate(model.tag), return_inverse=True)
+    corner_tag = np.repeat(tag, 3)
     order = np.argsort(-weights, axis=1)[:, :4]
     top = np.take_along_axis(weights, order, 1)
     top /= np.maximum(top.sum(1, keepdims=True), 1e-6)
-    key = np.hstack([np.round(position * 2e4), np.round(normal * 60), np.round(uv * 8192), material[:, None]]).astype(np.int64)
+    key = np.hstack([np.round(position * 2e4), np.round(normal * 60), np.round(uv * 8192), material[:, None], corner_tag[:, None]]).astype(np.int64)
     _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
     triangles = inverse.reshape(-1, 3)
     good = (triangles[:, 0] != triangles[:, 1]) & (triangles[:, 1] != triangles[:, 2]) & (triangles[:, 0] != triangles[:, 2])
     return {"position": position[first], "normal": normal[first], "uv": uv[first], "joints": order[first], "weights": top[first],
-            "material": material[::3][good], "triangles": triangles[good]}
+            "material": material[::3][good], "triangles": triangles[good], "tag": tag[good], "names": [str(n) for n in names], "vertex_tag": corner_tag[first]}
 
 
 def tangents(mesh: dict) -> np.ndarray:
@@ -459,7 +475,7 @@ def tangents(mesh: dict) -> np.ndarray:
 def simplify(mesh: dict, targets: list[int]) -> list[np.ndarray]:
     """Index lists of the coarser levels, from meshoptimizer (see enemies_simplify.mjs)."""
     WORK.mkdir(parents=True, exist_ok=True)
-    source, result = WORK / "simplify_in.bin", WORK / "simplify_out.bin"
+    source, result = WORK / f"simplify_in_{os.getpid()}.bin", WORK / f"simplify_out_{os.getpid()}.bin"
     attributes = np.hstack([mesh["normal"], mesh["uv"]]).astype(np.float32)
     with source.open("wb") as out:
         out.write(struct.pack("<III", len(mesh["position"]), len(mesh["triangles"]) * 3, len(targets)))
@@ -474,7 +490,17 @@ def simplify(mesh: dict, targets: list[int]) -> list[np.ndarray]:
     return levels
 
 
-def write_binary(path: Path, mesh: dict, occlusion: np.ndarray, levels: list[np.ndarray], joints: dict) -> None:
+def levels_of(mesh: dict, shares: tuple) -> list[np.ndarray]:
+    """Coarser levels. Every optional part is reduced on its own, so that it can still be left out."""
+    out = [[] for _ in shares]
+    for tag in range(len(mesh["names"])):
+        chosen = mesh["triangles"][mesh["tag"] == tag]
+        for level, part in zip(out, simplify({**mesh, "triangles": chosen}, [min(len(chosen), max(40, int(len(chosen) * s))) for s in shares])):
+            level.append(part)
+    return [np.concatenate(level) for level in out]
+
+
+def write_binary(path: Path, mesh: dict, occlusion: np.ndarray, levels: list[np.ndarray], joints: dict, variants: tuple) -> None:
     """Little-endian file: uint32 header length, JSON header, then the arrays the header lists.
 
     Positions are uint16 inside a bounding box. All levels share one vertex buffer.
@@ -503,17 +529,24 @@ def write_binary(path: Path, mesh: dict, occlusion: np.ndarray, levels: list[np.
         header["arrays"][name] = {"offset": len(blob), "size": array.shape[1], "type": array.dtype.name}
         blob += array.tobytes()
         blob += b"\0" * (-len(blob) % 4)
-    for level in levels:
-        kind = material_of[level[:, 0]]
-        level = np.concatenate([level[kind == 0], level[kind == 1]]).astype(np.uint16)
-        header["levels"].append({"offset": len(blob), "body": int((kind == 0).sum() * 3), "gear": int((kind == 1).sum() * 3)})
-        blob += level.tobytes(); blob += b"\0" * (-len(blob) % 4)
+    tag_of = mesh["vertex_tag"]
+    for level in levels:  # One run of indices per material and optional part. The game joins the runs a version needs.
+        runs = []
+        for material in (0, 1):
+            for tag, name in enumerate(mesh["names"]):
+                part = level[(material_of[level[:, 0]] == material) & (tag_of[level[:, 0]] == tag)].astype(np.uint16)
+                if len(part):
+                    runs.append({"offset": len(blob), "count": int(part.size), "material": material, "tag": name})
+                    blob += part.tobytes(); blob += b"\0" * (-len(blob) % 4)
+        header["levels"].append(runs)
+    header["variants"] = [["", "all", *v] for v in variants]
+    header["hands"] = {side: (TO_GAME @ hands.rest_frame(joints, side)).round(6).ravel().tolist() for side in "LR"}
     text = json.dumps(header, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(struct.pack("<I", len(text)) + text + bytes(blob))
     LOG.info("%s: %d vertices, triangles per level %s, %.0f KB", path.name, len(position),
-             [(l["body"] + l["gear"]) // 3 for l in header["levels"]], path.stat().st_size / 1024)
+             [[sum(r["count"] for r in l if r["tag"] in v) // 3 for v in header["variants"]] for l in header["levels"]], path.stat().st_size / 1024)
 
 
 def region_positions(model: Model, data: dict, look: Look) -> dict:
@@ -529,8 +562,9 @@ def region_positions(model: Model, data: dict, look: Look) -> dict:
     positions["head"] = rasterize(head["uv"][keep], head["vertices"][head["triangles"][keep]].astype(np.float32), (1024, 1024))[0]
     shell = part_region["helmet"][0]
     x0, y0, x1, y1 = geartex.REGIONS["helmet"]
-    uv = np.stack([(shell.uv[..., 0] * 2048 - x0) / 1024, 1 - ((1 - shell.uv[..., 1]) * 2048 - y0) / 1024], -1)
-    positions["helmet"] = rasterize(uv, shell.vertices[shell.triangles].astype(np.float32), (1024, 1024))[0]
+    size = x1 - x0
+    uv = np.stack([(shell.uv[..., 0] * 2048 - x0) / size, 1 - ((1 - shell.uv[..., 1]) * 2048 - y0) / size], -1)
+    positions["helmet"] = rasterize(uv, shell.vertices[shell.triangles].astype(np.float32), (size, size))[0]
     return positions
 
 
@@ -579,6 +613,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", help="comma-separated looks")
     parser.add_argument("--preview", action="store_true", help="render pictures to /tmp/enemies/w")
+    parser.add_argument("--no-mesh", action="store_true", help="paint only and keep the model from the last run")
     parser.add_argument("--no-textures", action="store_true", help="keep the PNGs from the last run")
     args = parser.parse_args()
     setup_logging()
@@ -594,9 +629,11 @@ def main() -> None:
             paint_body(PREFIX[look.body], look.body, positions["body"], look.palette, look.seed, name)
             geartex.paint_gear(name, look.head, PREFIX[look.head], positions, look.palette, look.mask, look.seed)
             LOG.info("%s: textures painted", name)
-        occlusion = ambient_occlusion(mesh["position"], mesh["normal"], mesh["triangles"])
-        levels = [mesh["triangles"], *simplify(mesh, [9000, 3200])]
-        write_binary(OUT / f"{name}.bin", mesh, occlusion, levels, data["joints"])
+        if args.no_mesh:
+            continue
+        occlusion = layered_occlusion(mesh, look.variants)
+        levels = [mesh["triangles"], *levels_of(mesh, (0.40, 0.14))]
+        write_binary(OUT / f"{name}.bin", mesh, occlusion, levels, data["joints"], look.variants)
         if args.preview:
             preview(name, mesh, occlusion)
 

@@ -20,7 +20,7 @@ SIZE = (1280, 660)
 def prepare(path: str) -> Image.Image:
     """Crop the bottom strip, where press shots carry a logo, and fit to the common size."""
     image = Image.open(path).convert("RGB")
-    image = image.crop((0, 0, image.width, int(image.height * 0.89)))
+    image = image.crop((0, 0, image.width, int(image.height * 0.84)))
     return ImageOps.fit(image, SIZE, Image.Resampling.LANCZOS)
 
 

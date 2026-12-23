@@ -25,7 +25,7 @@ const TACTICAL = { long: [0.080, 0.078, -0.075, 49, -29, 41], pistol: [0.082, 0.
 /** Rest the index finger along the receiver when the weapon is out of action. */
 const INDEXED = { long: [-15, 6, 5, 23], pistol: [-9, 6, 4, 11] };
 /** Shoulder places in view space, both given as if for the right side, and where the elbows point. */
-const ARMS = { right: [0.270, -0.350, 0.130], left: [0.170, -0.330, 0.140], pole: [0.8, -0.9, 0.05] };
+const ARMS = { right: [0.270, -0.350, 0.130], left: [0.310, -0.450, 0.070], pole: [0.8, -0.9, 0.05] };
 const HAND_FORWARD = new THREE.Vector3(), HAND_BACK = new THREE.Vector3();
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion() , _e = new THREE.Euler(), _m = new THREE.Matrix4();
@@ -123,7 +123,7 @@ export class Viewmodel {
     add('grip', 'gun', d.right, 1, this.right, { closed: POSES.grip, solve: [false, false, true, true, true] });
     const { left } = d;
     if (d.kind === 'pistol') add('guard', 'gun', left, -1, this.left, { closed: POSES[left.pose ?? 'guard'], solve: [!left.pose, true, true, true, true] });
-    else { add('guard', left.on === 'pump' ? 'pump' : 'gun', left, -1, this.left, { closed: POSES.guard, solve: all }); anchors.pump = anchors.guard; }
+    else { add('guard', left.on === 'pump' ? 'pump' : 'gun', left, -1, this.left, { closed: POSES.guard, solve: [false, true, true, true, true] }); anchors.pump = anchors.guard; }
     anchors.support = anchors.guard;
     if (d.leftMag) add('mag', 'mag', d.leftMag, -1, this.left, { closed: POSES.mag, solve: all, which: 'magazine' });
     if (d.handle && d.kind !== 'marksman') {
@@ -383,10 +383,15 @@ export class Viewmodel {
       parts.bolt.position.set(travel[0] * open, travel[1] * open, travel[2] * open);
       if (d.kind === 'marksman') this.#liftBolt(parts.bolt, d, open, bolt[1]);
     }
+    // The charging handle only travels while the hand pulls it. Firing leaves it at rest.
+    if (parts.handle) parts.handle.position.z = this.clip?.pulls ? Math.max(bolt[0], 0) * d.boltTravel[2] : 0;
     if (parts.pump) parts.pump.position.z = pump[0] * (d.pumpTravel ?? 0);
     if (parts.magazine) { parts.magazine.position.set(mag[0], mag[1], mag[2]); parts.magazine.rotation.x = mag[3] * DEG; }
     this.triggerPull = approach(this.triggerPull, this.triggerDown ? 1 : 0, 26, dt);
-    if (parts.trigger) { const [, y, z] = d.trigger; parts.trigger.rotation.x = -this.triggerPull * 0.22; parts.trigger.position.set(0, y - y * Math.cos(this.triggerPull * 0.22), this.triggerPull * 0.0022 + z * 0); }
+    if (parts.trigger) {
+      const [, y, z] = d.trigger, angle = -this.triggerPull * 0.22, c = Math.cos(angle), n = Math.sin(angle);
+      parts.trigger.rotation.x = angle; parts.trigger.position.set(0, y - (y * c - z * n), z - (y * n + z * c));
+    }
   }
 
   /** Turn the bolt handle around the bore axis, then slide it. */
