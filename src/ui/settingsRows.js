@@ -47,11 +47,17 @@ export const SETTINGS = [
     { key: 'showFps', label: 'Frame rate counter', fallback: false, options: ON_OFF, about: 'Shows frames per second in the top right corner.' },
   ] },
   { tab: 'Controls', rows: [
-    { key: 'sensitivity', label: 'Look sensitivity', fallback: 1, range: [0.1, 4, 0.05], format: times, about: 'How far the view turns when you move the mouse or stick.' },
-    { key: 'adsSensitivity', label: 'Aiming sensitivity', fallback: 0.75, range: [0.1, 2, 0.05], format: times, about: 'Multiplies look sensitivity while you aim down sights.' },
+    { key: 'sensitivity', label: 'Mouse sensitivity', fallback: 1, range: [0.1, 4, 0.05], format: times, about: 'How far the view turns when you move the mouse.' },
+    { key: 'adsSensitivity', label: 'Aiming sensitivity', fallback: 0.75, range: [0.1, 2, 0.05], format: times, about: 'Multiplies mouse and stick sensitivity while you aim down sights.' },
     { key: 'invertY', label: 'Invert vertical look', fallback: false, options: ON_OFF, about: 'Push forward to look down.' },
     { key: 'toggleAds', label: 'Aim down sights', fallback: false, options: [[false, 'Hold'], [true, 'Toggle']], about: 'Hold the button to aim, or press once to aim and once more to stop.' },
     { key: 'toggleCrouch', label: 'Crouch', fallback: true, options: [[false, 'Hold'], [true, 'Toggle']], about: 'Hold the key to stay crouched, or press once to change stance.' },
+  ] },
+  { tab: 'Controller', rows: [
+    { key: 'padSensitivity', label: 'Stick sensitivity', fallback: 1, range: [0.3, 3, 0.05], format: times, about: 'How fast the view turns when you push the right stick.' },
+    { key: 'padDeadZone', label: 'Stick dead zone', fallback: 0.12, range: [0.04, 0.35, 0.01], format: percent, about: 'How far a stick must move before it counts. Raise it if the view drifts with your thumbs off the sticks.' },
+    { key: 'aimAssist', label: 'Aim assist', fallback: true, options: ON_OFF, about: 'Slows the right stick over a hostile and helps the view keep up as you both move. It never affects the mouse.' },
+    { key: 'vibration', label: 'Vibration', fallback: true, options: ON_OFF, about: 'Shots, hits and explosions shake the controller. Needs a browser that supports vibration, such as Edge or Chrome.' },
   ] },
   { tab: 'Audio', rows: [
     { key: 'masterVolume', label: 'Master volume', fallback: 0.8, range: [0, 1, 0.05], format: percent, about: 'Volume of everything.' },

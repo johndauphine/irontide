@@ -18,6 +18,7 @@ export const QUALITY = {
 const DEFAULTS = {
   quality: 'high', lighting: 'afternoon', sensitivity: 1, adsSensitivity: 0.75, invertY: false, fov: 80, cameraView: 'first',
   masterVolume: 0.8, musicVolume: 0.5, effectsVolume: 1, headBob: 1, toggleAds: false, toggleCrouch: true,
+  padSensitivity: 1, padDeadZone: 0.12, aimAssist: true, vibration: true,
 };
 
 export class Settings {

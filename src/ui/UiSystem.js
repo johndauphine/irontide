@@ -24,15 +24,19 @@ const LOADING = { ui: 'Starting the renderer', render: 'Preparing physics', phys
 const DOWNLOAD_SHARE = 0.86;
 const MB = 1e6;
 const PAD = { 0: 'select', 1: 'back', 4: 'previous', 5: 'next', 9: 'back', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+/** A held direction repeats in menus: seconds before the first repeat, then between repeats. */
+const REPEAT = { after: 0.4, every: 0.09 };
+const STICK_PUSH = 0.6; // Of the left stick, to move through a menu.
+const DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
 const LOCK_RETRY = 0.7; // Browsers refuse pointer lock for about a second after Escape.
 
 export default class UiSystem {
   constructor(ctx) {
     this.ctx = ctx;
     this.now = 0;
-    this.padActive = false;
     this.timers = [];
-    this.padHeld = new Set();
+    /** Menu commands held on the controller, and when each repeats next. */
+    this.padHeld = new Map();
     this.hudVisible = false;
   }
 
@@ -67,10 +71,17 @@ export default class UiSystem {
 
   // ---------- API ----------
 
+  /** True while the controller was used last. */
+  get padActive() { return this.ctx.input.usingPad; }
+
   notify(text) { this.hud?.notify(text); }
   setObjective(text, progress, detail, alert) { this.hud?.setObjective(text, progress, detail, alert); }
   marker(id, position, label, kind, letter) { this.hud?.marker(id, position, label, kind, letter); }
-  prompt(prompt) { this.hud?.setPrompt(prompt && { ...prompt, key: prompt.key ?? (this.padActive ? 'X' : 'E') }); }
+  prompt(prompt) {
+    // A prompt with a key of its own only informs, so X keeps reloading at once.
+    this.ctx.input.offered = Boolean(prompt) && prompt.key === undefined;
+    this.hud?.setPrompt(prompt && { ...prompt, key: prompt.key ?? (this.padActive ? 'X' : 'E') });
+  }
   banner(big, small, options) { this.hud?.showBanner(big, small, options); }
   say(who, text, seconds) { if (this.ctx.settings.get('subtitles') ?? true) this.hud?.say(who, text, seconds); }
 
@@ -150,13 +161,18 @@ export default class UiSystem {
     events.on('input:lock', ({ locked }) => this.#lockChanged(locked));
     events.on('input:lockfailed', () => this.#lockFailed());
     events.on('settings:changed', ({ key }) => { if (key === 'hudScale') this.#resize(); });
-    addEventListener('mousemove', () => { this.padActive = false; }, { passive: true });
+    events.on('input:padlost', ({ wasInUse }) => {
+      if (!wasInUse || this.ctx.mode?.state !== 'playing') return;
+      this.ctx.mode.pause?.();
+      this.notify('Controller disconnected');
+    });
     addEventListener('keydown', (e) => {
-      this.padActive = false;
       if (this.ctx.mode?.state === 'playing' && this.withoutMouse && e.code === 'Escape') this.ctx.mode.pause?.();
     });
-    // The render system can restore a lost context. Only complain when that does not happen soon.
     const { canvas } = this.ctx;
+    // Someone who started with the controller may reach for the mouse in the middle of a mission.
+    canvas.addEventListener('mousedown', () => { if (this.ctx.mode?.state === 'playing' && !this.harness && !this.ctx.input.locked) this.#requestLock(); });
+    // The render system can restore a lost context. Only complain when that does not happen soon.
     canvas.addEventListener('webglcontextlost', () => { this.ctx.mode?.pause?.(); this.lost = setTimeout(() => this.screens.fail('The graphics device was lost', 'The browser took the graphics device away, usually because memory ran out or the computer slept. Try again. If it returns, choose a lower quality preset in Settings.'), 4000); });
     canvas.addEventListener('webglcontextrestored', () => clearTimeout(this.lost));
   }
@@ -223,6 +239,8 @@ export default class UiSystem {
   #deploy() {
     this.ctx.audio?.unlock?.();
     this.#leave(() => this.ctx.mode?.start?.());
+    // Some browsers keep sound off until a click or a key, and do not count controller buttons.
+    if (this.padActive) this.#after(2.5, () => { if (this.ctx.audio?.info?.().state === 'suspended') this.notify('Press any key once to turn on the sound'); });
   }
 
   #resume() { this.#leave(() => this.ctx.mode?.resume?.()); }
@@ -244,7 +262,7 @@ export default class UiSystem {
   }
 
   #lockChanged(locked) {
-    if (locked) { this.#lockSettled(); return; }
+    if (locked) { this.withoutMouse = false; this.#lockSettled(); return; }
     if (this.ctx.mode?.state === 'playing' && !this.withoutMouse && !this.harness) this.ctx.mode.pause?.();
   }
 
@@ -267,6 +285,7 @@ export default class UiSystem {
       const [timer] = this.timers.splice(i, 1); timer.action();
     }
     this.#pollPad();
+    setClass(this.ctx.uiRoot, 'with-pad', this.padActive);
     const { mode, input } = this.ctx;
     if (mode?.state === 'playing' && input.pressed('pause') && !this.demoMode) mode.pause?.();
     this.demo?.update(step, this.now);
@@ -289,19 +308,27 @@ export default class UiSystem {
     [title, ...lines].forEach((node, i) => { const text = play.lines[i] ?? ''; setText(node, text.slice(0, left)); left = Math.max(0, left - text.length - 8); });
   }
 
+  /** Turn the controller into menu commands. Gameplay buttons are read by `Input`. */
   #pollPad() {
-    const pad = navigator.getGamepads?.().find((p) => p?.connected);
-    if (!pad) return;
-    if (pad.buttons.some((b) => b.pressed) || pad.axes.some((a) => Math.abs(a) > 0.4)) this.padActive = true;
-    if (!this.screens.name || this.screens.name === 'boot') { this.padHeld.clear(); return; }
+    const { pad } = this.ctx.input;
+    if (!pad) { this.padHeld.clear(); return; }
+    const [x = 0, y = 0] = pad.axes;
     for (const [index, command] of Object.entries(PAD)) this.#padPress(command + index, command, pad.buttons[index]?.pressed);
-    this.#padPress('up-stick', 'up', pad.axes[1] < -0.6); this.#padPress('down-stick', 'down', pad.axes[1] > 0.6);
-    this.#padPress('left-stick', 'left', pad.axes[0] < -0.6); this.#padPress('right-stick', 'right', pad.axes[0] > 0.6);
+    this.#padPress('up-stick', 'up', y < -STICK_PUSH); this.#padPress('down-stick', 'down', y > STICK_PUSH);
+    this.#padPress('left-stick', 'left', x < -STICK_PUSH); this.#padPress('right-stick', 'right', x > STICK_PUSH);
   }
 
+  /**
+   * One command per press, and a repeat for held directions. Presses are also remembered while no page is
+   * open: otherwise the Menu button that pauses the game would count again on the pause page and resume it.
+   */
   #padPress(id, command, pressed) {
     if (!pressed) { this.padHeld.delete(id); return; }
-    if (this.padHeld.has(id)) return;
-    this.padHeld.add(id); this.screens.command(command);
+    const open = this.screens.name && this.screens.name !== 'boot';
+    const next = this.padHeld.get(id);
+    if (next === undefined) this.padHeld.set(id, open && DIRECTIONS.has(command) ? this.now + REPEAT.after : Infinity);
+    else if (this.now < next) return;
+    else this.padHeld.set(id, this.now + REPEAT.every);
+    if (open) this.screens.command(command);
   }
 }

@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import { FIXED_STEP } from '../shared/constants.js';
+import { AimAssist } from './AimAssist.js';
 import { CameraRig } from './CameraRig.js';
 import { PlayerBody } from './PlayerBody.js';
 import { PlayerMotor } from './PlayerMotor.js';
@@ -49,6 +50,7 @@ export default class PlayerSystem {
     this.motor = new PlayerMotor(ctx, this);
     this.rig = new CameraRig(ctx, this.motor);
     this.body = new PlayerBody(ctx, this);
+    this.assist = new AimAssist(ctx, this);
     this.view = { feet: this.position, eye: this.eye, yaw: 0, pitch: 0, ads: 0, phase: 0, stepOffset: 0, alive: true, body: null };
   }
 
@@ -155,8 +157,10 @@ export default class PlayerSystem {
     // Aiming slows the turn rate in step with the narrower view.
     const zoom = this.ctx.weapons?.current?.zoom ?? 1.3;
     const slow = THREE.MathUtils.lerp(1, settings.get('adsSensitivity') / Math.sqrt(zoom), this.ads);
-    this.#baseYaw += rig.absorb('yaw', input.look.yaw * slow);
-    this.#basePitch += rig.absorb('pitch', input.look.pitch * slow);
+    const { assist } = this;
+    assist.update(this.#frameDt);
+    this.#baseYaw += rig.absorb('yaw', input.look.yaw * slow * assist.slow) + assist.yaw;
+    this.#basePitch += rig.absorb('pitch', input.look.pitch * slow * assist.slow);
     this.#basePitch = THREE.MathUtils.clamp(this.#basePitch, -CAMERA.maxPitch, CAMERA.maxPitch);
 
     intent.yaw = this.yaw;
@@ -181,7 +185,7 @@ export default class PlayerSystem {
     intent.crouch = this.#crouchToggled;
   }
 
-  /** Holding the key sprints. A short tap keeps sprinting until forward is released. A double tap is faster. */
+  /** Holding the key sprints. A short tap, or any press of a controller's stick, keeps sprinting until forward is released. A double tap is faster. */
   #sampleSprint(input, intent) {
     this.#sinceSprintTap += this.#frameDt;
     const held = input.down('sprint');
@@ -192,7 +196,7 @@ export default class PlayerSystem {
       this.#sprintLatched = true;
     }
     if (held) this.#sprintHeld += this.#frameDt;
-    if (!held && this.#sprintHeld > TAP_TIME) this.#sprintLatched = false;
+    if (!held && this.#sprintHeld > TAP_TIME && !input.usingPad) this.#sprintLatched = false;
     if (intent.y < 0.4) { this.#sprintLatched = held; intent.tactical = false; }
     intent.sprint = this.#sprintLatched;
     if (!intent.sprint) intent.tactical = false;

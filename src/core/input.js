@@ -5,20 +5,21 @@
  * `input.look` (radians to turn this frame). The capture tool injects actions with
  * `input.inject(action, isDown)` and `input.injectLook(yaw, pitch)`.
  */
+import { GamepadReader } from './gamepad.js';
+
 const BINDINGS = {
   KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right', Space: 'jump',
   ShiftLeft: 'sprint', KeyC: 'crouch', ControlLeft: 'crouch', KeyR: 'reload', KeyE: 'use', KeyF: 'use',
   KeyG: 'grenade', KeyV: 'melee', Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', KeyQ: 'swap',
   KeyT: 'inspect', KeyB: 'firemode', Tab: 'scoreboard', KeyP: 'pause', Mouse0: 'fire', Mouse2: 'ads', Mouse1: 'melee',
 };
-/** Standard gamepad button index to action. */
-const PAD = ['jump', 'crouch', 'reload', 'swap', 'grenade', 'grenade', 'ads', 'fire', 'scoreboard', 'pause', 'sprint', 'melee'];
 const RADIANS_PER_PIXEL = 0.0022;
-const DEAD_ZONE = 0.14;
+/** Turn rate of a fully pushed stick at sensitivity 1, in radians per second. */
+const STICK_RATE = { yaw: 3.6, pitch: 2.4 };
 
 export class Input {
   #held = new Set();
-  #padHeld = new Set();
+  #reader = new GamepadReader();
   #pressed = new Set();
   #released = new Set();
   #mouse = { x: 0, y: 0 };
@@ -34,7 +35,13 @@ export class Input {
     this.wheel = 0;
     /** Set false by menus so that gameplay ignores input. */
     this.enabled = true;
+    /** True while the controller was used last. Decides button hints, vibration and aim assist. */
+    this.usingPad = false;
+    /** Set true by the interface while a "hold to ..." prompt is on screen, because X also reloads. */
+    this.offered = false;
 
+    addEventListener('keydown', () => { this.usingPad = false; });
+    addEventListener('mousedown', () => { this.usingPad = false; });
     addEventListener('keydown', (e) => { if (BINDINGS[e.code]) { if (this.locked) e.preventDefault(); if (!e.repeat) this.#press(BINDINGS[e.code]); } });
     addEventListener('keyup', (e) => BINDINGS[e.code] && this.#release(BINDINGS[e.code]));
     addEventListener('mousedown', (e) => this.locked && this.#press(BINDINGS[`Mouse${e.button}`]));
@@ -43,6 +50,8 @@ export class Input {
     addEventListener('wheel', (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
     addEventListener('blur', () => [...this.#held].forEach((action) => this.#release(action)));
     addEventListener('mousemove', (e) => {
+      // Chrome also reports moves of zero, for example when the page changes under a resting mouse.
+      if (e.movementX || e.movementY) this.usingPad = false;
       if (!this.locked) return;
       // Browsers sometimes report one huge jump after the pointer locks. Drop it.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
@@ -50,6 +59,9 @@ export class Input {
     });
     document.addEventListener('pointerlockchange', () => events.emit('input:lock', { locked: this.locked }));
   }
+
+  /** The browser's snapshot of the controller in use, or null. */
+  get pad() { return this.#reader.pad; }
 
   get locked() { return document.pointerLockElement === this.canvas; }
 
@@ -60,7 +72,7 @@ export class Input {
   }
   unlock() { document.exitPointerLock?.(); }
 
-  down(action) { return this.enabled && (this.#held.has(action) || this.#padHeld.has(action)); }
+  down(action) { return this.enabled && (this.#held.has(action) || this.#reader.held.has(action)); }
   pressed(action) { return this.enabled && this.#pressed.has(action); }
   released(action) { return this.enabled && this.#released.has(action); }
 
@@ -76,7 +88,7 @@ export class Input {
     this.#mouse.x = this.#mouse.y = 0;
     this.move.x = (this.down('right') ? 1 : 0) - (this.down('left') ? 1 : 0);
     this.move.y = (this.down('forward') ? 1 : 0) - (this.down('back') ? 1 : 0);
-    this.#pollGamepad(dt, flip);
+    this.#pollPad(dt, flip);
     const length = Math.hypot(this.move.x, this.move.y);
     if (length > 1) { this.move.x /= length; this.move.y /= length; }
     if (!this.enabled) this.look.yaw = this.look.pitch = this.move.x = this.move.y = 0;
@@ -88,18 +100,18 @@ export class Input {
   #press(action) { if (action && !this.#held.has(action)) { this.#held.add(action); this.#pressed.add(action); } }
   #release(action) { if (action && this.#held.delete(action)) this.#released.add(action); }
 
-  #pollGamepad(dt, flip) {
-    const pad = navigator.getGamepads?.().find((p) => p?.connected);
-    if (!pad) return;
-    PAD.forEach((action, i) => {
-      const isDown = pad.buttons[i]?.value > 0.35;
-      if (isDown && !this.#padHeld.has(action)) { this.#padHeld.add(action); this.#pressed.add(action); }
-      else if (!isDown && PAD.indexOf(action) === i && this.#padHeld.delete(action)) this.#released.add(action);
-    });
-    const axis = (i) => { const v = pad.axes[i] ?? 0; return Math.abs(v) < DEAD_ZONE ? 0 : (v - Math.sign(v) * DEAD_ZONE) / (1 - DEAD_ZONE); };
-    this.move.x += axis(0); this.move.y -= axis(1);
+  #pollPad(dt, flip) {
+    const { enabled, offered, settings } = this; const reader = this.#reader;
+    if (!reader.poll(dt, { enabled, offered, deadZone: settings.get('padDeadZone') })) this.events.emit('input:padlost', { wasInUse: this.usingPad });
+    if (reader.touched) this.usingPad = true;
+    for (const action of reader.pressed) this.#pressed.add(action);
+    for (const action of reader.released) this.#released.add(action);
+    if (enabled && reader.pressed.has('next')) this.wheel += 1;
+    const { left, right } = reader;
+    this.move.x += left.x; this.move.y -= left.y;
     // A squared response gives fine aim near the centre of the stick.
-    this.look.yaw -= axis(2) * Math.abs(axis(2)) * 3.6 * dt;
-    this.look.pitch -= axis(3) * Math.abs(axis(3)) * 2.4 * dt * flip;
+    const rate = Math.hypot(right.x, right.y) * settings.get('padSensitivity') * dt;
+    this.look.yaw -= right.x * rate * STICK_RATE.yaw;
+    this.look.pitch -= right.y * rate * STICK_RATE.pitch * flip;
   }
 }

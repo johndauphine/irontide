@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { Assets } from './assets.js';
 import { EventBus } from './events.js';
+import { Haptics } from './haptics.js';
 import { Input } from './input.js';
 import { createLogger, logHistory } from './logger.js';
 import { Settings } from './settings.js';
@@ -56,6 +57,7 @@ export class Engine {
       viewCamera: new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.01, 10),
       params: this.params,
     };
+    this.ctx.haptics = new Haptics(this.ctx);
     this.ctx.camera.rotation.order = 'YXZ';
   }
 

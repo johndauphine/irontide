@@ -62,6 +62,13 @@ Order: ui, render, physics, world, player, weapons, enemies, fx, audio, mode.
 | `ui` | `notify(text)`, `setObjective(text, progress)`, `showScreen(name)`, `marker(id, position, label)` |
 | `mode` | `state` ('menu','playing','paused','dead','won'), `wave`, `score`, `kills`, `start()`, `restart()` |
 
+## Input devices
+
+`ctx.input` merges keyboard, mouse and controller into named actions, so systems never ask which device was used. The
+exceptions are button hints, vibration (`src/core/haptics.js`) and aim assist (`src/player/AimAssist.js`), which read
+`input.usingPad`. The button table is in `src/core/gamepad.js`. X both reloads and interacts: `ui.prompt` sets
+`input.offered`, and from then on a tap reloads and a hold is `use`.
+
 ## Camera views
 
 The setting `cameraView` is `first` or `third`. Only the picture differs: the eye, `yaw`, `pitch`, movement, recoil, damage and
@@ -83,6 +90,7 @@ what soldiers see are the same in both. So take the position of the player from 
 | `player:step`, `player:land`, `player:jump`, `player:slide` | `{surface, speed, foot}` | player |
 | `mode:state`, `mode:wave`, `mode:score`, `mode:objective` | `{state / wave / points, reason / text, progress}` | mode |
 | `settings:changed`, `input:lock`, `input:lockfailed` | `{key, value} / {locked}` | core |
+| `input:padlost` | `{wasInUse}` when the controller disconnects | core |
 | `assets:progress` | `{finished, requested, bytes, total}` | core |
 | `assets:retry`, `assets:failed` | `{path, reason, attempt, attempts}` / `{path, reason, attempts}` | core |
 | `engine:system`, `engine:systemfailed`, `engine:ready`, `engine:failed` | `{key, error?}` | core |
