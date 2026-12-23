@@ -122,7 +122,7 @@ export default class RenderSystem {
       const gl = renderer.getContext(), { state, properties } = renderer;
       const target = this.post.depthCopy;
       if (!properties.get(target).__webglFramebuffer) { renderer.initRenderTarget(target); }
-      const from = properties.get(this.post.scene).__webglFramebuffer, to = properties.get(target).__webglFramebuffer;
+      const source = properties.get(this.post.scene), from = source.__webglMultisampledFramebuffer ?? source.__webglFramebuffer, to = properties.get(target).__webglFramebuffer;
       state.bindFramebuffer(gl.READ_FRAMEBUFFER, from); state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
       gl.blitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
       state.bindFramebuffer(gl.FRAMEBUFFER, from);
@@ -137,8 +137,8 @@ export default class RenderSystem {
   applySettings() {
     const { settings } = this.ctx, { gfx } = settings;
     const pick = (name) => settings.get(name) ?? gfx[name];
-    this.options = { ao: pick('ao'), bloom: pick('bloom'), motionBlur: pick('motionBlur'), volumetrics: pick('volumetrics'), smaa: gfx.shadowSize >= 2048 };
-    if (this.resolution.relief) Object.assign(this.options, { ao: false, volumetrics: false, motionBlur: false, smaa: false });
+    this.options = { ao: pick('ao'), bloom: pick('bloom'), motionBlur: pick('motionBlur'), volumetrics: pick('volumetrics'), smaa: gfx.shadowSize >= 2048, samples: gfx.shadowSize >= 2048 ? 4 : gfx.shadowSize >= 1536 ? 2 : 0 };
+    if (this.resolution.relief) Object.assign(this.options, { ao: false, volumetrics: false, motionBlur: false, smaa: false, samples: 0 });
     if (this.shadowSize !== gfx.shadowSize) { this.shadowSize = gfx.shadowSize; this.shadows.configure(gfx, this.renderer.capabilities.maxTextureSize); }
     this.sizeDirty = true;
   }
@@ -160,13 +160,13 @@ export default class RenderSystem {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(Math.round(innerWidth * screen), Math.round(innerHeight * screen), false);
     const scale = settings.gfx.scale * this.resolution.scale;
-    this.post.setSize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)));
+    this.post.setSize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)), this.options.samples);
     camera.aspect = viewCamera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   }
 
   /** Aiming: blurs the near parts of the gun and, a little, what lies far behind the target. */
-  setAds(amount, focusDistance = 20) { this.post?.composite.u.focus.value.set(THREE.MathUtils.clamp(amount, 0, 1), focusDistance); }
+  setAds(amount, focusDistance = 20) { this.post?.focus.set(THREE.MathUtils.clamp(amount, 0, 1), focusDistance); }
 
   /** Add screen effects, each 0 to 1. They fade by themselves. */
   pulse({ flash = 0, damage = 0, blur = 0, desaturate = 0 } = {}) {
@@ -313,9 +313,13 @@ export default class RenderSystem {
     renderer.clear(false, true, false); // The sky covers every pixel, so only depth needs clearing.
     gl.depthRange(VIEW_DEPTH_RANGE, 1);
     this.shadows.select('world');
+    // three resolves the samples after every render call. Hide them from the first one, so that it happens once.
+    const { samples } = post.scene, gun = !this.ctx.freeCamera?.hideViewmodel;
+    if (gun) post.scene.samples = 0;
     renderer.render(scene, camera);
+    post.scene.samples = samples;
     this.timings.mark('world');
-    if (!this.ctx.freeCamera?.hideViewmodel) {
+    if (gun) {
       gl.depthRange(0, VIEW_DEPTH_RANGE);
       this.shadows.select('view');
       renderer.render(viewScene, viewCamera);
