@@ -82,10 +82,10 @@ export class Viewmodel {
   async load(definitions) {
     const { assets, viewScene, viewCamera } = this.ctx;
     viewCamera.fov = VIEW_FOV; viewCamera.near = 0.012; viewCamera.far = 6; viewCamera.updateProjectionMatrix();
-    const [arm, glove, sleeve] = await Promise.all([assets.gltf('weapons/arm.glb'), loadMaterial(assets, 'glove', { metalness: 0 }), loadMaterial(assets, 'sleeve', { metalness: 0, side: THREE.DoubleSide })]);
+    const [arm, glove] = await Promise.all([assets.gltf('weapons/arm.glb'), loadMaterial(assets, 'glove', { metalness: 0, side: THREE.DoubleSide })]); // Glove and sleeve share one map.
     const make = (mirrored) => {
       const model = cloneSkinned(arm.scene);
-      model.traverse((o) => { if (o.isMesh) { o.material = o.name.startsWith('glove') ? glove : sleeve; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } });
+      model.traverse((o) => { if (o.isMesh) { o.material = glove; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } });
       const rig = new ArmRig(model, mirrored);
       this.rig.add(rig.space);
       return rig;

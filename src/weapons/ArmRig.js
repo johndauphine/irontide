@@ -11,9 +11,9 @@ const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
 const UPPER = 0.285, FORE = 0.279;
 const DEG = Math.PI / 180;
 /** Skin radius at the middle and end of each finger bone, glove included, in metres. */
-const RADII = { thumb: [0.0120, 0.0106, 0.0096], index: [0.0098, 0.0088, 0.0080], middle: [0.0100, 0.0090, 0.0082], ring: [0.0096, 0.0086, 0.0078], pinky: [0.0088, 0.0078, 0.0072] };
+const RADII = { thumb: [0.0150, 0.0135, 0.0108], index: [0.0140, 0.0128, 0.0094], middle: [0.0130, 0.0122, 0.0093], ring: [0.0126, 0.0122, 0.0090], pinky: [0.0120, 0.0110, 0.0082] };
 /** The centre of the palm skin in the hand frame. Grips place this point on the gun. */
-export const PALM = new THREE.Vector3(0, -0.0175, -0.074);
+export const PALM = new THREE.Vector3(0, -0.0270, -0.074);
 
 const _e = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3(), _up = new THREE.Vector3(), _pole = new THREE.Vector3();
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();

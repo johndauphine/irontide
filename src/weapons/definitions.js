@@ -18,7 +18,7 @@ export const PENETRATION = {
 export const MODES = { auto: Infinity, burst: 3, semi: 1, pump: 1, bolt: 1 };
 
 /** The handguard rests in the hand: thumb along its left side, fingers under it and up the right side, where their tips show. */
-const RIFLE_GUARD_HAND = { fingers: [0.54, 0.02, -0.84], back: [-0.71, -0.66, -0.24] };
+const RIFLE_GUARD_HAND = { fingers: [0.60, 0.02, -0.80], back: [-0.50, -0.82, -0.28] };
 
 export const WEAPONS = {
   carbine: {
@@ -38,7 +38,7 @@ export const WEAPONS = {
     sight: { y: 0.1275, z: -0.062, distance: 0.138, optic: [0, 0.0835, -0.062] },
     hip: { position: [0.100, -0.152, -0.300], rotation: [1.0, 3.4, -2.5] },
     right: { at: [0.0155, -0.004, 0.028], fingers: [-0.14, -0.32, -0.94], back: [0.97, 0.04, -0.16] },
-    left: { at: [-0.0150, 0.0325, -0.285], ...RIFLE_GUARD_HAND },
+    left: { at: [-0.0100, 0.0230, -0.285], ...RIFLE_GUARD_HAND },
     leftMag: { at: [-0.0125, -0.088, -0.118], fingers: [0.22, 0.30, -0.93], back: [-0.94, -0.16, -0.26] },
     release: [-0.018, 0.034, -0.083], handle: [0, 0.071, 0.040], trigger: [0, 0.012, -0.052],
     magDrop: [0, -1, 0.10],
