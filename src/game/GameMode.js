@@ -9,6 +9,9 @@ import * as THREE from 'three';
 import { createLogger } from '../core/logger.js';
 import { BRIEFING, DIFFICULTY, PHASES, QUAY, SCORE } from './mission.js';
 import { Director } from './Director.js';
+import { FieldEquipment } from './FieldEquipment.js';
+import { paintedMetal } from './PropModel.js';
+import { PilotBoat } from './PilotBoat.js';
 import { ScoreKeeper } from './ScoreKeeper.js';
 import { Supplies } from './Supplies.js';
 
@@ -18,7 +21,9 @@ const WAVE_PAUSE = 10;
 const REVEAL_LAST = 2;
 const STRAGGLER_SECONDS = 70; // Hostiles that nobody finds for this long give up, so a stuck one never blocks the mission.
 const PLACE_HEIGHT = 1.7;
+const USE_RANGE = 2.35;
 
+/** Drives a single run of Cold Harbour, including checkpoints within the mission. */
 export default class GameMode {
   #v = new THREE.Vector3();
 
@@ -33,7 +38,12 @@ export default class GameMode {
   }
 
   init() {
-    const { events, params } = this.ctx;
+    const { events, params, scene, world } = this.ctx;
+    if (scene && world?.art?.props && globalThis.document) {
+      const paint = paintedMetal();
+      this.equipment = new FieldEquipment(this.ctx, paint);
+      this.boat = new PilotBoat(scene, paint);
+    }
     events.on('player:died', (event) => this.#died(event));
     if (params.has('harness') && !params.has('autostart') && !params.has('menu')) { this.state = 'playing'; this.sandbox = true; }
   }
@@ -53,13 +63,17 @@ export default class GameMode {
     const { params, settings } = this.ctx;
     this.sandbox = false;
     this.difficulty = DIFFICULTY[params.get('difficulty') ?? settings.get('difficulty')] ?? DIFFICULTY.regular;
-    this.stats.reset(); this.times = []; this.elapsed = 0; this.report = null; this.deathText = '';
-    const first = Math.min(PHASES.length - 1, Math.max(0, Number(params.get('phase') ?? 0)));
+    this.stats.reset(); this.times = []; this.elapsed = 0; this.wave = 0; this.report = null; this.deathText = '';
+    const first = THREE.MathUtils.clamp(Math.trunc(Number(params.get('phase'))) || 0, 0, PHASES.length - 1);
     this.#clean(true);
     this.ctx.player?.respawn?.();
     this.#setState('playing');
     this.briefing = brief && first === 0 && !params.has('autostart') ? BRIEF_SECONDS : 0;
-    if (this.briefing) this.ctx.ui?.brief?.(BRIEFING);
+    if (this.briefing) {
+      const lines = BRIEFING.slice();
+      if (settings.get('lighting') === 'dusk') lines[1] = 'Kestrel Sound, 19:26';
+      this.ctx.ui?.brief?.(lines);
+    }
     this.supplies.place();
     this.#enter(first);
   }
@@ -70,24 +84,15 @@ export default class GameMode {
   checkpoint() {
     const saved = this.saved; if (!saved) { this.start(); return; }
     this.#clean(false);
-    this.stats.restore(saved.stats); this.elapsed = saved.elapsed; this.times = saved.times.slice();
-    // The player appears where the phase began. The level's own spawn point is put back afterwards.
-    const spawn = this.ctx.world?.spawns?.player;
-    const original = spawn && { position: spawn.position.clone(), yaw: spawn.yaw };
-    if (spawn && saved.position) { spawn.position.copy(saved.position); spawn.yaw = saved.yaw; }
-    this.ctx.player?.respawn?.();
-    if (original) { spawn.position.copy(original.position); spawn.yaw = original.yaw; }
-    this.#rearm(saved.weapons);
+    this.stats.restore(saved.stats); this.elapsed = saved.elapsed; this.times = saved.times.slice(); this.wave = saved.wave;
+    const { player, weapons } = this.ctx;
+    player?.respawn?.();
+    if (saved.position) player?.teleport?.(saved.position, saved.yaw);
+    // Giving guns one by one starts timed holsters. Reset the entire loadout in one operation instead.
+    if (saved.weapons.length) weapons?.reset?.(saved.weapons, saved.selected);
     this.#setState('playing');
     this.supplies.place();
     this.#enter(saved.phase, true);
-  }
-
-  /** A respawn hands out the starting loadout. Give back what was carried at the checkpoint. */
-  #rearm(ids) {
-    const { weapons } = this.ctx; if (!weapons) return;
-    ids.forEach((id, i) => { if (id && weapons.slots?.[i]?.id !== id) { weapons.select?.(i); weapons.give?.(id); } });
-    weapons.select?.(0); weapons.refill?.();
   }
 
   pause() { if (this.state === 'playing' && !this.sandbox) this.#setState('paused'); }
@@ -115,23 +120,37 @@ export default class GameMode {
     const { enemies, ui, fx, weapons, physics } = this.ctx;
     this.director.reset(); enemies?.clear?.(); fx?.clear?.(); physics?.clearDebris?.();
     if (loadout) { weapons?.reset?.(); weapons?.refill?.(); this.saved = null; }
+    this.equipment?.reset();
+    if (this.boat) this.boat.mesh.visible = false;
+    if (this.exitView && this.ctx.freeCamera === this.exitView) this.ctx.freeCamera = null;
+    this.exitView = null;
     ui?.hud?.reset?.(); ui?.brief?.(null);
-    this.revealed = new Set(); this.briefing = 0;
+    this.revealed = new Set(); this.briefing = 0; this.lastObjective = null; this.request = null;
   }
 
   #enter(index, again = false) {
     const phase = PHASES[index]; const { player, ui } = this.ctx;
     this.phaseIndex = index; this.phase = phase; this.phaseStart = this.elapsed;
     this.saved = again && this.saved?.phase === index ? this.saved : {
-      phase: index, elapsed: this.elapsed, times: this.times.slice(), stats: this.stats.snapshot(),
+      phase: index, elapsed: this.elapsed, times: this.times.slice(), stats: this.stats.snapshot(), wave: this.wave,
       position: player?.position?.clone?.() ?? null, yaw: player?.yaw ?? 0,
-      weapons: (this.ctx.weapons?.slots ?? []).map((slot) => slot?.id),
+      weapons: (this.ctx.weapons?.slots ?? []).map((slot) => slot?.id), selected: this.ctx.weapons?.index ?? 0,
     };
     if (index > 0 && !again) ui?.notify?.('Checkpoint reached');
     this.calm = again ? Math.min(6, phase.calm ?? 0) : phase.calm ?? 0;
     this.step = { wave: -1, pause: 2.5, held: 0, planted: false, plant: 0, flow: 0, begun: false };
     this.place = phase.place ? this.#find(phase) : null;
-    if (this.place) ui?.marker?.('objective', this.#v.copy(this.place.position).setY(this.place.position.y + PLACE_HEIGHT), phase.name, 'objective', phase.letter);
+    if (this.equipment) {
+      for (const completed of PHASES.slice(0, index)) {
+        this.equipment.terminals.get(completed.place)?.show('DONE', 0, 1);
+        if (completed.kind === 'plant') this.equipment.relay(false, true);
+      }
+    }
+    if (this.place) {
+      const panel = phase.kind === 'plant' ? this.equipment?.charge : this.equipment?.terminals.get(phase.place);
+      this.place.target = panel?.unit.position.clone() ?? this.place.position.clone().setY(this.place.position.y + 1);
+      ui?.marker?.('objective', this.#v.copy(this.place.target).setY(this.place.position.y + PLACE_HEIGHT), phase.name, 'objective', phase.letter);
+    }
     for (const [who, text] of phase.radio ?? []) ui?.say?.(who, text);
     log.info(`phase ${phase.id}`);
   }
@@ -171,6 +190,13 @@ export default class GameMode {
     this.report = { score: s.score, best, record, kills: s.kills, headshots: s.headshots, accuracy: s.accuracy, streak: s.best, damage: s.damage, deaths: s.deaths, time: this.elapsed, difficulty: this.difficulty.label, steps: PHASES.map((p, i) => ({ title: p.title, time: this.times[i] ?? 0 })) };
     this.#setState('won');
     this.director.reset(); this.ctx.enemies?.clear?.();
+    // Cut to the water's edge during the existing fade. The fence and stacks hide the boat from most angles.
+    if (this.boat?.mesh.visible && !this.ctx.freeCamera) {
+      const x = this.place.position.x;
+      this.exitView = { position: [x - 5.5, 1.83, 40.2], target: [x - 0.85, 1.53, 48.7], fov: 51, hideViewmodel: true };
+      this.ctx.freeCamera = this.exitView;
+      this.ctx.engine.applyFreeCamera();
+    }
   }
 
   #died({ from, source } = {}) {
@@ -188,6 +214,10 @@ export default class GameMode {
   // ---------- per frame ----------
 
   update(dt) {
+    if (this.state === 'won' && this.boat) {
+      this.step.approach += dt;
+      this.boat.update(this.step.approach, this.phase.seconds, this.place.position.x);
+    }
     if (this.state !== 'playing' || this.sandbox || dt <= 0) return;
     if (this.briefing > 0) {
       this.briefing -= dt;
@@ -210,7 +240,7 @@ export default class GameMode {
   #calm(dt) {
     this.calm -= dt;
     const near = this.place && this.#inside(1.6);
-    this.#objective(this.phase.objective, undefined, this.living > 0 ? `Hostiles left: ${this.living}` : `Next attack in ${Math.max(1, Math.ceil(this.calm))} s`);
+    this.#objective(this.phase.objective, undefined, this.living > 0 ? `Hostiles left: ${this.living}` : 'Move to the marked position');
     if (near) this.calm = 0;
   }
 
@@ -237,7 +267,12 @@ export default class GameMode {
   /** Keep hostiles coming for phases without fixed waves. */
   #reinforce(dt) {
     const { phase, step } = this;
-    if (!step.begun) { step.begun = true; this.#announce(phase.objective, 'Hostiles are moving in'); this.director.request(this.#count(phase.opening), phase.mix, { focus: this.place.position, interval: 0.9 }); }
+    if (!step.begun) {
+      step.begun = true;
+      // The objective is already visible on the terminal, marker and HUD. Leave the centre clear.
+      this.#announce(phase.defend ?? phase.objective);
+      this.director.request(this.#count(phase.opening), phase.mix, { focus: this.place.position, interval: 0.9 });
+    }
     step.flow += dt;
     if (step.flow < phase.flow / this.difficulty.numbers) return;
     step.flow = 0;
@@ -248,16 +283,20 @@ export default class GameMode {
 
   #announce(title, text) {
     this.wave += 1;
-    this.ctx.ui?.banner?.(title, text, { danger: true });
+    if (text) this.ctx.ui?.banner?.(title, text, { danger: true });
     this.ctx.events.emit('mode:wave', { wave: this.wave, title });
   }
 
   _clear(dt) {
     const { phase, step, director } = this; const left = director.remaining;
-    if (left > 0) {
+    // Surviving guards from the relay join the market attack. They do not count as their own wave.
+    if (step.wave < 0 && this.place && !this.#inside(2.5)) {
+      this.#objective(phase.objective, undefined, 'Move to the market checkpoint'); return;
+    }
+    if (step.fighting && left > 0) {
       this.#objective(phase.objective, undefined, `Hostiles left: ${left}`);
       this.#reveal(director.queue.length > 0 || left > REVEAL_LAST);
-      step.fighting = true; this.#dismissStragglers(dt, left); return;
+      this.#dismissStragglers(dt, left); return;
     }
     if (step.fighting) {
       step.fighting = false; this.#reveal(true);
@@ -289,20 +328,29 @@ export default class GameMode {
     this.#reinforce(dt);
     if (inside && !contested) step.held += dt;
     const progress = step.held / phase.seconds;
-    this.#objective(phase.objective, progress, contested ? 'Contested. Clear the area' : inside ? `Holding, ${Math.ceil(phase.seconds - step.held)} s left` : 'Return to the marked position', contested || !inside);
+    const remaining = Math.max(0, Math.ceil(phase.seconds - step.held));
+    const status = contested ? 'JAMMED' : inside ? 'LINKED' : 'PAUSED';
+    this.equipment?.terminals.get(phase.place)?.show(status, remaining, progress);
+    this.#objective(phase.objective, progress, contested ? 'Contested. Clear the area' : inside ? `${phase.action}, ${remaining} s left` : 'Return to the marked position', contested || !inside);
     if (progress >= 1) this.#complete();
   }
 
   _plant(dt) {
-    const { phase, step, ctx } = this;
+    const { phase, step, ctx, equipment } = this;
+    const at = this.place.target;
     if (!step.planted) {
-      const inside = this.#inside();
-      this.#objective(phase.objective, undefined, inside ? 'Set the charge' : 'Get to the marked position');
-      if (!inside) { step.plant = 0; return; }
+      const eye = ctx.player?.eye ?? ctx.camera.position;
+      const inside = eye.distanceToSquared(at) < USE_RANGE ** 2 && (ctx.world?.lineOfSight?.(eye, at) ?? true);
+      this.#objective(phase.objective, undefined, inside ? 'Set the charge' : 'Approach the front of the green cabinet');
+      if (!inside) { step.plant = 0; equipment?.relay(false, false); return; }
       step.plant = ctx.input.down('use') ? step.plant + dt : Math.max(0, step.plant - dt * 3);
+      equipment?.relay(step.plant > 0, false);
+      if (step.plant > 0) equipment?.charge?.show('ARMING', Math.ceil(phase.plantSeconds - step.plant), step.plant / phase.plantSeconds);
       this.request = { text: 'Hold to plant the charge', progress: Math.min(1, step.plant / phase.plantSeconds) };
       if (step.plant < phase.plantSeconds) return;
       step.planted = true; this.request = null;
+      equipment?.charge?.show('LIVE', phase.seconds, 1);
+      ctx.audio?.play?.('ui.pickup', { position: at, volume: 0.8 });
       for (const [who, text] of phase.armed) ctx.ui?.say?.(who, text);
       return;
     }
@@ -310,21 +358,44 @@ export default class GameMode {
     // Hostiles next to the charge hold up the timer, so hiding far away does not work.
     const contested = this.#contested();
     if (!contested) step.held += dt;
-    this.#objective(phase.defend, step.held / phase.seconds, contested ? 'They are at the charge' : `Detonation in ${Math.max(0, Math.ceil(phase.seconds - step.held))} s`, contested);
+    const remaining = Math.max(0, Math.ceil(phase.seconds - step.held));
+    equipment?.charge?.show(contested ? 'JAMMED' : 'LIVE', remaining, 1 - step.held / phase.seconds);
+    if (remaining !== step.lastTick && remaining <= 10 && remaining > 0 && !contested) {
+      step.lastTick = remaining;
+      ctx.audio?.play?.('ui.notify', { position: at, volume: 0.5, rate: remaining <= 3 ? 1.55 : 1.2 });
+    }
+    this.#objective(phase.defend, step.held / phase.seconds, contested ? 'Timer paused. Clear the relay' : `Detonation in ${remaining} s`, contested);
     if (step.held < phase.seconds) return;
-    const at = this.place.position.clone(); at.y += 1;
+    equipment?.relay(false, true);
+    // FX, audio, enemies and the player's camera all react to this one event.
     ctx.events.emit('explosion', { position: at, radius: 7, damage: 160, source: 'charge' });
-    ctx.fx?.explosion?.(at, 7); ctx.physics?.explode?.(at, 7, 14); ctx.player?.addShake?.(0.6, 0.7);
+    ctx.physics?.explode?.(at, 7, 14);
     this.#complete();
   }
 
   _extract(dt) {
     const { phase, step, ctx } = this;
-    if (!step.smoke || this.elapsed - step.smoke > 9) { step.smoke = this.elapsed; ctx.fx?.smoke?.(this.place.position, 12); }
+    // Keep the signal smoke off the firing line and out of the operator's eyes.
+    if (!step.approach && (!step.smoke || this.elapsed - step.smoke > 9)) {
+      step.smoke = this.elapsed;
+      const marker = this.place.position.clone(); marker.x += 4.8; marker.z += 1;
+      ctx.fx?.smoke?.(marker, 12);
+    }
     this.#reinforce(dt);
     const inside = this.#inside();
     if (inside) step.held += dt;
-    this.#objective(inside ? phase.hold : phase.objective, step.held / phase.seconds, inside ? `Boat lands in ${Math.max(0, Math.ceil(phase.seconds - step.held))} s` : 'Follow the marker to the water', false);
+    if (step.held > 0) {
+      // Once called, the pilot keeps moving even when the operator has to duck out of the zone.
+      step.approach = (step.approach ?? 0) + dt;
+      this.boat?.update(step.approach, phase.seconds, this.place.position.x);
+      if (!step.signalled && step.approach >= phase.seconds - 4) {
+        step.signalled = true;
+        ctx.audio?.play?.('horn', { position: this.boat?.mesh.position, volume: 0.72, rate: 1.21 });
+        ctx.ui?.say?.('Pilot', 'Tidewater, we’re alongside. Cover the gate.');
+      }
+    }
+    const detail = inside ? `Securing the quay, ${Math.max(0, Math.ceil(phase.seconds - step.held))} s left` : step.held > 0 ? 'Return to the landing point' : 'Follow the smoke to the fence';
+    this.#objective(inside ? phase.hold : phase.objective, step.held / phase.seconds, detail, !inside && step.held > 0);
     if (step.held >= phase.seconds) this.#complete();
   }
 

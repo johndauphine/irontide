@@ -210,7 +210,7 @@ export default class UiSystem {
     else if (state === 'paused') this.showScreen('pause');
     else if (state === 'menu') { this.brief(null); this.hud.reset(); if (this.showMenu) { this.showScreen('title'); this.titleCamera.start(); this.#fadeIn(); } }
     else if (state === 'dead') { this.hud.setPrompt(null); this.#after(1.7, () => this.showScreen('death')); }
-    else if (state === 'won') { this.hud.setPrompt(null); this.#after(1.2, () => setOpacity(this.fade, 1)); this.#after(1.9, () => { this.showScreen('report'); this.#fadeIn(); }); }
+    else if (state === 'won') { this.hudVisible = false; this.hud.setPrompt(null); this.#after(1.2, () => setOpacity(this.fade, 1)); this.#after(1.9, () => { this.showScreen('report'); this.#fadeIn(); }); }
   }
 
   #fadeIn() { setOpacity(this.fade, 0); }

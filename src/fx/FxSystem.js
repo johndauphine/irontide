@@ -39,7 +39,7 @@ export default class FxSystem {
   async init() {
     const { assets, settings, scene, viewScene, events } = this.ctx;
     this.density = settings.gfx.particles;
-    const [atlas, decals] = await Promise.all([loadFlipbooks(assets, this.density < 0.6), loadDecals(assets)]);
+    const [atlas, decals] = await Promise.all([loadFlipbooks(assets, this.density < 1), loadDecals(assets)]);
     this.pool = new ParticlePool(atlas, Math.round(2600 * Math.max(this.density, 0.5)));
     this.viewPool = new ParticlePool(atlas, 160);
     this.decals = new Decals(this.ctx, decals, Math.round(260 * Math.max(this.density, 0.5)));
@@ -140,7 +140,9 @@ export default class FxSystem {
 
   #light(camera, render) {
     const { uniforms } = this.pool, view = this.viewPool.uniforms;
-    uniforms.uSun.value.fromArray(SUN_DIRECTION).transformDirection(camera.matrixWorldInverse);
+    if (render?.sun) uniforms.uSun.value.copy(render.sun.position);
+    else uniforms.uSun.value.fromArray(SUN_DIRECTION);
+    uniforms.uSun.value.transformDirection(camera.matrixWorldInverse);
     if (render?.sun) uniforms.uSunColor.value.copy(render.sun.color).multiplyScalar(render.sun.intensity / Math.PI);
     else uniforms.uSunColor.value.fromArray(SUN_COLOR);
     const sky = render?.lighting?.skyRadiance ?? 0.4;
@@ -199,6 +201,11 @@ export default class FxSystem {
   clear() {
     if (!this.pool) return;
     this.pool.clear(); this.viewPool.clear(); this.decals.clear(); this.debris.clear(); this.smokes.length = 0;
+    // Pre-fill the skyline after a restart, just as on first entry.
+    for (const emitter of this.atmosphere.emitters) {
+      emitter.standing = false;
+      emitter.due = 0;
+    }
   }
 }
 

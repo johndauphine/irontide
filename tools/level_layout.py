@@ -277,7 +277,8 @@ def yard(lay: Layout) -> None:
     stack(32.5, 16, 0, 20, ["white"])
     stack(39.5, 23, 90, 20, ["rust", "green"])
     # Outside the fence: stacks that frame the harbour.
-    for x, colors, size in ((-38, ["red", "blue", "white"], 40), (-24.5, ["green", "rust"], 40), (-1, ["teal", "white", "orange", "rust"], 40),
+    # Leave the centre berth one container high to keep the apron and ship visible.
+    for x, colors, size in ((-38, ["red", "blue", "white"], 40), (-24.5, ["green", "rust"], 40), (-1, ["teal"], 40),
                             (24, ["rust", "blue"], 40), (39, ["yellow", "red", "green"], 40)):
         stack(x, 35, 0, size, colors, far=True)
     for x, z, colors in ((-49, 27, ["white", "red", "blue"]), (-49, 14.5, ["orange", "green"]), (49.5, 14, ["blue", "red", "rust"]), (49.5, 27.5, ["white", "teal"])):
@@ -331,7 +332,7 @@ def gameplay(lay: Layout) -> None:
     lay.views = {
         "yard": v((-39.5, 1.7, 12.2), (-8, 2.6, 21)),
         "street": v((-31.5, 1.7, -16.4), (10, 3.4, -21.5)),
-        "spawn": v((-9.4, 1.7, 15.3), (8, 2.6, 11.5)),
+        "spawn": v((-13.35, 1.7, 13.25), (8, 2.6, 12.5)),
         "factory": v((-15.8, 1.7, 7.8), (12, 2.4, -3)),
         "alley": v((-22.2, 1.7, 8.8), (-22.4, 3.0, -20)),
         "rooftop": v((-15.5, 4.7, -10.4), (14, 3.2, -19)),

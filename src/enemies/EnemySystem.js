@@ -45,6 +45,18 @@ export default class EnemySystem {
       Object.assign(gun, GUN_HOLD[name]);
       if (gun.muzzleY) gun.muzzle.y = gun.muzzleY;
     }
+    // One pooled soldier covers the skinned body, equipment, gun and scope programs.
+    // Compile them while loading instead of on the frame the patrol first enters view.
+    if (this.ctx.render?.warmUp) {
+      const first = new Soldier(this.ctx, this.assets, 'marksman');
+      const primer = new THREE.Group();
+      first.gunMesh.material = this.assets.guns.marksman.material;
+      first.gunMesh.geometry = this.assets.guns.marksman.gun;
+      primer.add(first.mesh, first.gunMesh);
+      await this.ctx.render.warmUp(primer);
+      primer.clear();
+      this.pool.marksman = [first];
+    }
     this.#listen();
   }
 
@@ -76,7 +88,7 @@ export default class EnemySystem {
     this.squad.reset();
   }
 
-  raycast(origin, direction, maxDistance = 200) { return raycastSoldiers(this.list, origin, direction, maxDistance); }
+  raycast(origin, direction, maxDistance = 200, exclude = null) { return raycastSoldiers(this.list, origin, direction, maxDistance, exclude); }
 
   #recycle(soldier) { soldier.remove(); (this.pool[soldier.look] ??= []).push(soldier); }
 
@@ -85,10 +97,18 @@ export default class EnemySystem {
     this.frame += 1;
     this.squad.update(dt);
     const eye = this.ctx.camera.position;
+    // Rotate who gets first use of this frame's shared path and perception budgets.
+    // At low frame rates a fixed order can starve the same soldiers indefinitely.
+    const count = this.list.length;
+    for (let n = 0; n < count; n += 1) {
+      const i = (n + this.frame) % count;
+      const soldier = this.list[i];
+      if (!soldier.alive) continue;
+      if (soldier.demo) this.#animateDemo(soldier, dt); else soldier.brain.update(dt);
+      soldier.update(dt, soldier.position.distanceTo(eye), i, this.frame);
+    }
     for (let i = this.list.length - 1; i >= 0; i -= 1) {
       const soldier = this.list[i];
-      if (soldier.demo) this.#animateDemo(soldier, dt); else if (soldier.alive) soldier.brain.update(dt);
-      soldier.update(dt, soldier.position.distanceTo(eye), i, this.frame);
       if (!soldier.alive) { this.list.splice(i, 1); this.corpses.push(soldier); }
     }
     for (let i = this.corpses.length - 1; i >= 0; i -= 1) {
@@ -102,7 +122,7 @@ export default class EnemySystem {
   /** Ears of the soldiers, and what they do when a friend falls or a grenade lands. */
   #listen() {
     const { events } = this.ctx;
-    const near = (position, radius, action) => { for (const soldier of this.list) if (soldier.brain && soldier.position.distanceTo(position) < radius) action(soldier.brain, soldier); };
+    const near = (position, radius, action) => { for (const soldier of this.list) if (soldier.alive && soldier.brain && soldier.position.distanceTo(position) < radius) action(soldier.brain, soldier); };
     events.on('weapon:fired', ({ origin, suppressed }) => { if (origin) near(origin, suppressed ? 14 : 70, (brain, soldier) => brain.hear(origin, Math.min(6, 1 + soldier.position.distanceTo(origin) * 0.08))); });
     events.on('player:step', ({ speed = 0 }) => { const { player } = this.ctx; if (player?.position && speed > 2.4) near(player.position, speed > 5 ? 13 : 7, (brain) => brain.hear(player.eye ?? player.position, 1.5)); });
     const land = ({ position, source }) => { if (position && !source?.isEnemy) near(position, 7, (brain) => { if (Math.random() < 0.85) brain.evade(position); }); };

@@ -12,7 +12,14 @@ const RAY = { mask: GROUP.STATIC, exclude: null };
 const random = (a, b) => a + Math.random() * (b - a);
 
 /** Seconds a puff of a distant column lives, and between two of them. */
-const COLUMN_LIFE = 34, COLUMN_GAP = 0.85;
+const COLUMN_LIFE = 34, COLUMN_GAP = 0.69;
+const EXHAUST_LIFE = 23, EXHAUST_GAP = 0.36;
+
+/** Exhaust leaves a hot funnel quickly, then rolls away downwind. */
+function exhaustPuff(fx, at, scale, delay) {
+  smokePuff(fx, at, { size: 8.6 * scale, life: EXHAUST_LIFE, rise: 1.23, spread: 0.15,
+    color: [0.14, 0.135, 0.136], opacity: 0.27, delay, drag: 0.048, drift: 2.2, start: 0.19 });
+}
 
 /** One puff of a distant column. A negative `delay` starts it in the past. */
 function columnPuff(fx, at, scale, delay) {
@@ -133,7 +140,7 @@ export class Atmosphere {
     }
   }
 
-  /** @param {'fire'|'barrel'|'smoke'|'column'|'steam'|'haze'|'embers'} type */
+  /** @param {'fire'|'barrel'|'smoke'|'column'|'exhaust'|'steam'|'haze'|'embers'} type */
   add(type, position, scale = 1) {
     const at = position.isVector3 ? position.clone() : new THREE.Vector3(...(Array.isArray(position) ? position : [position.x, position.y, position.z]));
     this.emitters.push({ type, at, scale, due: Math.random() * 0.3, due2: Math.random(), glow: 0 });
@@ -168,13 +175,15 @@ export class Atmosphere {
       // A flickering light, renewed in short pieces because the pool only knows short lights.
       emitter.glow -= dt;
       if (emitter.glow <= 0 && away < 22) { emitter.glow = random(0.07, 0.12); _p.copy(at); _p.y += 0.45 * scale; fx.light(_p, 0xff8a3a, random(5, 9) * scale, 0.32); }
-    } else if (type === 'column') {
+    } else if (type === 'column' || type === 'exhaust') {
+      const puff = type === 'column' ? columnPuff : exhaustPuff;
+      const gap = type === 'column' ? COLUMN_GAP : EXHAUST_GAP;
       if (!emitter.standing) {
-        // The fire has burned for long, so the column already stands when the level opens.
         emitter.standing = true;
-        for (let age = COLUMN_LIFE; age > 0; age -= COLUMN_GAP) columnPuff(fx, at, scale, -age);
+        const life = type === 'column' ? COLUMN_LIFE : EXHAUST_LIFE;
+        for (let age = gap; age < life; age += gap) puff(fx, at, scale, -age);
       }
-      if (emitter.due <= 0) { emitter.due += COLUMN_GAP; columnPuff(fx, at, scale, 0); }
+      if (emitter.due <= 0) { emitter.due += gap; puff(fx, at, scale, 0); }
     } else if (type === 'embers') {
       if (emitter.due <= 0 && away < 40) { emitter.due += random(0.2, 0.5); ember(fx, at, scale); }
     } else if (type !== 'haze' && emitter.due <= 0 && away < 90) {

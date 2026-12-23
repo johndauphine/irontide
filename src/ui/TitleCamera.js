@@ -5,6 +5,9 @@ import { reducedMotion, setOpacity } from './dom.js';
 const SHOT_SECONDS = 13;
 const DIP_SECONDS = 0.7;
 const DRIFT = 1.5; // Metres travelled in one shot.
+// Open where the freighter, the two loading lanes and the old boiler house
+// are visible together. Leave the left third clear for the menu.
+const PORT = { position: [20.4, 14.2, 11.4], target: [-7.5, 7.4, 34.3], fov: 71 };
 /** Views made for technical captures do not belong behind the title. */
 const SKIP = /debug|top|map|overview_?tech|test/i;
 
@@ -18,8 +21,7 @@ export class TitleCamera {
   start() {
     if (this.running) return;
     const views = this.ctx.world?.views ?? {};
-    this.views = Object.entries(views).filter(([name]) => !SKIP.test(name)).map(([, view]) => view);
-    if (!this.views.length) return;
+    this.views = [PORT, ...Object.entries(views).filter(([name]) => !SKIP.test(name)).map(([, view]) => view)];
     this.running = true; this.index = -1; this.until = 0;
   }
 

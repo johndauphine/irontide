@@ -3,13 +3,17 @@
  * Matches the enemy shape in docs/CONTRACT.md: position, head, alive, health, type, hit().
  */
 import * as THREE from 'three';
+import { GROUP } from '../shared/constants.js';
 import { BONE_DAMAGE, TYPES } from './types.js';
+import { ScopeGlint } from './ScopeGlint.js';
 import { SoldierRig } from './SoldierRig.js';
 import { B } from './skeleton.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion();
 const ONE = new THREE.Vector3(1, 1, 1);
+const gunBounds = new THREE.Box3(), DOWN = new THREE.Vector3(0, -1, 0);
+const FLOOR = { mask: GROUP.STATIC };
 const LOD_DISTANCE = [13, 30];
 /** Seconds of an animated flinch before physics takes the body over. */
 const REACTION = 0.09;
@@ -45,6 +49,10 @@ export class Soldier {
     this.mesh.userData.shadow = 'dynamic';
     this.#cheapShadows();
     this.gunMesh = new THREE.Mesh(); this.magazineMesh = new THREE.Mesh();
+    if (look === 'marksman') {
+      this.glint = new ScopeGlint();
+      this.gunMesh.add(this.glint);
+    }
     for (const mesh of [this.gunMesh, this.magazineMesh]) { mesh.matrixAutoUpdate = false; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.shadow = 'dynamic'; }
     this.position = new THREE.Vector3(); this.velocity = new THREE.Vector3(); this.head = new THREE.Vector3();
     this.isEnemy = true;
@@ -122,6 +130,7 @@ export class Soldier {
 
   #die(payload) {
     this.alive = false; this.health = 0; this.deadFor = 0;
+    if (this.glint) this.glint.visible = false;
     this.rig.aimPoint = null; this.rig.reload = -1;
     this.impulse.copy(payload.direction).multiplyScalar(THREE.MathUtils.clamp(payload.damage * 0.9, 28, 150));
     this.brain?.onDeath();
@@ -174,7 +183,23 @@ export class Soldier {
     this.gunMesh.matrix.decompose(this.gunMesh.position, this.gunMesh.quaternion, this.gunMesh.scale);
     if (!physics?.addProp) { this.gunFall = 0; return; }
     this.gunMesh.matrixAutoUpdate = true;
-    this.gunBody = physics.addProp(this.gunMesh, { shape: 'box', mass: 3.5, surface: 'metal' });
+    this.gunMesh.name = 'dropped-' + this.gunName;
+    // While held, the long barrel can swing below the floor as the arm falls.
+    // Continuous collision starts at release, so first put the entire box above the surface.
+    const geometry = this.gunMesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    gunBounds.copy(geometry.boundingBox).applyMatrix4(this.gunMesh.matrix);
+    gunBounds.getCenter(_v);
+    _v.y = Math.max(this.brain?.groundY ?? this.position.y, gunBounds.min.y) + 0.55;
+    const floor = physics.raycast?.(_v, DOWN, _v.y - gunBounds.min.y + 0.01, FLOOR);
+    if (floor && floor.distance > 0 && floor.normal.y > 0.5) {
+      this.gunMesh.position.y += Math.max(0, floor.point.y + 0.006 - gunBounds.min.y);
+    }
+    // Ignore the hand and forearm still overlapping the receiver on the release frame.
+    // A contact solver trying to separate them can eject the gun across the yard.
+    this.gunBody = physics.addProp(this.gunMesh, {
+      shape: 'box', mass: 3.5, surface: 'metal', ccd: true, mask: GROUP.STATIC | GROUP.PROP,
+    });
     const push = _v.copy(this.velocity).multiplyScalar(0.6).addScaledVector(this.impulse, 0.008);
     this.gunBody?.setLinvel?.({ x: push.x, y: push.y - 0.4, z: push.z }, true);
     this.gunBody?.setAngvel?.({ x: Math.random() * 4 - 2, y: Math.random() * 4 - 2, z: Math.random() * 4 - 2 }, true);
@@ -265,6 +290,7 @@ export class Soldier {
     }
     this.muzzle.copy(gun.muzzle).applyMatrix4(this.gunMesh.matrix);
     this.muzzleDirection.set(0, 0, -1).transformDirection(this.gunMesh.matrix);
+    this.glint?.update(this);
     this.head.set(0, 0.10, -0.03).applyQuaternion(rig.skeleton.rotation[B.HEAD]).add(rig.skeleton.position[B.HEAD]).multiplyScalar(this.scale).applyQuaternion(_q).add(this.position);
   }
 }

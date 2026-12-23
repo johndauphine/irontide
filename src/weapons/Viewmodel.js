@@ -20,6 +20,10 @@ const DEG = Math.PI / 180;
 const VIEW_FOV = 54;
 /** Offsets of the gun in the sprint pose, metres and degrees. Long guns point across the body, pistols go up. */
 const SPRINT = { long: [-0.045, 0.022, 0.010, -7, 36, 16], pistol: [-0.030, 0.010, 0.020, 30, 18, 6] };
+/** A double tap raises the muzzle to the outside, opening the lane in front of the player. */
+const TACTICAL = { long: [0.080, 0.078, -0.075, 49, -29, 41], pistol: [0.082, 0.056, -0.048, 54, -20, 27] };
+/** Rest the index finger along the receiver when the weapon is out of action. */
+const INDEXED = { long: [-15, 6, 5, 23], pistol: [-9, 6, 4, 11] };
 /** Shoulder places in view space, both given as if for the right side, and where the elbows point. */
 const ARMS = { right: [0.270, -0.350, 0.130], left: [0.170, -0.330, 0.140], pole: [0.8, -0.9, 0.05] };
 const HAND_FORWARD = new THREE.Vector3(), HAND_BACK = new THREE.Vector3();
@@ -48,9 +52,10 @@ export class Viewmodel {
     this.gunSpace = new THREE.Group(); this.gunSpace.name = 'gun-space';
     this.rig.add(this.gunSpace);
     this.guns = new Map();
+    this.retained = new Set();
     this.anchors = new Map();
     this.current = null;
-    this.ads = 0; this.sprint = 0; this.time = 0;
+    this.ads = 0; this.sprint = 0; this.tactical = 0; this.climbing = 0; this.time = 0;
     this.clip = null;
     this.values = { gun: new Float32Array(6), mag: new Float32Array(4), bolt: new Float32Array(2), pump: new Float32Array(1) };
 
@@ -64,7 +69,7 @@ export class Viewmodel {
     this.rattle = new Spring3(17, 0.32);      // The fast buzz that follows each shot.
     this.boltKick = new Spring(20, 1);
     this.slideLean = new Spring(3.2, 0.7); this.crouchLean = new Spring(3, 0.8);
-    this.triggerPull = 0;
+    this.triggerPull = 0; this.indexed = 0;
     this.bob = 0; this.bobAmount = 0; this.breath = 0;
     this.leftPose = new Float32Array(POSE_SIZE); this.rightPose = new Float32Array(POSE_SIZE);
     this.muzzleLocal = new THREE.Vector3();
@@ -156,8 +161,19 @@ export class Viewmodel {
   }
 
   /** Show a gun. Its draw clip is started by the weapon system. */
-  equip(id) {
+  equip(id, slots) {
     if (this.current) this.current.group.visible = false;
+    this.carried.dropped.visible = false;
+    // Keep quick swaps upload-free, including the optic shared by several rifles.
+    // A supply swap can discard a gun entirely. Release only its GPU storage so
+    // picking it up again reuses the already decoded images without a download.
+    const keep = new Set();
+    for (const slot of slots) {
+      const model = this.guns.get(slot.id);
+      if (model) for (const texture of model.textures) keep.add(texture);
+    }
+    for (const texture of this.retained) if (!keep.has(texture)) texture.dispose();
+    this.retained = keep;
     this.current = this.guns.get(id);
     this.current.group.visible = true;
     this.set = this.anchors.get(id);
@@ -254,7 +270,7 @@ export class Viewmodel {
 
   /**
    * @param {number} dt
-   * @param {{ads: number, sprint: boolean, tactical: boolean, velocity: THREE.Vector3|null, yaw: number, pitch: number, grounded: boolean, stance: string, phase: number|null, headBob: number}} state
+   * @param {{ads: number, sprint: boolean, tactical: boolean, climbing: boolean, velocity: THREE.Vector3|null, yaw: number, pitch: number, grounded: boolean, stance: string, phase: number|null, headBob: number}} state
    */
   update(dt, state) {
     if (!this.current) return;
@@ -262,6 +278,8 @@ export class Viewmodel {
     this.time += dt;
     this.ads = state.ads;
     this.sprint = approach(this.sprint, state.sprint ? 1 : 0, state.sprint ? 9 : 14, dt);
+    this.tactical = approach(this.tactical, state.tactical ? 1 : 0, state.tactical ? 8 : 14, dt);
+    this.climbing = approach(this.climbing, state.climbing ? 1 : 0, 15, dt);
     this.#advanceClip(dt);
     this.#updateMotion(dt, state);
     this.#placeGun(d, state);
@@ -332,16 +350,20 @@ export class Viewmodel {
   #placeGun(d) {
     const { hip, sight, kind } = d;
     const aim = smoother(this.ads), arc = Math.sin(clamp01(this.ads) * Math.PI);
-    const k = SPRINT[kind === 'pistol' ? 'pistol' : 'long'], run = smooth(this.sprint) * (1 - aim);
+    const style = kind === 'pistol' ? 'pistol' : 'long', k = SPRINT[style], t = TACTICAL[style];
+    const lower = smooth(this.climbing), sprint = smooth(this.sprint) * (1 - aim) * (1 - lower);
+    const high = Math.min(sprint, smooth(this.tactical)), run = sprint - high;
+    // Lead the lift with the wrist so the barrel swings around the sight line.
+    const swing = 4 * high * (1 - high);
     const slide = this.slideLean.value * (1 - aim), crouch = this.crouchLean.value * (1 - aim);
     // Aimed: the sight axis lies exactly on the view axis. The path dips and rolls a little on the way.
-    const px = lerp(hip.position[0], 0, aim) + k[0] * run + slide * -0.022 + arc * 0.006;
-    const py = lerp(hip.position[1], -sight.y, aim) + k[1] * run + slide * 0.012 + crouch * 0.004 - arc * 0.010;
-    const pz = lerp(hip.position[2], -sight.distance - sight.z, aim) + k[2] * run + crouch * 0.010;
+    const px = lerp(hip.position[0], 0, aim) + k[0] * run + t[0] * high + swing * 0.034 + slide * -0.022 + arc * 0.006;
+    const py = lerp(hip.position[1], -sight.y, aim) + k[1] * run + t[1] * high - swing * 0.032 + slide * 0.012 + crouch * 0.004 - arc * 0.010 - lower * 0.21;
+    const pz = lerp(hip.position[2], -sight.distance - sight.z, aim) + k[2] * run + t[2] * high + crouch * 0.010;
     const settle = lerp(1, d.recoil.adsKick, aim);
-    const rx = lerp(hip.rotation[0], 0, aim) + k[3] * run + slide * 2 + arc * 1.2;
-    const ry = lerp(hip.rotation[1], 0, aim) + k[4] * run + slide * 4;
-    const rz = lerp(hip.rotation[2], 0, aim) + k[5] * run + slide * 13 + crouch * 2.5 - arc * 3.5;
+    const rx = lerp(hip.rotation[0], 0, aim) + k[3] * run + t[3] * high - swing * 4 + slide * 2 + arc * 1.2 - lower * 25;
+    const ry = lerp(hip.rotation[1], 0, aim) + k[4] * run + t[4] * high - swing * 4 + slide * 4;
+    const rz = lerp(hip.rotation[2], 0, aim) + k[5] * run + t[5] * high + slide * 13 + crouch * 2.5 - arc * 3.5;
     const g = this.gunSpace;
     g.position.set(px + this.offset.x.value + this.kickMove.x.value * settle, py + this.offset.y.value + this.kickMove.y.value * settle, pz + this.offset.z.value + this.kickMove.z.value);
     g.quaternion.setFromEuler(_e.set(
@@ -420,13 +442,27 @@ export class Viewmodel {
     return { position, quaternion, arm };
   }
 
-  #placeHands(d) {
+  #placeHands(d, dt) {
     const clip = this.clip;
     const right = this.#hand(clip?.right, 'grip', this.right, false, this.rightPose);
-    // The trigger finger follows the trigger.
-    if (!clip?.right?.length) { this.rightPose[5] += this.triggerPull * 5; this.rightPose[6] += this.triggerPull * 9; }
+    // Keep authored bolt and magazine grips intact, even during a sprint exit.
+    const safe = clip && !clip.right?.length ? 1 : Math.max(this.sprint, this.climbing);
+    this.indexed = this.frozen ? safe : approach(this.indexed, safe, 28, dt);
+    if (!clip?.right?.length) {
+      this.rightPose[5] += this.triggerPull * 5; this.rightPose[6] += this.triggerPull * 9;
+      const weight = smooth(this.indexed), finger = d.kind === 'pistol' ? INDEXED.pistol : INDEXED.long;
+      for (let j = 0; j < finger.length; j += 1) this.rightPose[5 + j] = lerp(this.rightPose[5 + j], finger[j], weight);
+    }
     this.right.reach(right.position, right.quaternion); this.right.setPose(this.rightPose);
     const left = this.#hand(clip?.left, 'guard', this.left, true, this.leftPose);
+    if (this.tactical > 0.005 && !clip?.left?.length) {
+      // Let go before the muzzle comes up, and catch the fore-end as it comes down.
+      const release = smooth(this.tactical * 1.16);
+      this.#resolve(this.set.low, true, _toAt, _toTurn);
+      left.position.lerp(_toAt, release);
+      left.quaternion.slerp(_toTurn, release);
+      for (let i = 0; i < POSE_SIZE; i += 1) this.leftPose[i] = lerp(this.leftPose[i], POSES.relaxed[i], release);
+    }
     this.left.reach(left.position, left.quaternion); this.left.setPose(this.leftPose);
     this.#carry(d);
   }

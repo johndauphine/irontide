@@ -290,7 +290,10 @@ def yardwall(x0, z0, x1, z1, h) -> list[Chunk]:
 
 def dock(x0, x1, z0, z1, h, ramp) -> list[Chunk]:
     """Loading dock with a steel edge, rubber bumpers and a ramp."""
-    body = box(x0, x1, 0, h, z0, z1, "concrete", skip="yzx", tint=(.96, .94, .9), bevel=0); wedge = [quad([(x0 - ramp, 0, z1), (x0, 0, z1), (x0, h, z1), (x0 - ramp, 0.0, z1)], "concrete"), quad([(x0 - ramp, 0, z1), (x0, h, z1), (x0, h, z0), (x0 - ramp, 0, z0)], "concrete")]
+    body = box(x0, x1, 0, h, z0, z1, "concrete", skip="yzx", tint=(.96, .94, .9), bevel=0)
+    # quad derives its normal from corners 1, 2 and 4. Repeat the high corner to form a triangle.
+    wedge = [quad([(x0 - ramp, 0, z1), (x0, 0, z1), (x0, h, z1), (x0, h, z1)], "concrete"),
+             quad([(x0 - ramp, 0, z1), (x0, h, z1), (x0, h, z0), (x0 - ramp, 0, z0)], "concrete")]
     out = [merge([body, *wedge], light=("box",), density=12, name="dock"), box(x0, x1 + .02, h - .12, h + .006, z1 - .1, z1 + .02, "paint", under="rust", tint=YELLOW, damage=.62), box(x1 - .1, x1 + .02, h - .12, h + .006, z0, z1, "paint", under="rust", tint=YELLOW, damage=.62)]
     for x in (4.2, 5.4, 9.2, 10.4): out.append(box(x - .13, x + .13, .3, .75, z1, z1 + .12, "paint", tint=(.02, .02, .022), bevel=.03))
     out.append(rail([(x1 - .05, h, z0 + .1), (x1 - .05, h, z1 - .15)])); return out

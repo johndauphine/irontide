@@ -130,7 +130,7 @@ export class Hud {
     const kill = kind === 'kill';
     animate(this.hits[kind], [
       { opacity: 1, transform: `scale(${kill ? 1.35 : 1.18})` }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 1, transform: 'scale(1)', offset: 0.55 }, { opacity: 0, transform: `scale(${kill ? 1.12 : 0.94})` },
-    ], { duration: kill ? 420 : 230, easing: 'ease-out' });
+    ], { duration: kill ? 300 : 180, easing: 'ease-out' });
   }
 
   damaged(amount, from) {
@@ -252,9 +252,10 @@ export class Hud {
     const heading = Math.atan2(this.#direction.x, -this.#direction.z);
     const { x, z } = camera.position;
     const ads = player?.ads ?? 0;
+    setClass(this.root, 'aiming', ads > 0.2);
     this.compass.update(x, z, heading, now);
     this.minimap.update(x, z, heading, now, settings.get('minimapRotate') ?? true);
-    this.markers.update(camera, ads);
+    this.markers.update(camera, ads, this.source.weapons?.action === 'draw');
     this.#updateWeapon(this.source.weapons, player);
     this.#updateCrosshair(dt, this.source.weapons?.current, player, ads, camera);
     this.#updateVitals(dt, player, now);
@@ -280,7 +281,9 @@ export class Hud {
     w.nadeMax = Math.max(w.nadeMax ?? 2, nades);
     w.nadeNodes.forEach((node, i) => { setClass(node, 'off', i >= w.nadeMax); setOpacity(node, i < nades ? 1 : 0.22); });
     const slots = weapons.slots ?? [];
-    const index = slots.findIndex((s) => s && (s.id ?? s) !== gun.id);
+    const previous = weapons.lastSlot;
+    const index = slots[previous] && previous !== weapons.index
+      ? previous : slots.findIndex((s) => s && (s.id ?? s) !== gun.id);
     const other = slots[index];
     setOpacity(w.alt, other ? 1 : 0);
     if (other) { setText(w.alt.firstChild, index + 1); setText(w.altName, other.name ?? other.id ?? other); }

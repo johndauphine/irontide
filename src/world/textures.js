@@ -12,17 +12,17 @@ const log = createLogger('world');
 const pad = (n) => String(n).padStart(2, '0');
 
 /** Join single textures with equal size and format into one array texture. */
-function join(layers) {
+function join(layers, firstMip) {
   const [first] = layers;
-  const mipmaps = first.mipmaps.map(({ width, height, data }, level) => {
+  const mipmaps = first.mipmaps.slice(firstMip).map(({ width, height, data }, level) => {
     const bytes = new Uint8Array(data.byteLength * layers.length);
     layers.forEach((layer, i) => {
-      const part = layer.mipmaps[level].data;
+      const part = layer.mipmaps[firstMip + level].data;
       bytes.set(new Uint8Array(part.buffer, part.byteOffset, part.byteLength), i * data.byteLength);
     });
     return { width, height, data: bytes };
   });
-  const { width, height } = first.image;
+  const { width, height } = mipmaps[0];
   return Object.assign(new THREE.CompressedArrayTexture(mipmaps, width, height, layers.length, first.format, first.type), { colorSpace: first.colorSpace });
 }
 
@@ -39,12 +39,17 @@ export async function loadTextureArrays(ctx, counts) {
   else if (config.etc2Supported) config.astcSupported = false;
   const sets = [['arch', 'c'], ['arch', 'n'], ['arch', 'r'], ['prop', 'c'], ['prop', 'n'], ['prop', 'r'], ['cut', 'c'], ['cut', 'n']];
   const out = {};
+  const quality = ctx.settings.get('quality');
   await Promise.all(sets.map(async ([set, map]) => {
     const layers = await Promise.all(Array.from({ length: counts[set] }, async (_, i) => {
       const buffer = await ctx.assets.buffer(`level/tex/${set}${pad(i)}_${map}.ktx2`);
       return new Promise((resolve, reject) => { loader.parse(buffer, resolve, reject); });
     }));
-    const texture = join(layers);
+    // Keep the lettering and architectural colour maps sharp. Smaller presets can
+    // use the prefiltered mip for secondary surfaces without decoding any pixels.
+    const trim = quality === 'low' ? (map !== 'c' || set === 'prop')
+      : quality === 'medium' && (map === 'r' || (set !== 'arch' && map === 'n'));
+    const texture = join(layers, trim && layers[0].mipmaps.length > 1 ? 1 : 0);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
     texture.generateMipmaps = false; texture.anisotropy = ctx.assets.maxAnisotropy; texture.needsUpdate = true;

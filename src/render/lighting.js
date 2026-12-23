@@ -31,3 +31,6 @@ export const LAYER_DYNAMIC = 29;
 
 /** The part of the depth range [0, x] that holds the first-person model. See RenderSystem. */
 export const VIEW_DEPTH_RANGE = 0.02;
+
+/** Work light volume covering the streets, depot and loading apron, in metres. */
+export const FIXTURE_GRID = { width: 128, height: 24, depth: 120, cell: 0.75, origin: [-48, -1.5, -39] };

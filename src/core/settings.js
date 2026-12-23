@@ -16,7 +16,7 @@ export const QUALITY = {
 };
 
 const DEFAULTS = {
-  quality: 'high', sensitivity: 1, adsSensitivity: 0.75, invertY: false, fov: 80,
+  quality: 'high', lighting: 'afternoon', sensitivity: 1, adsSensitivity: 0.75, invertY: false, fov: 80,
   masterVolume: 0.8, musicVolume: 0.5, effectsVolume: 1, headBob: 1, toggleAds: false, toggleCrouch: true,
 };
 
@@ -24,8 +24,10 @@ export class Settings {
   constructor(events) {
     this.events = events;
     this.values = { ...DEFAULTS, ...this.#load() };
-    const forced = new URLSearchParams(location.search).get('quality');
+    const params = new URLSearchParams(location.search);
+    const forced = params.get('quality');
     if (QUALITY[forced]) this.values.quality = forced;
+    if (['afternoon', 'dusk'].includes(params.get('lighting'))) this.values.lighting = params.get('lighting');
   }
 
   get(key) { return this.values[key]; }

@@ -5,6 +5,8 @@
  * swirl), so the processor only uploads new particles. The fragment shader lights smoke with the light
  * that the simulation measured for each side, times the shadow of the level at that point.
  */
+import { VIEW_DEPTH_RANGE } from '../render/lighting.js';
+
 export const VERTEX = /* glsl */`
 #include <common>
 #include <fog_pars_vertex>
@@ -196,6 +198,7 @@ void main() {
   float soft = 1.0;
   if ( uDepthRange.z > 0.5 ) {
     float stored = texture2D( uDepth, gl_FragCoord.xy / vec2( textureSize( uDepth, 0 ) ) ).r;
+    stored = ( stored - ${VIEW_DEPTH_RANGE} ) / ${1 - VIEW_DEPTH_RANGE};
     float behind = uDepthRange.x * uDepthRange.y / ( uDepthRange.y - stored * ( uDepthRange.y - uDepthRange.x ) );
     soft = saturate( ( behind + vView.z ) / vOptions.x );
     if ( vOptions.y < 0.5 ) soft *= smoothstep( 0.12, 0.12 + min( vOptions.w * 0.7, 1.2 ), - vView.z );

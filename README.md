@@ -3,6 +3,10 @@
 An original first-person shooter that runs in the browser, built with Three.js. You hold Saltworks, an abandoned
 harbour depot, against waves of soldiers. IRONTIDE is a working title, and the game is in development.
 
+Choose **Afternoon** or **Dusk** under **Time of day** before deploying. The six-stage Cold Harbour mission
+takes you through the yard, cargo terminal, crane controls, relay cabinet, market and quay. Hold E or F to use
+the supply crates or arm the relay charge. After the yard, a stocked operator can take a third weapon at a crate.
+
 **Play:** https://johndauphine.github.io/irontide/ (desktop browser, keyboard and mouse or gamepad, about 125 MB)
 
 ## Controls
@@ -12,22 +16,30 @@ harbour depot, against waves of soldiers. IRONTIDE is a working title, and the g
 | Move, look | W A S D, mouse |
 | Fire, aim | Left button, right button |
 | Sprint, jump or climb, crouch or slide | Shift, Space, C |
-| Reload, swap, weapon 1 to 3 | R, Q, 1 to 3 |
-| Grenade, melee, use | G, V, E |
+| Reload, swap, select weapon | R, Q, 1 to 3 or mouse wheel |
+| Grenade, melee, use | G, V, hold E or F |
 | Fire mode, inspect, pause | B, T, P |
 
 ## Run it on your computer
 
-Needs Node 22.
+Needs Node 22.12+ or Node 24 and npm.
 
 ```bash
-npm install
+npm ci
 npm run dev      # http://127.0.0.1:5173
 npm run build    # static site in dist/
-npm test         # movement, physics and level walk-through checks
+npm run preview  # local preview of dist/
+npm test         # movement, level traversal, combat, mission and rendering checks
 ```
 
-Useful URL parameters: `?quality=low|medium|high|ultra`, `?log=debug`, `?autostart=1`.
+Use `?lighting=dusk` or `?lighting=afternoon` to open a particular lighting setup. Other useful URL
+parameters include `?quality=low|medium|high|ultra`, `?log=debug` and `?autostart=1`. Reload after changing
+the quality preset to apply its texture sizes.
+
+For a browser progression test on a machine set up for the Python capture tool, run
+`python tools/capture.py --script tools/smoke_mission.js --params "menu=1&lighting=dusk"`.
+It runs all six phases, including the defense timers, extraction and replay. It teleports between objectives
+and applies damage automatically to test progression independently of aiming and difficulty.
 
 ## How it is organised
 

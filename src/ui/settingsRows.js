@@ -25,7 +25,7 @@ const quality = {
   read: () => (measuring || (chosenBy() !== 'user' && chosenBy() !== null) ? 'auto' : undefined),
   show: ({ settings }) => (measuring ? 'Measuring' : quality.read() ? `Automatic (${PRESETS[settings.get('quality')]})` : null),
   about: ({ settings }) => (quality.read() ? `The game measured this computer and chose ${PRESETS[settings.get('quality')] ?? ''}. ` : '') + (PRESET_NOTES[settings.get('quality')] ?? '')
-    + ' While you play, the resolution drops a little when frames take too long.',
+    + ' Resolution adapts to frame time. Reload after a preset change to update texture detail.',
   write: async ({ settings, render }, value, done) => {
     if (measuring) return;
     if (value !== 'auto') { settings.set('quality', value); return; }

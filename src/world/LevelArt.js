@@ -8,9 +8,16 @@
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createLogger } from '../core/logger.js';
+import { WetReflections } from '../render/WetReflections.js';
 import { groundMaterial, Water } from './ground.js';
+import { VehicleDetail } from './VehicleDetail.js';
+import { MarketDetail } from './MarketDetail.js';
+import { ContactShadows } from './ContactShadows.js';
 import { createMaterials } from './shaders.js';
 import { loadTextureArrays } from './textures.js';
+import { WorkLights } from './WorkLights.js';
+import { YardDetail } from './YardDetail.js';
+import { FactoryDetail } from './FactoryDetail.js';
 
 const log = createLogger('world');
 /** Vertex streams: name in the file -> attribute name, array type, numbers per vertex, normalised. */
@@ -76,12 +83,21 @@ export class LevelArt {
       this.#bake(), MeshoptDecoder.ready,
     ]);
     const maps = await loadTextureArrays(this.ctx, data.counts);
-    const shared = { noise, light: bake.map, lightRange: bake.range, metal: data.metal, layers: data.layers, control, area: data.ground };
+    this.windTime = { value: 0 };
+    const shared = { noise, light: bake.map, lightRange: bake.range, metal: data.metal, layers: data.layers, control, area: data.ground, windTime: this.windTime };
     this.materials = createMaterials(maps, shared);
-    this.materials.ground = groundMaterial(maps, shared);
+    this.reflections = new WetReflections();
+    this.materials.ground = groundMaterial(maps, shared, this.reflections.uniforms);
     this.data = data;
     this.#build(new Uint8Array(buffer));
-    this.water = new Water(noise);
+    this.yard = new YardDetail(this.ctx, this.props, noise);
+    this.factory = new FactoryDetail(this.ctx, this.props, noise);
+    this.vehicles = new VehicleDetail(this.ctx, this.props, noise);
+    this.market = new MarketDetail(this.ctx, this.props, noise);
+    this.workLights = new WorkLights(this.ctx, this.props, noise, this.factory.lamps);
+    this.reflections.register(scene, this.batches.ground.mesh);
+    this.contacts = new ContactShadows(scene, this.props);
+    this.water = new Water(noise, this.reflections.uniforms);
     scene.add(this.water.mesh);
     log.info(`art ready: ${data.instances.length} props, ${data.batches.reduce((sum, b) => sum + b.indices / 3, 0)} triangles in the library`);
   }
@@ -148,11 +164,16 @@ export class LevelArt {
   place(prop, position, quaternion) {
     prop.position.copy(position); prop.quaternion.copy(quaternion);
     prop.matrix.compose(position, quaternion, _scale.setScalar(prop.scale));
+    this.contacts.place(prop);
     this.#refresh(prop);
   }
 
   /** Hide or show a prop for good, for example a barrel that blew up. */
-  show(prop, visible) { prop.gone = !visible; prop.shown = visible; for (const { batch, id } of prop.parts) batch.mesh.setVisibleAt(id, visible); }
+  show(prop, visible) {
+    prop.gone = !visible; prop.shown = visible;
+    for (const { batch, id } of prop.parts) batch.mesh.setVisibleAt(id, visible);
+    this.contacts.place(prop);
+  }
 
   #refresh(prop) {
     const lod = prop.lods[prop.level];
@@ -164,7 +185,9 @@ export class LevelArt {
 
   /** Choose levels of detail for some of the props. */
   update(dt) {
+    this.windTime.value += dt;
     this.water.update(dt);
+    this.workLights.update(dt);
     this.frame += 1;
     const { props } = this, eye = this.ctx.camera.position, zoom = 80 / Math.max(this.ctx.camera.fov, 10);
     const jumped = this.eye.distanceToSquared(eye) > 9; // A respawn or a camera cut: choose all levels at once.
@@ -182,7 +205,11 @@ export class LevelArt {
         for (const { part, batch, id } of prop.parts) if (prop.lods[level][part] !== undefined) batch.mesh.setGeometryIdAt(id, batch.ids[prop.lods[level][part]]);
         this.#refresh(prop);
       }
-      if (shown !== prop.shown) { prop.shown = shown; for (const { batch, id } of prop.parts) batch.mesh.setVisibleAt(id, shown); }
+      if (shown !== prop.shown) {
+        prop.shown = shown;
+        for (const { batch, id } of prop.parts) batch.mesh.setVisibleAt(id, shown);
+        this.contacts.place(prop);
+      }
     }
   }
 }

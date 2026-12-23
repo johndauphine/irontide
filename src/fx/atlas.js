@@ -9,12 +9,13 @@ import * as THREE from 'three';
 const DIR = 'fx/';
 
 /** Decode an image to raw bytes, without colour conversion. */
-async function pixels(assets, path) {
+async function pixels(assets, path, half = false) {
   const blob = new Blob([await assets.buffer(DIR + path)], { type: 'image/webp' });
   const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const scale = half ? 0.5 : 1;
+  const canvas = new OffscreenCanvas(bitmap.width * scale, bitmap.height * scale);
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  context.drawImage(bitmap, 0, 0);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return { data: context.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width };
 }
@@ -62,12 +63,16 @@ export async function loadFlipbooks(assets, small) {
   const main = new Uint8Array(size * size * 4 * layers), low = new Uint8Array(half * half * 4 * layers).fill(128);
   await Promise.all(Object.entries(info.books).map(async ([name, book]) => {
     const { start, count } = book;
-    copyTiles(await pixels(assets, `${name}_main.webp`), columns, 256, count, main, size, start, [[0, 0], [1, 1], [2, 2]]);
+    copyTiles(await pixels(assets, `${name}_main.webp`, small), columns, size, count, main, size, start, [[0, 0], [1, 1], [2, 2]]);
     if (book.kind === 'color') return;
-    copyTiles(await pixels(assets, `${name}_alpha.webp`), columns, 256, count, main, size, start, [[0, 3]]);
-    copyTiles(await pixels(assets, `${name}_low.webp`), columns, 128, count, low, half, start, [[0, 0], [1, 1]]);
+    copyTiles(await pixels(assets, `${name}_alpha.webp`, small), columns, size, count, main, size, start, [[0, 3]]);
+    copyTiles(await pixels(assets, `${name}_low.webp`, small), columns, half, count, low, half, start, [[0, 0], [1, 1]]);
     // Motion is stored at a quarter of the size of `main`. Widen it before copying.
     const motion = await pixels(assets, `${name}_motion.webp`);
+    if (small) {
+      copyTiles(motion, columns, 64, count, low, half, start, [[0, 2], [1, 3]]);
+      return;
+    }
     const wide = { data: new Uint8Array(motion.data.length * 4), width: motion.width * 2 };
     for (let y = 0, o = 0; y < motion.data.length / motion.width / 2; y += 1) {
       for (let x = 0; x < wide.width; x += 1, o += 4) {

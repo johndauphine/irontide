@@ -32,6 +32,7 @@ export class Brain {
     this.awareness = 0; this.visible = false; this.visibleFor = 0; this.lostFor = 99; this.reaction = random(0.28, 0.6);
     this.ammo = stats.magazine; this.reloading = -1; this.burst = 0; this.shotTimer = 0; this.idle = 0; this.pause = random(0.2, 0.7);
     this.stunned = 0; this.thinkTimer = Math.random() * 0.15; this.wait = 0; this.exposedFor = 0; this.stuck = 0;
+    this.sinceLook = 0; this.sightTime = 0;
     this.aimYaw = this.soldier.rig.hipYaw; this.aimPitch = 0;
     this.strafe = Math.random() < 0.5 ? -1 : 1; this.strafeTimer = 0; this.groundTimer = 0; this.groundY = this.soldier.position.y;
     this.home = this.soldier.position.clone(); this.danger = null;
@@ -44,7 +45,8 @@ export class Brain {
 
   onHit({ source, direction }) {
     this.stunned = Math.max(this.stunned, random(0.18, 0.38));
-    this.burst = 0; this.awareness = 1;
+    this.burst = 0; this.awareness = 1; this.sightTime = 0;
+    this.squad.stopShooting(this);
     const player = this.player;
     if (player?.alive !== false && (source === player || source === 'player' || !this.squad.known)) this.squad.report(player?.eye ?? _a.copy(this.soldier.position).addScaledVector(direction, -12), 1.5);
     const { health, maxHealth, stats } = this.soldier;
@@ -74,8 +76,12 @@ export class Brain {
   update(dt) {
     this.since += dt; this.wait -= dt;
     this.stunned = Math.max(0, this.stunned - dt);
-    this.thinkTimer -= dt;
-    if (this.thinkTimer <= 0 && this.squad.mayThink()) { this.thinkTimer = random(0.12, 0.17); this.#look(0.145); this.#think(); }
+    this.thinkTimer -= dt; this.sinceLook += dt;
+    if (this.thinkTimer <= 0 && this.squad.mayThink()) {
+      this.thinkTimer = random(0.12, 0.17);
+      this.#look(this.sinceLook); this.sinceLook = 0;
+      this.#think();
+    }
     this.#move(dt);
     this.#aim(dt);
     this.#shoot(dt);
@@ -159,7 +165,7 @@ export class Brain {
       case 'push': {
         this.pace = this.visible ? 'combat' : 'run';
         const [low] = stats.range;
-        if (this.distance < low + 1 && this.visible) { this.goal = null; if (this.since > 3) this.#enter('engage'); break; }
+        if (this.distance < low + 1 && this.visible) { this.goal = this.path = null; if (this.since > 3) this.#enter('engage'); break; }
         if (!this.goal && squad.known) this.goal = _a.copy(squad.known).setY(this.player?.position.y ?? squad.known.y).clone();
         if (this.since > 9) this.#enter('engage');
         break;
@@ -198,7 +204,7 @@ export class Brain {
     if (!this.post) {
       if (this.wait <= 0) {
         this.post = squad.findCover(this, threat, 'near') ?? (Math.random() < 0.5 ? squad.findCover(this, threat, 'flank') : null);
-        if (this.post) { this.goal = this.post.position; this.pace = this.distance > 14 ? 'sprint' : 'combat'; } else this.wait = random(0.7, 1.4);
+        if (this.post) { this.goal = this.post.position; this.path = null; this.pace = this.distance > 14 ? 'sprint' : 'combat'; } else this.wait = random(0.7, 1.4);
       }
       if (!this.post) this.#dance(threat);
       return;
@@ -220,7 +226,7 @@ export class Brain {
     if (soldier.ctx.world?.playable?.(_b) ?? true) { this.goal = _b.clone(); this.path = [this.goal]; } else this.strafe *= -1;
   }
 
-  #at(place) { return Math.hypot(place.x - this.soldier.position.x, place.z - this.soldier.position.z) < 0.35; }
+  #at(place) { return place.distanceToSquared(this.soldier.position) < 0.35 ** 2; }
 
   // ---------------------------------------------------------------- moving
 
@@ -235,7 +241,7 @@ export class Brain {
       if (this.reloading >= 0 || this.state === 'retreat') { this.peeking = false; this.peekTimer = Math.max(this.peekTimer, 0.4); }
       if (this.peekTimer <= 0) {
         if (this.peeking) { this.peeking = false; this.peekTimer = random(0.9, 2.4) * (1.3 - soldier.stats.boldness * 0.6); squad.stopShooting(this); }
-        else if (squad.mayShoot(this, this.distance) || Math.random() < 0.3) { this.peeking = true; this.peekTimer = random(1.6, 3.2); this.pause = Math.min(this.pause, 0.25); } else this.peekTimer = 0.3;
+        else if (squad.canShoot(this, this.distance) || Math.random() < 0.3) { this.peeking = true; this.peekTimer = random(1.6, 3.2); this.pause = Math.min(this.pause, 0.25); } else this.peekTimer = 0.3;
       }
       const place = this.peeking ? this.post.peek : this.post.position;
       _a.subVectors(place, position).setY(0);
@@ -245,7 +251,16 @@ export class Brain {
       rig.wantLean = this.peeking && this.post.side ? this.#leanSide() : 0;
     } else {
       rig.wantLean = 0;
-      if (this.goal && !this.path) { const found = squad.path(position, this.goal); if (found) { this.path = found; if (!found.length) { this.goal = null; this.wait = 0.5; if (this.post) this.#leaveCover(); } } }
+      if (this.goal && !this.path) {
+        const route = squad.path(position, this.goal);
+        if (route?.length) this.path = route;
+        else if (route) {
+          // A failed route is [], a deferred search is null. Do not cache a failed
+          // search as a path or this soldier can never request another one.
+          this.goal = null; this.wait = 0.5;
+          if (this.post) this.#leaveCover();
+        }
+      }
       if (this.path?.length) {
         _a.subVectors(this.path[0], position); const height = Math.abs(_a.y); _a.setY(0);
         let left = _a.length();
@@ -265,8 +280,8 @@ export class Brain {
     // People need a moment to start, stop and turn.
     const rate = speed > 0.1 ? 7 : 11;
     this.velocity.x = damp(this.velocity.x, wish.x, rate, dt); this.velocity.z = damp(this.velocity.z, wish.z, rate, dt);
+    if (this.velocity.lengthSq() > 0.02 ** 2) this.#advance(dt);
     const moved = Math.hypot(this.velocity.x, this.velocity.z);
-    if (moved > 0.02) this.#advance(dt, moved);
     this.stuck = speed > 0.8 && moved < 0.25 ? this.stuck + dt : 0;
     if (this.stuck > 1) { this.stuck = 0; this.path = null; if (!this.post) this.goal = null; }
     // Follow the floor, including stairs.
@@ -310,7 +325,7 @@ export class Brain {
   #separate(wish) {
     const { position } = this.soldier;
     for (const other of this.soldier.system.list) {
-      if (other === this.soldier) continue;
+      if (other === this.soldier || !other.alive) continue;
       const x = position.x - other.position.x, z = position.z - other.position.z, d2 = x * x + z * z;
       if (d2 > 3.2 || Math.abs(other.position.y - position.y) > 1.5) continue;
       const d = Math.sqrt(d2) + 1e-3, push = (1.8 - d) * (d < 0.9 ? 4 : 1.6);
@@ -358,25 +373,33 @@ export class Brain {
       if (this.reloading >= 1) { this.reloading = -1; rig.reload = -1; this.ammo = stats.magazine; }
       return;
     }
-    if (this.ammo <= 0) { this.reloading = 0; this.burst = 0; squad.stopShooting(this); squad.bark(this, 'reload'); return; }
+    if (this.ammo <= 0) { this.reloading = 0; this.burst = 0; this.sightTime = 0; squad.stopShooting(this); squad.bark(this, 'reload'); return; }
     this.shotTimer -= dt;
     const suppress = !this.visible && (this.state === 'suppress' || (this.lostFor < 1.6 && this.burst > 0)) && squad.known;
-    const ready = rig.wantAim === 1 && rig.aim > 0.92 && this.aimError < 0.10 && this.stunned <= 0 && (this.visible || suppress) && this.player?.alive !== false;
+    const ready = rig.wantAim === 1 && rig.aim > 0.92 && this.aimError < 0.10 && this.stunned <= 0 && (this.visible || (suppress && !stats.acquire)) && this.player?.alive !== false;
     if (!ready) {
+      this.sightTime = 0;
       if (this.burst > 0 && this.stunned > 0) this.burst = 0;
       this.idle += dt;
       if (this.idle > 0.7) { this.burst = 0; squad.stopShooting(this); } // Give the token back, or it blocks the whole squad.
       return;
     }
     this.idle = 0;
+    this.sightTime += dt;
     if (this.burst <= 0) {
       this.pause -= dt;
-      if (this.pause > 0) return;
+      // The glint of a scoped rifle gives a fair warning even when a marksman peeks again.
+      if (this.pause > 0 || (stats.acquire && this.sightTime < stats.acquire)) return;
       if (!squad.mayShoot(this, this.distance)) { this.pause = random(0.3, 0.8); return; }
       this.burst = Math.min(this.ammo, Math.round(random(stats.burst[0], stats.burst[1] + 0.49)));
-      if (this.distance < 7) this.burst += 2;
+      if (this.distance < 7 && !stats.acquire) this.burst += 2;
     }
     if (this.shotTimer > 0) return;
+    if (!squad.sees(soldier.head, soldier.muzzle)) {
+      // The head can see around a corner while the barrel still clips the wall.
+      this.burst = 0; this.pause = 0.25; this.sightTime = 0;
+      squad.stopShooting(this); return;
+    }
     this.shotTimer = 60 / stats.rpm;
     this.#fireOne(suppress);
     this.burst -= 1; this.ammo -= 1;
@@ -395,7 +418,7 @@ export class Brain {
     spread /= ctx.mode?.difficulty?.enemyAccuracy ?? 1;
     spread += AIM_WANDER / distance; // Up close nobody holds the barrel perfectly on a man either.
     const aimAt = _target.copy(suppress || !player ? squad.known : player.eye); aimAt.y -= 0.30;
-    const from = _eye.copy(soldier.head).lerp(muzzle, 0.5);
+    const from = _eye.copy(muzzle);
     const pellets = stats.pellets ?? 1;
     for (let i = 0; i < pellets; i += 1) {
       const wide = pellets > 1 ? 0.045 : 0;

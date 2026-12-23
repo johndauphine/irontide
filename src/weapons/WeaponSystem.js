@@ -5,7 +5,7 @@
  * This class is a small state machine. `action` names what the hands are busy with:
  *   null (ready), 'draw', 'holster', 'reload', 'cycle', 'grenade', 'melee', 'inspect'
  *
- * For captures: `debugPose('hip' | 'ads' | 'sprint' | 'reload:0.4' | 'reloadEmpty:0.6' | 'cycle:0.4' | 'inspect:0.5' | ...)`
+ * For captures: `debugPose('hip' | 'ads' | 'sprint' | 'tactical' | 'reload:0.4' | 'reloadEmpty:0.6' | 'cycle:0.4' | 'inspect:0.5' | ...)`
  * freezes the view model in that pose, `debugPose(null)` releases it, and `debugFire()` fires one shot.
  */
 import * as THREE from 'three';
@@ -52,7 +52,7 @@ export default class WeaponSystem {
     this.ads = 0; this.adsWanted = false; this.adsToggled = false;
     this.bloom = 0; this.shotIndex = 0; this.sinceShot = 9; this.nextShot = 0; this.triggerAge = 9; this.burstLeft = 0; this.needsRelease = false;
     this.sprintLock = 0; this.clock = 0; this.lastSlot = 1; this.pending = null; this.focus = 20; this.focusTimer = 0;
-    this.state = { ads: 0, sprint: false, tactical: false, velocity: null, yaw: 0, pitch: 0, grounded: true, stance: 'stand', phase: null, headBob: 1 };
+    this.state = { ads: 0, sprint: false, tactical: false, climbing: false, velocity: null, yaw: 0, pitch: 0, grounded: true, stance: 'stand', phase: null, headBob: 1 };
     this.pose = null; this.ready = false;
   }
 
@@ -67,7 +67,7 @@ export default class WeaponSystem {
     events.on('player:died', () => { this.#interrupt(); this.ads = 0; });
     events.on('player:respawned', () => this.reset());
     this.ready = true;
-    this.#equip(0, true);
+    this.reset();
     log.info(`${Object.keys(WEAPONS).length} weapons ready`);
   }
 
@@ -79,6 +79,7 @@ export default class WeaponSystem {
     if (!definition || !this.view.guns.has(id)) { log.warn(`no weapon called ${id}`); return false; }
     const owned = this.slots.findIndex((s) => s.id === id);
     if (owned >= 0) { this.slots[owned].fill(); this.select(owned); return true; }
+    this.#interrupt();
     const carried = new Carried(definition);
     if (this.slots.length < MAX_SLOTS) this.slots.push(carried); else this.slots[this.index] = carried;
     this.#equip(this.slots.indexOf(carried), true);
@@ -88,12 +89,21 @@ export default class WeaponSystem {
   /** Full magazines, reserves and grenades. */
   refill() { for (const slot of this.slots) slot.fill(); this.grenades = Math.max(this.grenades, GRENADE.count); this.view.boltHeld = 0; }
 
-  /** Back to the starting loadout. */
-  reset() {
-    this.slots = LOADOUT.map((id) => new Carried(WEAPONS[id]));
+  /** Equip a whole checkpoint inventory in one operation. With no arguments, start fresh. */
+  reset(ids = LOADOUT, selected = 0) {
+    this.#interrupt();
+    const available = (id) => WEAPONS[id] && (!this.ready || this.view.guns.has(id));
+    const carried = [...new Set(ids)].filter(available).slice(0, MAX_SLOTS);
+    if (!carried.length) carried.push(...Object.keys(WEAPONS).filter(available).slice(0, LOADOUT.length));
+    this.slots = carried.map((id) => new Carried(WEAPONS[id]));
+    this.index = Math.max(0, carried.indexOf(ids[selected]));
+    this.lastSlot = this.index === 0 && this.slots.length > 1 ? 1 : 0;
     this.grenades = GRENADE.count; this.grenadesInFlight.clear();
-    this.lastSlot = 1;
-    if (this.ready) this.#equip(0, true);
+    this.pose = null; this.view.frozen = false;
+    this.adsWanted = this.adsToggled = this.needsRelease = false;
+    this.ads = this.sprintLock = this.bloom = this.shotIndex = 0;
+    this.triggerAge = this.sinceShot = 9;
+    if (this.ready && this.current) this.#equip(this.index, true);
   }
 
   /** World position that lines up on screen with the muzzle of the first-person gun. */
@@ -119,7 +129,8 @@ export default class WeaponSystem {
     this.#interrupt(); view.frozen = false; this.pose = pose;
     if (!pose) return;
     const [name, at] = pose.split(':');
-    this.ads = name === 'ads' ? 1 : 0; view.sprint = name === 'sprint' ? 1 : 0;
+    this.ads = name === 'ads' ? 1 : 0; view.sprint = name === 'sprint' || name === 'tactical' ? 1 : 0;
+    view.tactical = name === 'tactical' ? 1 : 0;
     view.clip = null; view.boltHeld = name === 'reloadEmpty' && this.current.kind === 'pistol' ? 1 : 0;
     for (const spring of [view.lag, view.sway, view.kickMove, view.kickTurn, view.rattle, view.offset, view.turn]) spring.snap(0, 0, 0);
     if (at !== undefined) {
@@ -151,12 +162,15 @@ export default class WeaponSystem {
     if (!this.ready || !this.current) return;
     const { player, camera, settings } = this.ctx, { state, view } = this;
     state.ads = this.ads;
-    state.sprint = this.pose ? this.pose === 'sprint' : !!player?.sprinting && !this.action && this.ads < 0.1;
-    state.tactical = !!player?.tactical;
+    state.sprint = this.pose ? this.pose === 'sprint' || this.pose === 'tactical'
+      : !!player?.sprinting && !this.action && this.ads < 0.1 && this.triggerAge >= TRIGGER_BUFFER && this.sinceShot > 0.15;
+    state.tactical = state.sprint && (this.pose ? this.pose === 'tactical' : !!player?.tactical);
+    state.climbing = !this.pose && !!(player?.mantling || player?.climbing);
     state.velocity = player?.velocity ?? null;
     state.yaw = player?.yaw ?? camera.rotation.y; state.pitch = player?.pitch ?? camera.rotation.x;
     state.grounded = player?.grounded ?? true; state.stance = player?.stance ?? 'stand';
-    state.phase = null;
+    // The motor counts steps. The weapon sways through one full cycle per stride.
+    state.phase = player?.motion ? player.motion.phase * Math.PI : null;
     state.headBob = settings.get('headBob') ?? 1;
     view.triggerDown = !this.pose && this.ctx.input.down('fire') && !this.action;
     view.rig.visible = player?.alive ?? true;
@@ -173,10 +187,15 @@ export default class WeaponSystem {
     const wants = this.adsToggled && !blocked;
     if (wants !== this.adsWanted) { this.adsWanted = wants; this.ctx.events.emit('weapon:ads', { weapon: gun, active: wants }); }
     this.ads = clamp01(this.ads + (wants ? dt / d.timing.ads : -dt / (d.timing.ads * 0.85)));
-    // Leaving a sprint takes a moment before the gun can fire.
-    if (player?.sprinting) this.sprintLock = d.timing.sprintOut; else this.sprintLock = Math.max(0, this.sprintLock - dt);
-
-    if (input.pressed('fire')) { this.triggerAge = 0; if (this.action === 'inspect') this.#interrupt(); }
+    if (input.pressed('fire')) {
+      if (this.action === 'inspect') this.#interrupt();
+      // A brief click must survive lowering the rifle from a sprint, even on release.
+      this.triggerAge = -this.sprintLock;
+      // A new pull never inherits overdue automatic shots from the previous burst.
+      this.nextShot = Math.max(this.nextShot, this.clock);
+    }
+    if (player?.sprinting && this.triggerAge >= TRIGGER_BUFFER && !input.down('fire')) this.sprintLock = d.timing.sprintOut;
+    else this.sprintLock = Math.max(0, this.sprintLock - dt);
     if (!input.down('fire')) this.needsRelease = false;
     if (input.pressed('reload')) this.reload();
     if (input.pressed('melee')) this.#melee();
@@ -190,25 +209,26 @@ export default class WeaponSystem {
     if (input.pressed('swap')) this.select(this.slots[this.lastSlot] && this.lastSlot !== this.index ? this.lastSlot : (this.index + 1) % this.slots.length);
     if (input.wheel && this.slots.length > 1) this.select((this.index + Math.sign(input.wheel) + this.slots.length) % this.slots.length);
     if (this.action === 'grenade') this.#cook(dt, input);
-    this.#trigger(gun, input);
+    if (player?.mantling || player?.climbing) this.burstLeft = 0;
+    else this.#trigger(gun, input, dt);
   }
 
   // ---------------------------------------------------------------- firing
 
-  #trigger(gun, input) {
+  #trigger(gun, input, dt) {
     const { mode } = gun, held = input.down('fire'), limit = MODES[mode];
     const wants = this.burstLeft > 0 || (limit === Infinity ? held || this.triggerAge < TRIGGER_BUFFER : this.triggerAge < TRIGGER_BUFFER);
     if (!wants) return;
     // Shells are loaded one at a time, so firing stops the loading.
-    if (this.action === 'reload' && gun.kind === 'shotgun' && gun.ammo > 0 && this.triggerAge < TRIGGER_BUFFER) { this.stopLoading = true; return; }
-    if (this.action || this.sprintLock > 0) return;
+    if (this.action === 'reload' && gun.kind === 'shotgun' && this.triggerAge < TRIGGER_BUFFER) { this.stopLoading = true; return; }
+    if (this.action || this.sprintLock > 1e-6) return;
     if (gun.ammo <= 0) {
       if (this.triggerAge < TRIGGER_BUFFER || held) this.#dry(gun);
       return;
     }
     const interval = 60 / gun.definition.rpm;
     if (this.clock < this.nextShot) return;
-    if (this.clock - this.nextShot > interval) this.nextShot = this.clock;
+    if (this.clock - this.nextShot > dt + 1e-6) this.nextShot = this.clock;
     // Several shots may fall into one slow frame. Keep the rate of fire exact.
     let guard = 4;
     while (this.clock >= this.nextShot && gun.ammo > 0 && guard > 0) {
@@ -274,7 +294,14 @@ export default class WeaponSystem {
 
   #recover(dt, player) {
     const gun = this.current, s = gun.definition.spread;
-    if (this.sinceShot > 0.16) { this.bloom = approach(this.bloom, 0, s.recover, dt); if (this.sinceShot > 0.32) this.shotIndex = Math.max(0, this.shotIndex - dt * 26); if (this.shotIndex < 0.5) this.shotIndex = 0; else if (this.sinceShot > 0.32) this.shotIndex = Math.floor(this.shotIndex); }
+    if (this.sinceShot > 0.16) this.bloom = approach(this.bloom, 0, s.recover, Math.min(dt, this.sinceShot - 0.16));
+    // Count only whole pattern steps crossed this frame. Rounding the index every
+    // update would reset recoil twice as fast on a 120 Hz display as on a 60 Hz one.
+    if (this.shotIndex && this.sinceShot > 0.32) {
+      const elapsed = this.sinceShot - 0.32;
+      const recovered = Math.floor(elapsed * 26) - Math.floor(Math.max(0, elapsed - dt) * 26);
+      this.shotIndex = Math.max(0, this.shotIndex - recovered);
+    }
     const speed = player?.velocity ? Math.hypot(player.velocity.x, player.velocity.z) : 0;
     const stance = player?.stance === 'crouch' ? s.crouch : 1, air = player && player.grounded === false ? s.jump : 0;
     const hip = s.hip * stance + s.move * clamp01(speed / 6) + air;
@@ -320,7 +347,7 @@ export default class WeaponSystem {
     if (index !== this.index) this.lastSlot = this.index;
     this.index = index; this.pending = null;
     const gun = this.current;
-    this.view.equip(gun.id); this.view.boltHeld = gun.ammo === 0 && gun.definition.locksOpen ? 0.88 : 0;
+    this.view.equip(gun.id, this.slots); this.view.boltHeld = gun.ammo === 0 && gun.definition.locksOpen ? 0.88 : 0;
     this.bloom = 0; this.shotIndex = 0; this.ads = 0; this.nextShot = this.clock;
     this.ctx.events.emit('weapon:switch', { weapon: gun });
     const name = (first || !gun.drawnBefore) && gun.ammo > 0 && findClip(gun.definition.clip, 'firstDraw') ? 'firstDraw' : 'draw';
@@ -352,10 +379,18 @@ export default class WeaponSystem {
   /** Shell by shell: start, one clip per shell, then an ending that also pumps when the gun was empty. */
   #loadShells(gun) {
     this.stopLoading = false;
-    const finish = () => this.#start('reload', this.reloadEmpty ? 'shellEndEmpty' : 'shellEnd', null, () => { gun.reloading = false; });
+    const finish = () => this.#start('reload', this.reloadEmpty ? 'shellEndEmpty' : 'shellEnd', null, () => {
+      gun.reloading = false;
+      // Closing and pumping take longer than the ordinary trigger buffer.
+      if (this.stopLoading) this.triggerAge = 0;
+      this.stopLoading = false;
+    });
     const next = () => {
-      if (this.stopLoading || gun.ammo >= gun.magazine || gun.reserve <= 0) { finish(); return; }
-      this.#start('reload', 'shell', (phase) => { if (phase === 'magin') { gun.ammo += 1; gun.reserve -= 1; } this.#phase(phase); }, next);
+      if ((this.stopLoading && gun.ammo > 0) || gun.ammo >= gun.magazine || gun.reserve <= 0) { finish(); return; }
+      this.#start('reload', 'shell', (phase) => {
+        if (phase === 'magin' && gun.ammo < gun.magazine && gun.reserve > 0) { gun.ammo += 1; gun.reserve -= 1; }
+        this.#phase(phase);
+      }, next);
     };
     this.#start('reload', 'shellStart', null, next);
   }

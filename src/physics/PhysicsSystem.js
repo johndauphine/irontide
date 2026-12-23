@@ -8,7 +8,7 @@
  *   For `static` and `prop`, `ref` is the mesh. For enemies, see `ctx.enemies.raycast`.
  * Statics:    addStatic(object, surface) takes a Mesh, InstancedMesh or a group of them. `surface`
  *   falls back to `userData.surface`. An array gives one surface per geometry group.
- * Props:      addProp(mesh, { shape, mass, surface, friction, restitution, velocity, spin, awake, ccd,
+ * Props:      addProp(mesh, { shape, mass, surface, friction, restitution, velocity, spin, awake, ccd, mask,
  *   instance }) -> Rapier body. `instance` moves one instance of an InstancedMesh.
  *   A prop starts asleep, exactly where it was placed, until something touches it. removeProp(mesh).
  * Explosions: explode(center, radius, impulse) pushes props, ragdolls and debris. `impulse` is the
@@ -150,7 +150,7 @@ export default class PhysicsSystem {
       .setCcdEnabled(ccd || mass < 3).setSleeping(!awake && !velocity));
     const collider = this.world.createCollider(desc.setMass(mass)
       .setFriction(options.friction ?? material.friction).setRestitution(options.restitution ?? material.restitution)
-      .setCollisionGroups(groups(GROUP.PROP, 0xffff)).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
+      .setCollisionGroups(groups(GROUP.PROP, options.mask ?? 0xffff)).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
     if (velocity) body.setLinvel(velocity, true);
     if (angular) body.setAngvel(angular, true);
     const prop = {
@@ -221,7 +221,7 @@ export default class PhysicsSystem {
       if (found) best = this.#fillHit(found, origin, direction);
     }
     if (mask & GROUP.ENEMY) {
-      const enemy = this.ctx.enemies?.raycast?.(origin, direction, best ? best.distance : maxDistance);
+      const enemy = this.ctx.enemies?.raycast?.(origin, direction, best ? best.distance : maxDistance, exclude);
       if (enemy && (!best || enemy.distance < best.distance) && !(exclude && matches(exclude, enemy.ref))) {
         enemy.direction ??= new THREE.Vector3();
         enemy.direction.copy(direction);

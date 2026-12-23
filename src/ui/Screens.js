@@ -10,7 +10,7 @@ import { clock, el, reducedMotion, setClass, setText, setTransform, svg, thousan
 const BINDS = [
   ['Move', [['Walk', 'W A S D', 'Left stick'], ['Sprint', 'Shift', 'L3'], ['Jump, mantle', 'Space', 'A'], ['Crouch, slide', 'C', 'B'], ['Look', 'Mouse', 'Right stick'], ['Pause', 'Esc or P', 'Menu']]],
   ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Grenade', 'G', 'RB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', '']]],
-  ['Equipment', [['First weapon', '1', ''], ['Second weapon', '2', ''], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', '']]],
+  ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', ''], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', '']]],
 ];
 const DIFFICULTY_NOTES = {
   recruit: 'Hostiles aim slower and you take less damage.',
@@ -117,9 +117,22 @@ export class Screens {
     el('p', 'place', left, 'Take the Saltworks depot, hold it against the Sable Group, and get out by sea.');
     const menu = el('div', 'menu', left);
     this.#item(menu, 'Deploy', () => this.actions.deploy(), 'deploy');
-    const level = this.#item(menu, 'Difficulty', () => this.#difficulty(1));
-    level.$adjust = (step) => this.#difficulty(step);
-    const val = el('span', 'val', level); svg('0 0 12 16', CHEVRON_LEFT, 'chev', val); const name = el('span', '', val); svg('0 0 12 16', CHEVRON_RIGHT, 'chev', val);
+    const choice = (label, change) => {
+      const item = this.#item(menu, label, () => change(1));
+      item.$adjust = change;
+      const val = el('span', 'val', item);
+      const prev = svg('0 0 12 16', CHEVRON_LEFT, 'chev', val);
+      prev.addEventListener('click', (e) => { e.stopPropagation(); change(-1); this.#sound('ui.click'); });
+      const value = el('span', '', val);
+      svg('0 0 12 16', CHEVRON_RIGHT, 'chev', val);
+      return value;
+    };
+    const name = choice('Difficulty', (step) => this.#difficulty(step));
+    const lighting = choice('Time of day', () => {
+      const { settings } = this.ctx;
+      settings.set('lighting', settings.get('lighting') === 'dusk' ? 'afternoon' : 'dusk');
+      page.refresh();
+    });
     this.#item(menu, 'Settings', () => this.#open('settings'));
     this.#item(menu, 'Controls', () => this.#open('controls'));
     this.#item(menu, 'Credits', () => this.#open('credits'));
@@ -128,6 +141,7 @@ export class Screens {
       const id = this.ctx.settings.get('difficulty') ?? 'regular';
       const label = DIFFICULTIES.find(([key]) => key === id)?.[1] ?? 'Regular';
       setText(name, label);
+      setText(lighting, this.ctx.settings.get('lighting') === 'dusk' ? 'Dusk' : 'Afternoon');
       let best = null;
       try { best = JSON.parse(localStorage.getItem('irontide.best') ?? 'null')?.[id]; } catch { /* Storage can be blocked. */ }
       setText(noteName, `${label} difficulty`);

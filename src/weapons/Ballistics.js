@@ -3,9 +3,11 @@
  * Follows the hit chain of docs/CONTRACT.md: enemies receive `hit`, props an impulse, and the caller emits `weapon:fired`.
  */
 import * as THREE from 'three';
+import { GROUP } from '../shared/constants.js';
 import { falloffAt, PENETRATION } from './definitions.js';
 
 const MAX_CROSSINGS = 4;
+const SOLIDS = { mask: GROUP.STATIC | GROUP.PROP };
 const _origin = new THREE.Vector3(), _far = new THREE.Vector3(), _back = new THREE.Vector3(), _right = new THREE.Vector3(), _up = new THREE.Vector3(), _head = new THREE.Vector3();
 
 /** Tilt a direction by a random angle inside a cone. Uses a centre-weighted distribution, so most shots land near the middle. */
@@ -44,6 +46,7 @@ export class Ballistics {
       if (!hit) { end.copy(origin).addScaledVector(direction, definition.range); return end; }
       travelled += hit.distance;
       end.copy(hit.point);
+      hit.exit = false; // Ray results are reused from a ring, including previous exit points.
       this.#apply(hit, direction, definition, scale, travelled);
       hits.push(hit);
       const material = PENETRATION[hit.surface] ?? PENETRATION.concrete;
@@ -52,20 +55,22 @@ export class Ballistics {
         power -= 0.45; scale *= material.keep;
         _origin.copy(hit.point);
       } else {
-        const reach = material.depth * power;
+        const reach = Math.min(material.depth * power, definition.range - travelled);
         if (reach < 0.004) return end;
-        // Look back from the deepest point the bullet could reach. A hit means the far side is that close.
+        // Only the far face of this same object counts. An enemy pressed against the back
+        // of a sheet of metal must still be hit by the next forward ray.
         _far.copy(hit.point).addScaledVector(direction, reach);
-        const exit = physics.raycast(_far, _back.copy(direction).negate(), reach);
-        if (!exit || exit.distance < 0.0005 || exit.distance > reach - 0.0005) return end;
+        const exit = physics.raycast(_far, _back.copy(direction).negate(), reach, SOLIDS);
+        if (!exit || exit.ref !== hit.ref || exit.body !== hit.body || exit.distance < 0.0005 || exit.distance > reach - 0.0005) return end;
         const depth = reach - exit.distance;
         power -= depth / material.depth; scale *= 1 - (1 - material.keep) * Math.min(1, 0.35 + depth / reach);
         exit.exit = true;
         hits.push(exit);
+        end.copy(exit.point);
         _origin.copy(exit.point).addScaledVector(direction, 0.002);
-        travelled += depth;
+        travelled += depth + 0.002;
       }
-      if (power <= 0.02 || scale < 0.12) return end;
+      if (power <= 0.02 || scale < 0.12 || travelled >= definition.range) return end;
     }
     return end;
   }

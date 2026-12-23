@@ -18,7 +18,7 @@ export const TYPES = {
     spread: [0.070, 0.035], range: [3, 9], speed: { walk: 1.4, combat: 3.1, sprint: 5.4 }, boldness: 1, tint: [0xd6d6d2],
   },
   marksman: {
-    look: 'marksman', gun: 'marksman', health: 80, armour: 1, damage: 34, rpm: 50, burst: [1, 1], pause: [1.8, 3.0], magazine: 5,
+    look: 'marksman', gun: 'marksman', health: 80, armour: 1, damage: 34, rpm: 50, acquire: 0.62, burst: [1, 1], pause: [1.8, 3.0], magazine: 5,
     spread: [0.040, 0.007], range: [24, 55], speed: { walk: 1.3, combat: 2.7, sprint: 4.8 }, boldness: 0.1, tint: [0xffffff, 0xe4e2d2],
   },
   heavy: {

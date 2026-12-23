@@ -34,16 +34,18 @@ export const PHASES = [
     music: 0.5,
   },
   {
-    id: 'office', kind: 'hold', title: 'Hold the harbour office', objective: 'Hold the harbour office', place: 'manifest', name: 'Harbour office', letter: 'A',
+    id: 'office', kind: 'hold', title: 'Secure the cargo manifest', objective: 'Hold the cargo terminal', place: 'manifest', name: 'Cargo terminal', letter: 'A',
+    action: 'Copying records',
     calm: 12, seconds: 90, flow: 3.4, opening: 4, mix: { rifleman: 3, rusher: 2 },
-    radio: [[CONTROL, 'Their shipping records are in the harbour office. Stay close and I will pull them off the network.']],
-    done: [[CONTROL, 'Records copied. The next shipment is guided by the crane, so that is where you go.']],
+    radio: [[CONTROL, 'Their manifest is on the terminal by the concrete barrier. Stay close while I copy it.']],
+    done: [[CONTROL, 'Got the manifest. Their next shipment is due at sundown.']],
     music: 0.6,
   },
   {
     id: 'crane', kind: 'hold', title: 'Hold the crane controls', objective: 'Hold the crane controls', place: 'crane', name: 'Crane controls', letter: 'B',
+    action: 'Locking controls',
     calm: 16, seconds: 100, flow: 3, opening: 5, mix: { rifleman: 3, rusher: 2, marksman: 1 },
-    radio: [[CONTROL, 'Crane controls are in the factory hall. Watch the mezzanine, they have marksmen now.']],
+    radio: [[CONTROL, 'Find the crane controls in the factory hall. Watch the mezzanine for marksmen.']],
     done: [[CONTROL, 'Crane is locked. They cannot unload a thing. One more job.']],
     music: 0.65,
   },
@@ -63,18 +65,18 @@ export const PHASES = [
       { count: 13, mix: { rifleman: 2, rusher: 2, breacher: 1.5, marksman: 1 }, title: 'Second group', text: 'Breachers and marksmen' },
       { count: 14, mix: { rifleman: 2, rusher: 1.5, breacher: 1, marksman: 1, heavy: 2 }, title: 'Last group', text: 'Heavies up front' },
     ],
-    done: [[CONTROL, 'That broke them. The boat is two minutes out. Get to the quay.']],
+    done: [[CONTROL, 'That broke them. The boat is heading in. Get to the quay.']],
     music: 0.88,
   },
   {
-    id: 'extract', kind: 'extract', title: 'Reach the quay', objective: 'Get to the quay', hold: 'Hold until the boat lands', place: 'quay', name: 'Extraction', letter: 'E',
+    id: 'extract', kind: 'extract', title: 'Reach the quay', objective: 'Get to the quay', hold: 'Secure the landing point', place: 'quay', name: 'Extraction', letter: 'E',
     calm: 0, seconds: 20, flow: 3.2, opening: 4, mix: { rifleman: 3, rusher: 3 }, music: 0.95,
     radio: [[CONTROL, 'Smoke is on the quay. Keep moving, do not stop to fight.']],
   },
 ];
 
 /** Where the boat lands, unless the level names its own objective `quay`. */
-export const QUAY = [-2, 0, 29.5];
+export const QUAY = [-13.4, 0, 29.8];
 
 export const SCORE = { kill: 100, headshot: 50, heavy: 100, marksman: 50, longShot: 50, longShotMetres: 32, grenade: 50, barrel: 50, melee: 75, wave: 250, objective: 750, noDeaths: 2000, parSeconds: 900, perSecond: 5 };
 

@@ -89,7 +89,7 @@ export class Markers {
     setText(item.name, label ?? '');
   }
 
-  update(camera, ads) {
+  update(camera, ads, drawing = false) {
     const { width, height } = metrics;
     const v = this.#v;
     for (const item of this.items.values()) {
@@ -106,8 +106,13 @@ export class Markers {
       const reach = Math.hypot(x / rx, y / ry);
       const clamped = behind || reach > 1;
       if (clamped && reach > 1e-4) { x /= reach; y /= reach; }
-      const aimed = Math.hypot(x * width, y * height) < height * 0.09;
-      setOpacity(item.inner, !near || (supply && clamped) ? 0 : (ads > 0.5 ? 0.3 : aimed ? 0.5 : supply ? Math.min(0.9, (28 - distance) / 8) : 1));
+      const radius = Math.hypot(x * width, y * height) / height;
+      // At the terminal the device readout and the objective panel take over.
+      const reached = item.kind === 'objective' && distance < 2.6;
+      const inSight = ads > 0.3 && radius < 0.24;
+      const hidden = !near || reached || inSight || (supply && (drawing || clamped || ads > 0.3));
+      const alpha = ads > 0.5 ? 0.3 : radius < 0.09 ? 0.5 : supply ? Math.min(0.9, (28 - distance) / 8) : 1;
+      setOpacity(item.inner, hidden ? 0 : alpha);
       setClass(item.edge, 'on', clamped);
       setOpacity(item.name, clamped || (supply && distance > 12) ? 0 : 1); // From afar the picture says enough.
       if (clamped) setTransform(item.edge, `rotate(${(Math.atan2(x * width, -y * height) * 57.29578).toFixed(0)}deg)`);

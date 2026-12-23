@@ -24,9 +24,11 @@ const DEPTH = /* glsl */`
 uniform sampler2D depthMap;
 uniform vec4 lens; // near, far, tan(half fov) * aspect, tan(half fov)
 uniform vec2 gunLens; // near, far of the first-person camera
+// Undo gl.depthRange before applying the world camera's inverse projection.
+float worldDepth( float depth ) { return ( depth - GUN ) / ( 1.0 - GUN ); }
 float metres( float depth ) {
   if ( depth < GUN ) { depth /= GUN; return gunLens.x * gunLens.y / ( gunLens.y - depth * ( gunLens.y - gunLens.x ) ); }
-  return lens.x * lens.y / ( lens.y - depth * ( lens.y - lens.x ) );
+  return lens.x * lens.y / ( lens.y - worldDepth( depth ) * ( lens.y - lens.x ) );
 }
 float noise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
 `;
@@ -211,7 +213,7 @@ void main() {
   bool gun = depth < GUN;
 
   if ( use.z > 0.0 && ! gun ) {
-    vec4 was = reproject * vec4( uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0 );
+    vec4 was = reproject * vec4( uv * 2.0 - 1.0, worldDepth( depth ) * 2.0 - 1.0, 1.0 );
     vec2 path = ( uv - ( was.xy / was.w * 0.5 + 0.5 ) ) * use.z;
     float pixels = length( path * size );
     if ( pixels > 1.0 ) {
@@ -324,6 +326,13 @@ void main() {
   // Contrast-adaptive sharpening: weak where the neighbourhood already has contrast.
   vec3 n = tap( uv + vec2( 0.0, texel.y ) ), s = tap( uv - vec2( 0.0, texel.y ) ), e = tap( uv + vec2( texel.x, 0.0 ) ), w = tap( uv - vec2( texel.x, 0.0 ) );
   vec3 low = min( col, min( min( n, s ), min( e, w ) ) ), high = max( col, max( max( n, s ), max( e, w ) ) );
+  // A subpixel cable can still break into isolated dots after SMAA. Look
+  // along the edge only at bright or dark outliers, preserving texture detail.
+  if ( !fxaa ) {
+    vec3 mean = 0.25 * ( n + s + e + w );
+    float impulse = smoothstep( 0.065, 0.29, abs( luma( col - mean ) ) ) * smoothstep( 0.12, 0.36, luma( high - low ) );
+    if ( impulse > 0.01 ) col = mix( col, mix( smoothEdges( uv ), mean, 0.27 ), impulse * 0.65 );
+  }
   vec3 amount = sqrt( clamp( min( low, 1.0 - high ) / max( high, 1e-3 ), 0.0, 1.0 ) ) * - sharpness;
   col = clamp( ( col + ( n + s + e + w ) * amount ) / ( 1.0 + 4.0 * amount ), 0.0, 1.0 );
   if ( fringe > 0.0 && edge > 0.12 ) {
@@ -341,7 +350,7 @@ void main() {
   vec2 seed = gl_FragCoord.xy + fract( time * vec2( 7.13, 3.71 ) ) * 331.0;
   float grain = fract( sin( dot( seed, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) + fract( sin( dot( seed, vec2( 39.346, 11.135 ) ) ) * 24634.6345 ) - 1.0;
   float l = luma( col );
-  col += grain * ( 0.005 + 0.016 * sqrt( l ) * ( 1.0 - l ) );
+  col += grain * ( 0.003 + 0.011 * sqrt( l ) * ( 1.0 - l ) );
   color = vec4( col, 1.0 );
 }`;
 
@@ -382,7 +391,7 @@ export class PostChain {
       ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
       sunColor: new THREE.Vector3(...SUN_TINT).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
     }, { vertex: COMPOSITE_VERTEX });
-    this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.0018, damage: 0, fxaa: false });
+    this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.10, fringe: 0.0011, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
     // Edges and blend weights need 8 bits only.
     this.smaa._edgesRT.texture.type = this.smaa._weightsRT.texture.type = THREE.UnsignedByteType;
@@ -500,7 +509,6 @@ export class PostChain {
     if (options.smaa) { this.smaa.render(renderer, this.display[1], this.display[0]); result = this.display[1]; mark('smaa'); }
     const f = this.finish.u;
     f.map.value = result.texture; f.fxaa.value = !options.smaa; f.time.value = frame.time % 10; f.damage.value = u.pulse.value.y;
-    f.sharpness.value = options.smaa ? 0.13 : 0.10;
     this.finish.render(renderer, null); mark('finish');
   }
 }

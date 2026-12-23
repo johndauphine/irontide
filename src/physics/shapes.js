@@ -74,6 +74,7 @@ export function propDesc(RAPIER, object, shape, worldScale) {
   object.updateWorldMatrix(true, true);
   inverse.copy(object.matrixWorld).invert();
   object.traverse((child) => {
+    if (child.userData.visualOnly) return;
     const attribute = child.geometry?.attributes.position;
     if (!attribute) return;
     relative.multiplyMatrices(inverse, child.matrixWorld);

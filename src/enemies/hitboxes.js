@@ -1,5 +1,5 @@
 /**
- * Bullet tests against living soldiers: seventeen capsules per soldier around the posed bones.
+ * Bullet tests against living soldiers: fifteen capsules per soldier around the posed bones.
  * Cheaper than keeping physics colliders in step, and exact for the frame that is on the screen.
  */
 import { Vector3 } from 'three';
@@ -41,21 +41,26 @@ const ring = Array.from({ length: 48 }, () => ({ point: new Vector3(), normal: n
 let next = 0;
 
 /** @returns the nearest hit in the contract shape, or null. */
-export function raycastSoldiers(soldiers, origin, direction, maxDistance) {
+export function raycastSoldiers(soldiers, origin, direction, maxDistance, exclude = null) {
   let best = maxDistance, target = null, bone = null;
   for (const soldier of soldiers) {
+    // A round can pass through a shoulder and the torso, or kill someone before the next pellet.
+    // Skip the whole soldier up front so a rejected near hit never hides a second soldier behind him.
+    if (!soldier.alive || (Array.isArray(exclude) ? exclude.includes(soldier) : soldier === exclude)) continue;
     // Bounding sphere first.
     _p.copy(soldier.position); _p.y += 0.95; _p.sub(origin);
     const along = _p.dot(direction);
     if (along < -1.4 || along - 1.4 > best || _p.lengthSq() - along * along > 1.96) continue;
     const { position } = soldier.rig.skeleton, { hipYaw } = soldier.rig;
-    _o.copy(origin).sub(soldier.position).applyAxisAngle(Y, -hipYaw); _d.copy(direction).applyAxisAngle(Y, -hipYaw);
+    // Work in skeleton space, including the heavy's uniform size change. Keep t in world metres.
+    _o.copy(origin).sub(soldier.position).applyAxisAngle(Y, -hipYaw).divideScalar(soldier.scale);
+    _d.copy(direction).applyAxisAngle(Y, -hipYaw);
     for (const part of CAPSULES) {
       const [name, from, to, radius, extra] = part;
       _a.copy(position[from]); _b.copy(position[to]);
       if (name === 'head') { _b.set(0, 0.115, -0.03).applyQuaternion(soldier.rig.skeleton.rotation[B.HEAD]).add(_a); _a.lerp(_b, 0.75); }
       if (extra) _b.addScaledVector(_p.subVectors(_b, _a), extra);
-      const t = rayCapsule(_o, _d, _a, _b, radius);
+      const t = rayCapsule(_o, _d, _a, _b, radius) * soldier.scale;
       if (t < best) { best = t; target = soldier; bone = name; hitA.copy(_a); hitB.copy(_b); }
     }
   }
@@ -63,7 +68,7 @@ export function raycastSoldiers(soldiers, origin, direction, maxDistance) {
   const hit = ring[next]; next = (next + 1) % ring.length;
   hit.distance = best; hit.ref = target; hit.bone = bone; hit.direction.copy(direction);
   hit.point.copy(origin).addScaledVector(direction, best);
-  _p.copy(hit.point).sub(target.position).applyAxisAngle(Y, -target.rig.hipYaw);
+  _p.copy(hit.point).sub(target.position).applyAxisAngle(Y, -target.rig.hipYaw).divideScalar(target.scale);
   _ab.subVectors(hitB, hitA);
   const s = Math.max(0, Math.min(1, _n.subVectors(_p, hitA).dot(_ab) / Math.max(_ab.lengthSq(), 1e-9)));
   hit.normal.copy(_p).sub(hitA).addScaledVector(_ab, -s).normalize().applyAxisAngle(Y, target.rig.hipYaw);

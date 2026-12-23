@@ -121,7 +121,10 @@
 .prompt .bar.on { opacity: 1; }
 .key { display: inline-flex; min-width: 1.75rem; height: 1.75rem; padding: 0 .45rem; align-items: center; justify-content: center; font: 600 1.05rem/1 'Barlow C'; color: rgb(var(--ink)); background: rgb(var(--paper)); text-shadow: none; }
 
-.pops { text-shadow: 0 0 .12rem rgb(0 0 0 / .85), 0 .05rem .6rem rgb(0 0 0 / .75); position: absolute; left: 4.6rem; top: -5.4rem; width: 24rem; }
+.pops { text-shadow: 0 0 .14rem #000, 0 .05rem .6rem #000; position: absolute; left: 6rem; top: -5.4rem; width: 24rem; transition: transform .12s ease-out; }
+/* Keep the sight picture clear, including the larger magnified optic. */
+.aiming .pops { transform: translateX(calc(min(26vh, 27vw) - 6rem)); }
+.aiming .hint, .aiming .prompt { translate: 0 9vh; }
 .pops .sum { font: 700 2.3rem/1 'Barlow C'; color: rgb(var(--signal)); opacity: 0; transform-origin: 0 50%; }
 .pops .why { position: relative; margin-top: .2rem; height: 6rem; }
 .pops .why span { position: absolute; left: 0; top: 0; font: 600 1.2rem/1.3 'Barlow C'; white-space: nowrap; opacity: 0; }
@@ -132,7 +135,9 @@
 .feed .entry .gun { width: 3.6rem; height: 1.1rem; background: rgb(var(--paper)); -webkit-mask: var(--gun) center / contain no-repeat; mask: var(--gun) center / contain no-repeat; }
 .feed .entry svg { width: 1.05rem; height: 1.05rem; }
 
-.banner { position: absolute; left: 50%; top: 15%; width: 60rem; margin-left: -30rem; text-align: center; opacity: 0; }
+.banner { position: absolute; left: 50%; top: 12%; width: 60rem; margin-left: -30rem; text-align: center; opacity: 0; text-shadow: 0 .08rem .18rem #000, 0 0 .9rem #000; }
+.banner::before { content: ''; position: absolute; inset: -1rem 0; z-index: -1; background: radial-gradient(ellipse closest-side, rgb(5 9 13 / .56), transparent); }
+.aiming .banner .small { visibility: hidden; }
 .banner .big { overflow: hidden; }
 .banner .big span { display: inline-block; font: 700 3.5rem/1.22 'Barlow C'; }
 .banner .small { font: 500 1.4rem/1.4 'Barlow S'; color: rgb(var(--paper) / .92); }
@@ -186,6 +191,15 @@
 .title .shade { background: linear-gradient(90deg, rgb(5 8 10 / .86) 0, rgb(5 8 10 / .62) 26%, rgb(5 8 10 / .12) 58%, transparent 76%), linear-gradient(0deg, rgb(5 8 10 / .7), transparent 26%); }
 .title .left { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
 .title .menu { margin: 3.4rem 0 0 -1.1rem; }
+.title .val .chev { pointer-events: auto; }
+@media (max-height: 630px) {
+  .title .left { font-size: min(1rem, 1.85vh); }
+  .title .left .wordmark { font-size: 10em; }
+  .title .left .place { font-size: 1.4em; margin-top: 1em; }
+  .title .left .menu { margin-top: 2em; }
+  .title .left .item { height: 1.85em; font-size: 1.72em; }
+  .title .left .deploy { font-size: 2.3em; }
+}
 .title .deploy { height: 4.3rem; font-size: 2.5rem; font-weight: 700; color: rgb(var(--paper)); }
 .title .deploy:focus { color: rgb(var(--ink)); }
 .title .place { font: 500 1.4rem/1.4 'Barlow S'; color: rgb(var(--paper) / .86); margin-top: 1.4rem; max-width: 30rem; }

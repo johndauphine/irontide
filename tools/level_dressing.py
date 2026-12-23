@@ -267,13 +267,22 @@ def _ground_decals(lay: Layout, ground, decal) -> None:
     for name, x, y, z, normal, w, h in (("spray0", -18.03, 1.7, 7.6, (-1, 0, 0), 2.4, 1.2), ("spray1", -26.97, 1.6, 6.0, (1, 0, 0), 2.0, 1.0), ("spray2", 33.97, 1.8, -5.0, (-1, 0, 0), 2.6, 1.3), ("spray3", -30.0, 1.6, 7.03, (0, 0, 1), 2.4, 1.2), ("spray0", 21.2, 1.7, -34.97, (0, 0, 1), 2.6, 1.3), ("spray2", -12.6, 1.6, -34.97, (0, 0, 1), 2.4, 1.2), ("spray1", 1.0, 1.5, 32.0, (0, 0, -1), .1, .1)): decal(name, x, y, z, normal, w, h, RNG.normal(0, 2))
     for name, x, y, z, normal, s in (("warn1", -26.9, 2.2, 4.8, (1, 0, 0), .34), ("warn3", -6.4, 2.6, 10.03, (0, 0, 1), .55), ("warn0", 18.6, 2.6, 10.03, (0, 0, 1), .55), ("warn1", 33.95, 2.0, 1.1, (-1, 0, 0), .34), ("round", -18.04, 2.3, 3.3, (-1, 0, 0), .55), ("warn2", 24.04, 2.4, 3.4, (1, 0, 0), .4), ("round", 11.4, 2.3, -14.06, (0, 0, -1), .55)): decal(name, x, y, z, normal, s, s)
     for i, (x, z, normal) in enumerate(((-16.4, -14.03, (0, 0, -1)), (-15.7, -14.03, (0, 0, -1)), (3.1, -14.03, (0, 0, -1)), (3.8, -14.03, (0, 0, -1)), (4.5, -14.03, (0, 0, -1)), (-18.03, -9.6, (-1, 0, 0)), (-18.03, -10.3, (-1, 0, 0)), (34 - .03, -12.6, (-1, 0, 0)))): decal(f"poster{i % 6}", x, 1.7, z, normal, .56, .84, RNG.normal(0, 2.5))
-    for name, x, y, z, normal, w in (("mural0", 8.5, 1.72, -14.05, (0, 0, -1), 4.0), ("mural1", -8.0, 1.75, -14.05, (0, 0, -1), 2.7), ("mural2", -44.95, 1.75, 12.5, (1, 0, 0), 4.4), ("mural1", 34 - .04, 3.6, 7.6, (-1, 0, 0), 3.4), ("mural2", 12.6, .5, 12.64, (0, 0, 1), 3.0), ("mural0", -9.98, 7.4, -28.0, (1, 0, 0), 4.4), ("mural0", 15 - .02, 7.4, -28.0, (-1, 0, 0), 4.4)): decal(name, x, y, z, normal, w, w * .3, 0, (.86, .84, .76))
+    for name, x, y, z, normal, w in (("mural0", 19.5, 1.83, -14.05, (0, 0, -1), 2.66), ("mural1", -8.0, 1.75, -14.05, (0, 0, -1), 2.7), ("mural2", -44.95, 1.75, 12.5, (1, 0, 0), 4.4), ("mural1", 34 - .04, 3.6, 7.6, (-1, 0, 0), 3.4), ("mural2", 12.6, .5, 12.64, (0, 0, 1), 3.0), ("mural0", -9.98, 7.4, -28.0, (1, 0, 0), 4.4), ("mural0", 15 - .02, 7.4, -28.0, (-1, 0, 0), 4.4)): decal(name, x, y, z, normal, w, w * .3, 0, (.86, .84, .76))
     # Shipping marks.
     for c in lay.containers:
         length = 6.06 if c.size == 20 else 12.19; a = math.radians(c.yaw); tint = (.86, .85, .80) if c.color not in ("white", "yellow") else (.12, .13, .15)
         for s in (1, -1):
             n = (s * math.sin(a), 0, s * math.cos(a)); right = (s * math.cos(a), 0, -s * math.sin(a)); at = lambda u, v, off=1.232: (c.x + n[0] * off + right[0] * u, c.y + v, c.z + n[2] * off + right[2] * u)
-            decal(f"code{c.size // 40 + (c.color == 'rust')}", *at(length / 2 - 1.0, 2.2), n, 1.25, .47, 0, tint); decal(("brand0", "brand1", "brand2")[len(c.color) % 3], *at(-length * .08, 1.55), n, min(4.4, length * .55), min(1.1, length * .137), 0, tint)
+            decal(f"code{c.size // 40 + (c.color == 'rust')}", *at(length / 2 - 1.0, 2.2), n, 1.25, .47, 0, tint)
+            # Both sides belong to the same shipping line. Age, size and position
+            # vary independently of paint colour without advancing the scatter RNG.
+            ticket = (round(c.x * 2) * 17 + round(c.z * 2) * 11 + round(c.y / 2.59) * 13) % 19
+            scale = (.44, 1, .73, .91, .68, .94, .52)[ticket % 7]
+            offset = (.95 - scale) * length * .47 * (1 if ticket % 2 else -1)
+            mark = at(-length * .08 + offset, 1.55 + .2 * (1 - scale))
+            opacity = (0, .46, .87, .13, .74, .04, .85, .54, .06, .69, .33, .06, .74, .92, .03, .08, .72, .57, .97)[ticket]
+            carrier = (round(c.x * 2) + round(c.z * 2) + round(c.y / 2.59)) % 3
+            decal(f"brand{carrier}", *mark, n, min(4.4, length * .55) * scale, min(1.1, length * .137) * scale, 0, tint, opacity)
             if not c.far: decal(leaks[int(RNG.integers(0, 4))], *at(0, 2.5 - .45), n, length * .9, .9, 0, (1.4, .9, .6), .6); decal("moss1", *at(0, .4), n, length * .95, .55, 0, (1.2, 1, .8), .7)
         e = (math.cos(a), 0, -math.sin(a))
         if not c.open and not c.far: decal("code0", c.x + e[0] * (length / 2 + .02) - e[2] * -.55, c.y + 2.2, c.z + e[2] * (length / 2 + .02) - e[0] * .55, e, .9, .34, 0, tint); decal("weights", c.x + e[0] * (length / 2 + .02) - e[2] * -.55, c.y + 1.55, c.z + e[2] * (length / 2 + .02) - e[0] * .55, e, .8, .5, 0, tint)

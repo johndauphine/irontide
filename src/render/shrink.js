@@ -15,20 +15,25 @@ const LIMIT = 1024;
  */
 export async function shrinkTextures(renderer, { scene, viewScene }, preset) {
   if (preset === 'ultra') return 0;
-  const found = new Map(), keep = new Set();
+  const found = new Map();
   for (const root of [scene, viewScene]) root.traverse((object) => {
     for (const material of [object.material].flat()) if (material) for (const [name, texture] of Object.entries(material)) {
       if (!texture?.isTexture || texture.isRenderTargetTexture || texture.isDepthTexture || texture.isCompressedTexture || texture.isDataTexture) continue;
       // An ImageBitmap ignores flipY, so only textures that do not need it can be replaced.
-      if (texture.flipY || !(texture.image?.width > LIMIT) || renderer.properties.get(texture).__webglTexture) continue;
-      if (root === viewScene && name === 'map' && preset === 'high') keep.add(texture.source);
-      found.set(texture.source, [...(found.get(texture.source) ?? []), texture]);
+      if (texture.flipY || !texture.image?.width || renderer.properties.get(texture).__webglTexture) continue;
+      const hero = root === viewScene && name === 'map' && preset === 'high';
+      const limit = Math.min(hero ? Infinity : LIMIT, texture.userData.maxSize ?? Infinity);
+      const entry = found.get(texture.source) ?? { limit: 0, textures: new Set() };
+      // Clones sharing a source must keep the largest size requested by any of its users.
+      entry.limit = Math.max(entry.limit, limit);
+      entry.textures.add(texture);
+      found.set(texture.source, entry);
     }
   });
   let count = 0;
-  await Promise.all([...found].map(async ([source, textures]) => {
-    if (keep.has(source)) return;
-    const { width, height } = source.data, scale = LIMIT / Math.max(width, height);
+  await Promise.all([...found].map(async ([source, { limit, textures }]) => {
+    const { width, height } = source.data, scale = limit / Math.max(width, height);
+    if (scale >= 1) return;
     source.data = await createImageBitmap(source.data, { resizeWidth: Math.round(width * scale), resizeHeight: Math.round(height * scale), resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     for (const texture of textures) texture.needsUpdate = true;
     count += 1;

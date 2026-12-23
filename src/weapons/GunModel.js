@@ -23,6 +23,13 @@ if ( tunnelOpen > 0.5 && vViewPosition.z > tunnelWindow.w && distance( vViewPosi
 export async function loadMaterial(assets, stem, options = {}) {
   const load = (suffix, srgb = false) => assets.texture(`${ROOT}${stem}_${suffix}.webp`, { srgb, flipY: false, repeat: true });
   const [map, normalMap, orm] = await Promise.all([load('color', true), load('normal'), load('orm')]);
+  // The optic housings sit out of focus when magnified. Their glass and aiming
+  // marks are procedural, so shrinking the painted housing keeps the sight crisp.
+  if (stem === 'red_dot' || stem === 'scope') map.userData.maxSize = 1024;
+  // These small, moving props only fill a fraction of the frame during a reload.
+  if (stem === 'polymag' || stem.endsWith('_mag') || stem === 'frag') {
+    normalMap.userData.maxSize = orm.userData.maxSize = 512;
+  }
   const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, aoMap: orm, metalness: 1, roughness: 1, envMapIntensity: SILENT, ...options });
   material.name = stem;
   material.onBeforeCompile = (shader) => {
@@ -54,6 +61,7 @@ export class GunModel {
     this.parts = {};
     this.glass = null;
     this.surface = null;
+    this.textures = new Set();
   }
 
   async load(assets) {
@@ -84,6 +92,10 @@ export class GunModel {
       holder.add(this.glass.group);
     }
     for (const [name, part] of Object.entries(this.parts)) if (name !== 'optic') dress(part);
+    this.group.traverse((node) => {
+      if (!node.isMesh) return;
+      for (const value of Object.values(node.material)) if (value?.isTexture) this.textures.add(value);
+    });
     this.surface = new GunSurface(this);
     return this;
   }

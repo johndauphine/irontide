@@ -11,7 +11,7 @@
  * Things that other areas should know:
  * - `particleDepth` holds the depth of the opaque world, same size as the picture. It is filled just
  *   before the first transparent object is drawn. Sample it at gl_FragCoord.xy / textureSize(). Linear
- *   depth = near * far / (far - d * (far - near)) with the values of `ctx.camera`.
+ *   depth = near * far / (far - d * (far - near)) after remapping [VIEW_DEPTH_RANGE, 1] to [0, 1].
  * - Additive materials must set `fog: false`, or the haze is added on top of the picture.
  */
 import * as THREE from 'three';
@@ -20,6 +20,7 @@ import { SUN_DIRECTION } from '../shared/constants.js';
 import { installChunks, shared } from './chunks.js';
 import { FOG, SKY_RADIANCE, SUN_GAIN, SUN_INTENSITY, SUN_TINT, VIEW_DEPTH_RANGE } from './lighting.js';
 import { LightPool } from './lights.js';
+import { FixtureField } from './FixtureField.js';
 import { PostChain } from './post.js';
 import { PresetChooser } from './preset.js';
 import { ProbeGrid } from './probes.js';
@@ -68,8 +69,9 @@ export default class RenderSystem {
 
     this.shadows = new SunShadows(this.toSun);
     this.probes = new ProbeGrid();
+    this.fixtures = new FixtureField();
     // Must happen before any material compiles.
-    installChunks({ ...this.shadows.textures, probes: this.probes.texture });
+    installChunks({ ...this.shadows.textures, probes: this.probes.texture, fixtures: this.fixtures.texture });
 
     this.sky = new Sky();
     await this.sky.load(assets, this.toSun);
@@ -94,11 +96,14 @@ export default class RenderSystem {
     this.chooser = new PresetChooser(this.ctx);
     if (this.ctx.params.has('stats')) this.panel = new StatsPanel(this);
     this.timings = new Timings(renderer, this.ctx.params.has('profile'));
+    this.#lighting();
     this.applySettings();
     this.resize();
 
     events.on('settings:changed', ({ key }) => {
-      if (key === 'quality') this.useQuality(); else this.applySettings();
+      if (key === 'lighting') this.#lighting();
+      else if (key === 'quality') this.useQuality();
+      else this.applySettings();
     });
     events.on('engine:ready', () => { if (this.ctx.params.has('bench')) { this.bench = new Bench(this); this.bench.start(); } });
     addEventListener('resize', () => { this.sizeDirty = true; });
@@ -109,6 +114,27 @@ export default class RenderSystem {
     const light = new THREE.DirectionalLight(new THREE.Color(...SUN_TINT), SUN_INTENSITY * SUN_GAIN);
     light.castShadow = false;
     return light;
+  }
+
+  /** Change the sun, sky and exposure together. Both lighting setups share the daytime bounce bake. */
+  #lighting() {
+    const dusk = this.ctx.settings.get('lighting') === 'dusk';
+    this.sky.setDusk(dusk);
+    this.toSun.fromArray(SUN_DIRECTION);
+    if (dusk) this.toSun.y = 0.15;
+    this.toSun.normalize();
+    this.sun.position.copy(this.toSun).multiplyScalar(80);
+    this.sun.color.setRGB(...(dusk ? [1, 0.48, 0.24] : SUN_TINT));
+    this.sun.intensity = dusk ? 1.85 : SUN_INTENSITY * SUN_GAIN;
+    this.lighting.skyRadiance = dusk ? SKY_RADIANCE * 0.29 : SKY_RADIANCE;
+    this.lighting.sunIntensity = dusk ? this.sun.intensity : SUN_INTENSITY;
+    this.viewSun.color.copy(this.sun.color);
+    this.viewSun.intensity = this.sun.intensity;
+    const { r, g, b } = this.sun.color;
+    this.post.composite.u.sunColor.value.set(r, g, b).multiplyScalar(this.sun.intensity * 0.10);
+    this.post.exposureKey = dusk ? 0.64 : 1;
+    this.post.snap = 3;
+    if (this.prepared) this.needsLevel = 'shadows';
   }
 
   /** An empty object that sorts first among the transparent ones. It copies the depth when its turn comes. */
@@ -199,6 +225,7 @@ export default class RenderSystem {
 
   #restore() {
     log.info('graphics context restored');
+    this.ctx.world?.art?.reflections?.invalidate();
     this.post.makeDirt(); this.post.snap = 3;
     this.ctx.scene.environment = this.ctx.viewScene.environment = this.sky.environment(this.renderer);
     this.needsLevel = 'all';
@@ -228,7 +255,7 @@ export default class RenderSystem {
     shadows.dirty = true;
     shadows.updateStatic(renderer, scene, camera);
     yield 0;
-    if (probes) yield* this.probes.build(renderer, scene, camera, shadows.bounds, this.toSun);
+    if (probes) yield* this.probes.build(renderer, scene, camera, shadows.bounds, new THREE.Vector3(...SUN_DIRECTION).normalize());
   }
 
   /** The same work in a single frame, after a lost graphics context or a change of preset. */
@@ -266,6 +293,8 @@ export default class RenderSystem {
     });
     const target = (t) => { const texel = t.texture.type === THREE.HalfFloatType ? 8 : t.texture.format === THREE.RedFormat ? 1 : 4; const depth = t.depthTexture ? (t.depthTexture.type === THREE.UnsignedShortType ? 2 : 4) : 0; sizes.targets += t.width * t.height * (texel + depth); };
     [...this.post.targets, this.shadows.staticTarget, this.shadows.movingTarget].forEach(target);
+    const mirror = this.ctx.world?.art?.reflections?.target;
+    if (mirror) sizes.targets += mirror.width * mirror.height * 8;
     const mb = Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, Math.round(v / 1048576)]));
     return { ...mb, total: mb.level + mb.other + mb.targets };
   }
@@ -309,10 +338,12 @@ export default class RenderSystem {
     this.shadowCalls = renderer.info.render.calls;
 
     const gl = renderer.getContext();
+    this.shadows.select('world');
+    this.ctx.world?.art?.reflections?.update(this);
+    this.timings.mark('reflections');
     renderer.setRenderTarget(post.scene);
     renderer.clear(false, true, false); // The sky covers every pixel, so only depth needs clearing.
     gl.depthRange(VIEW_DEPTH_RANGE, 1);
-    this.shadows.select('world');
     renderer.render(scene, camera);
     this.timings.mark('world');
     if (!this.ctx.freeCamera?.hideViewmodel) {

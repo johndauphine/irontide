@@ -53,10 +53,14 @@ export class Squad {
 
   // ---------------------------------------------------------------- tokens
 
+  /** Peeking should not monopolise a slot while someone is still raising a weapon. */
+  canShoot(brain, distance) {
+    return this.shooters.has(brain) || this.shooters.size < this.maxShooters + (distance < 7 ? 1 : 0);
+  }
+
   /** Ask to shoot. One more may when he is close to the player. */
   mayShoot(brain, distance) {
-    if (this.shooters.has(brain)) return true;
-    if (this.shooters.size >= this.maxShooters + (distance < 7 ? 1 : 0)) return false;
+    if (!this.canShoot(brain, distance)) return false;
     this.shooters.add(brain);
     return true;
   }
