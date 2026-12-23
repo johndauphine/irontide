@@ -295,7 +295,7 @@ class GloveDesign:
         fabric = soft * (1 - palm) * (1 - strap)
         leather = soft * palm * (1 - strap)
         web = np.sin(ring * tau / 0.0012) * 0.5 + np.sin(p[..., 1] * tau / 0.0016) * 0.5
-        h += fabric * (weave * 0.000055 + grain * 0.00003) - leather * tx.smooth(0.12, 0.0, pebble) * 0.00006 + strap * web * 0.00006
+        h += fabric * (grain * 0.00002) - leather * tx.smooth(0.12, 0.0, pebble) * 0.00006 + strap * web * 0.00006
         # Grip print on the palm and fingertips: small raised hexagon-like dots.
         dots = np.sin(p[..., 1] * tau / 0.0030) * np.sin(p[..., 2] * tau / 0.0030)
         grip_zone = leather * tx.smooth(-0.55, -0.8, s) * tx.smooth(0.034, 0.028, p[..., 1])
@@ -316,29 +316,31 @@ class GloveDesign:
 
         base = tx.fbm(p, 45, 4)
         fine = tx.fbm(p, 420, 3)
-        cloth = tx.mix(np.array([0.050, 0.052, 0.050]), np.array([0.078, 0.078, 0.072]), np.clip(0.5 + weave * 0.35 + base * 0.6, 0, 1))
-        hide = tx.mix(np.array([0.205, 0.140, 0.082]), np.array([0.315, 0.225, 0.138]), np.clip(0.5 + base * 0.7 + fine * 0.35, 0, 1))
-        rubber = np.array([0.026, 0.027, 0.028]) * (1 + 0.25 * fine[..., None])
+        cloth = tx.mix(np.array([0.082, 0.063, 0.040]), np.array([0.126, 0.099, 0.065]), np.clip(0.5 + base * 0.7 + fine * 0.3, 0, 1))
+        hide = tx.mix(np.array([0.034, 0.032, 0.030]), np.array([0.062, 0.057, 0.050]), np.clip(0.5 + base * 0.7 + fine * 0.35, 0, 1))
+        rubber = np.array([0.019, 0.0195, 0.020]) * (1 + 0.25 * fine[..., None])
         band = np.array([0.036, 0.037, 0.036]) * (1 + 0.3 * web[..., None])
         colour = tx.mix(cloth, hide, palm)
         colour = tx.mix(colour, band, strap)
         colour = tx.mix(colour, np.array([0.055, 0.052, 0.046]) * np.ones_like(cloth), hem)
         colour = tx.mix(colour, rubber, moulded)
         colour = tx.mix(colour, hide * 0.55, dot_mask)
-        colour = tx.mix(colour, np.array([0.30, 0.255, 0.18]) * (0.8 + 0.4 * dash[..., None]), threads)
+        colour = tx.mix(colour, np.array([0.150, 0.125, 0.088]) * (0.8 + 0.4 * dash[..., None]), threads)
         # Wear: dust in the hollows, polished leather where the glove touches the gun, scuffed plate edges.
         cavity = height_cavity(h, 6 / 1000 / metres) + 0.6 * height_cavity(h, 1.4 / 1000 / metres)
         colour = colour * np.clip(1 - 900 * np.maximum(-cavity, 0) * 0.55, 0.42, 1)[..., None]
-        scuff = moulded * tx.smooth(0.00012, 0.0004, cavity) * tx.smooth(-0.1, 0.5, fine + base * 0.5)
-        colour = tx.mix(colour, np.array([0.13, 0.125, 0.115]) * np.ones_like(cloth), scuff * 0.7)
+        scuff = moulded * 0.6 * tx.smooth(0.00025, 0.0006, cavity) * tx.smooth(-0.1, 0.5, fine + base * 0.5)
+        colour = tx.mix(colour, np.array([0.075, 0.073, 0.068]) * np.ones_like(cloth), scuff * 0.7)
         dirt = tx.smooth(0.05, 0.6, tx.fbm(p, 70, 4) + 0.2 * fine) * (0.25 + 0.2 * palm)
-        colour = tx.mix(colour, np.array([0.17, 0.135, 0.095]) * np.ones_like(cloth), dirt * (1 - 0.45 * moulded))
+        colour = tx.mix(colour, np.array([0.120, 0.098, 0.070]) * np.ones_like(cloth), dirt * (1 - 0.85 * moulded) * 0.55)
         rough = 0.93 * np.ones_like(h)
         rough = tx.mix(rough, 0.66 + 0.14 * fine, palm * (1 - strap))
         rough = tx.mix(rough, 0.50 + 0.12 * fine + 0.1 * base, moulded)
         rough = np.clip(rough + dirt * 0.18 - scuff * 0.05, 0.3, 1)
         occlusion = np.clip(1 - 1000 * np.maximum(-cavity, 0) * 0.8 - line * open_area * 0.35, 0.25, 1)
-        return h, colour, rough, occlusion
+        # Which grain the game lays over the surface: 0 leather, 0.5 knit, 1 none (rubber, webbing).
+        kind = np.clip(tx.mix(0.5 * fabric, 1.0, np.clip(moulded + strap + hem, 0, 1)), 0, 1)
+        return h, colour, rough, occlusion, kind
 
 
 def height_cavity(h, sigma):
@@ -352,7 +354,11 @@ def sleeve_mesh(path: Path):
     grid = np.load(path)  # rows (along) x columns (around) x 3, Blender z is the arm axis
     rows, columns, _ = grid.shape
     p = np.stack([grid[..., 0] + AXIS[0], grid[..., 2], -grid[..., 1] + AXIS[2]], -1)
-    return p[:, ::-1] if False else p
+    # The simulated sleeve is roomy. Taken in, it leaves the hand in view when the arm reaches forward.
+    centre = np.array([AXIS[0], 0, AXIS[2]])
+    offset = (p - centre) * np.array([1, 0, 1])
+    slim = np.interp(p[..., 1], [0.05, 0.12, 0.30, 0.45], [0.80, 0.80, 0.86, 0.95])[..., None]
+    return p - offset * (1 - slim)
 
 
 def paint_sleeve(p):
@@ -371,9 +377,7 @@ def paint_sleeve(p):
     ring = np.stack([s, 0.0637 * np.cos(a / 0.0637), 0.0637 * np.sin(a / 0.0637)], -1)  # Periodic noise domain.
     tau = 2 * np.pi
     h = np.zeros_like(s)
-    warp = np.sin(a * tau / (0.40 / 640))
-    weft = np.sin(s * tau / 0.00072)
-    h += 0.00004 * (warp * weft)
+    # The weave itself is finer than a texel. The game lays it over the surface as a tile, see src/weapons/detail.js.
     pitch_a, pitch_s = 0.40 / 72, 0.0055
     da = np.abs((a / pitch_a) % 1 - 0.5) * pitch_a
     ds = np.abs((s / pitch_s) % 1 - 0.5) * pitch_s
@@ -405,12 +409,12 @@ def paint_sleeve(p):
     colour = tx.mix(base, np.array([0.083, 0.088, 0.053]), tx.smooth(0.05, 0.075, one))
     colour = tx.mix(colour, np.array([0.187, 0.158, 0.103]), tx.smooth(0.16, 0.185, two))
     colour = tx.mix(colour, np.array([0.050, 0.046, 0.032]), tx.smooth(0.24, 0.26, three))
-    threadwise = 1 + 0.10 * warp * weft + 0.07 * tx.noise(flat * np.array([1, 0.05, 1]), 1400) + 0.07 * tx.noise(flat * np.array([0.05, 1, 1]), 1400)
+    threadwise = 1 + 0.03 * tx.noise(flat * np.array([1, 0.05, 1]), 1000) + 0.03 * tx.noise(flat * np.array([0.05, 1, 1]), 1000)
     colour = colour * (threadwise * (1 - 0.10 * rip))[..., None]
     colour = tx.mix(colour, np.array([0.115, 0.105, 0.072]) * np.ones_like(colour), thread)
     cavity = height_cavity(h, 9)
     wear = tx.smooth(0.0002, 0.0007, cavity) * 0.35
-    colour = tx.mix(colour, np.array([0.21, 0.19, 0.145]) * np.ones_like(colour), wear)
+    colour = tx.mix(colour, np.array([0.15, 0.135, 0.10]) * np.ones_like(colour), wear)
     colour = colour * np.clip(1 + cavity * 650, 0.5, 1.0)[..., None]
     dust = tx.smooth(0.1, 0.6, tx.fbm(ring, 26, 4)) * 0.28
     colour = tx.mix(colour, np.array([0.20, 0.165, 0.12]) * np.ones_like(colour), dust)
@@ -511,11 +515,11 @@ def main() -> int:
         LOG.info("glove: %.3f mm per texel, %.0f%% of the map used", metres * 1000, mask.mean() * 100)
         fields = {k: tx.fill(v, mask) for k, v in fields.items()}
         fields["n"] /= np.maximum(np.linalg.norm(fields["n"], axis=-1, keepdims=True), 1e-6)
-        height, colour, rough, occlusion = design.paint(fields["p"], fields["n"], fields["w"], metres)
+        height, colour, rough, occlusion, kind = design.paint(fields["p"], fields["n"], fields["w"], metres)
         detail = tx.fill(height - fields["lift"], mask)
         tx.save_webp(args.out / "glove_normal.webp", tx.normal_map(detail, metres), 92)
         tx.save_webp(args.out / "glove_color.webp", tx.to_srgb(tx.fill(colour, mask)), 88)
-        tx.save_webp(args.out / "glove_orm.webp", tx.fill(np.stack([occlusion, rough, np.zeros_like(rough)], -1), mask), 86)
+        tx.save_webp(args.out / "glove_orm.webp", tx.fill(np.stack([occlusion, rough, kind], -1), mask), 88)
 
     # Bones: upper arm, forearm, a twist bone at the wrist that takes half of the hand's roll, then the hand itself.
     def frame(origin, basis=np.eye(3)):
@@ -620,7 +624,7 @@ def main() -> int:
         colour = colour * (0.55 + 0.45 * occlusion[..., None])
         tx.save_webp(args.out / "sleeve_normal.webp", tangent * 0.5 + 0.5, 90)
         tx.save_webp(args.out / "sleeve_color.webp", tx.to_srgb(colour), 86)
-        tx.save_webp(args.out / "sleeve_orm.webp", np.stack([occlusion, rough, np.zeros_like(rough)], -1), 80)
+        tx.save_webp(args.out / "sleeve_orm.webp", np.stack([occlusion, rough, np.full_like(rough, 0.5)], -1), 80)
 
     write_glb(args.out / "arm.glb", [
         ("glove", shaped[vertex], shaped_normal[vertex], uvs, joints[vertex], values[vertex], tris),

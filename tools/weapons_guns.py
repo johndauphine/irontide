@@ -26,7 +26,7 @@ from weapons_glb import write_static_glb  # noqa: E402
 
 LOG = logging.getLogger("weapons_guns")
 SIZE = 2048
-BLACK, EARTH, DARK_STEEL, POLYMER, OLIVE = ([0.024, 0.0245, 0.026], [0.205, 0.150, 0.094], [0.050, 0.050, 0.051], [0.021, 0.0212, 0.022], [0.082, 0.086, 0.047])
+BLACK, POLYMER, OLIVE = ([0.0140, 0.0143, 0.0150], [0.0150, 0.0152, 0.0158], [0.058, 0.062, 0.034])
 
 
 class Glb:
@@ -85,39 +85,30 @@ def between(v, lo, hi, soft=0.0015):
     return tx.smooth(lo - soft, lo + soft, v) * tx.smooth(hi + soft, hi - soft, v)
 
 
-def carbine_finish(name, p, n, luma, colour):
-    x, y, z = p[..., 0], p[..., 1], p[..., 2]
-    guard = between(z, -0.3560, -0.2010)
-    stock = tx.smooth(0.0920, 0.0925, z)
-    grip = tx.smooth(-0.022, -0.026, y - (z + 0.02) * 0.32) * tx.smooth(-0.0320, -0.0300, z) * tx.smooth(0.090, 0.088, z)
-    steel = tx.smooth(-0.359, -0.361, z) + between(z, 0.044, 0.092)
-    return [(np.ones_like(x), BLACK, 0.44, 0.40, 1.0), (np.clip(steel, 0, 1), DARK_STEEL, 0.42, 0.75, 0.8), (np.clip(guard + stock + grip, 0, 1), EARTH, 0.68, 0.0, 1.0)]
-
-
 def smg_finish(name, p, n, luma, colour):
     x, y, z = p[..., 0], p[..., 1], p[..., 2]
     if name == "mag":
-        return [(np.ones_like(x), [0.034, 0.034, 0.036], 0.40, 0.6, 1.0)]
+        return [(np.ones_like(x), [0.024, 0.024, 0.026], 0.50, 0.5, 0.8)]
     marks = tx.smooth(0.10, 0.25, colour[..., 0] - colour[..., 1])
     guard = between(z, -0.335, -0.166) * tx.smooth(0.0985, 0.0965, y)
     stock = tx.smooth(0.070, 0.072, z)
     lower = tx.smooth(0.047, 0.045, y) * tx.smooth(-0.092, -0.090, z)
     polymer = np.clip(guard + stock + lower, 0, 1)
-    return [(np.ones_like(x), BLACK, 0.43, 0.45, 0.8), (polymer, POLYMER, 0.62, 0.0, 0.7), (marks, [0.42, 0.03, 0.02], 0.6, 0.0, 0.2)]
+    return [(np.ones_like(x), BLACK, 0.56, 0.32, 0.7), (polymer, POLYMER, 0.66, 0.0, 0.6), (marks, [0.42, 0.03, 0.02], 0.6, 0.0, 0.2)]
 
 
 def shotgun_finish(name, p, n, luma, colour):
     y, z = p[..., 1], p[..., 2]
     polymer = np.clip(between(z, -0.447, -0.258) * tx.smooth(0.0440, 0.0425, y) + tx.smooth(0.0495, 0.0510, z), 0, 1)
     bead = tx.smooth(0.10, 0.25, colour[..., 0] - colour[..., 1])
-    return [(np.ones_like(y), [0.026, 0.0262, 0.028], 0.37, 0.55, 0.8), (polymer, POLYMER, 0.64, 0.0, 0.8), (bead, [0.45, 0.04, 0.02], 0.5, 0.0, 0.2)]
+    return [(np.ones_like(y), [0.0150, 0.0153, 0.0165], 0.52, 0.35, 0.7), (polymer, POLYMER, 0.68, 0.0, 0.7), (bead, [0.45, 0.04, 0.02], 0.5, 0.0, 0.2)]
 
 
 def marksman_finish(name, p, n, luma, colour):
     if name == "mag":
-        return [(np.ones_like(luma), BLACK, 0.46, 0.45, 0.8)]
+        return [(np.ones_like(luma), BLACK, 0.54, 0.32, 0.7)]
     green = tx.smooth(0.012, 0.035, colour[..., 1] - colour[..., 2])
-    return [(np.ones_like(luma), BLACK, 0.42, 0.50, 0.8), (green, OLIVE, 0.74, 0.0, 0.9)]
+    return [(np.ones_like(luma), BLACK, 0.54, 0.32, 0.7), (green, OLIVE, 0.74, 0.0, 0.9)]
 
 
 def frag_finish(name, p, n, luma, colour):
@@ -130,7 +121,6 @@ ANY = "*"  # Matches every node of a source file.
 
 GUNS = {
     "frag": Gun("frag_grenade.glb", {ANY: ("body", "")}, frag_finish),
-    "carbine": Gun("carbine.glb", {("body", "material"): ("body", "main"), ("bolt", "material"): ("bolt", "main")}, carbine_finish),
     "smg": Gun("smg.glb", {("body", "material"): ("body", "main"), ("bolt", "material"): ("bolt", "main"), ("magazine", "Maglow"): ("magazine", "mag")}, smg_finish,
                erase=[((-0.05, 0.062, -0.17), (0.05, 0.12, 0.02))]),
     "shotgun": Gun("pump_shotgun.glb", {("body", "R870"): ("body", "main"), ("shotgunpomp", "R870"): ("pump", "main")}, shotgun_finish,
@@ -184,7 +174,7 @@ def refinish(gun: Gun, name: str, maps, position, normal, uv):
         quiet = np.stack([ndimage.median_filter(bump[..., k], 25) for k in range(3)], -1)
         bump = tx.mix(bump, quiet, flatness)
 
-    base, fine, grain = tx.fbm(p, 55, 4), tx.fbm(p, 480, 3), tx.fbm(p, 2300, 2)
+    base, fine, grain = tx.fbm(p, 55, 4), tx.fbm(p, 480, 3), tx.fbm(p, 1500, 2)
     white = np.ones_like(p)
     out, rough, metal, polymer = white * 0.03, np.full(luma.shape, 0.5), np.zeros(luma.shape), np.zeros(luma.shape)
     for zone, tint, r, m, keep in gun.finish(name, p, n, luma, colour):
@@ -197,22 +187,23 @@ def refinish(gun: Gun, name: str, maps, position, normal, uv):
 
     occlusion = np.clip(masks[..., 0], 0, 1)
     edge = np.clip((1 - masks[..., 1]) * 2.0 - 0.30, 0, 1)
-    broken = tx.smooth(-0.30, 0.45, fine + base * 0.9)
+    edge = edge * tx.smooth(0.45, 0.8, occlusion)  # Nothing rubs inside a recess.
+    broken = tx.smooth(-0.30, 0.45, fine + base * 0.9) * tx.smooth(-0.55, 0.35, tx.fbm(p, 24, 2))
     bare = np.clip(edge * broken * 1.2, 0, 1) * (1 - polymer)
     scratch = tx.smooth(0.64, 0.72, np.abs(tx.noise(p * np.array([1.0, 1.0, 0.12]) + tx.noise(p, 26)[..., None] * 0.003, 700))) * tx.smooth(0.05, 0.5, base) * (1 - polymer)
-    bare = np.clip(bare + scratch * 0.45, 0, 1)
-    out = tx.mix(out, white * np.array([0.26, 0.25, 0.235]), bare * 0.8)
+    bare = np.clip(bare + scratch * 0.3, 0, 1)
+    out = tx.mix(out, white * np.array([0.20, 0.195, 0.185]), bare * 0.75)
     rough, metal = tx.mix(rough, 0.33, bare), tx.mix(metal, 1.0, bare)
     rub = edge * broken * polymer
-    out = tx.mix(out, out * 1.6 + 0.02, rub * 0.7)
+    out = tx.mix(out, out * 1.5 + 0.010, rub * 0.7)
     dust = tx.smooth(0.86, 0.35, occlusion) * tx.smooth(-0.5, 0.5, base + fine)
-    out = tx.mix(out, white * np.array([0.15, 0.122, 0.088]), dust * 0.30)
+    out = tx.mix(out, white * np.array([0.075, 0.064, 0.050]), dust * 0.25)
     rough = np.clip(rough + dust * 0.18 - tx.smooth(0.15, 0.5, tx.fbm(p, 120, 3)) * 0.07, 0.20, 1)
-    metal = np.clip(metal * (1 - dust * 0.5), 0, 1)
+    metal = np.clip(metal, 0, 1)
 
     # Fine bead-blast grain over the source normals.
     metres = 0.00025
-    detail = grain * (0.000010 + polymer * 0.000016)
+    detail = grain * (0.000003 + polymer * 0.000005)
     dy, dx = np.gradient(detail)
     tilt = bump * 2 - 1
     tilt[..., 0] -= dx / metres

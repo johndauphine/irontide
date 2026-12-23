@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 import level_dressing as dressing
+import level_ground
 import level_kit as kit
 
 LOG = logging.getLogger("level.export")
@@ -71,7 +72,7 @@ def export(art: dict) -> None:
     for name, lods in art["library"].items():
         size = kit.prop(name) if name not in dressing.OWN else None; item = kit.PROPS.get(name)
         low, high = (np.array(size["min"]), np.array(size["max"])) if size else (lambda c: (c.pos.min(0), c.pos.max(0)))(lods[0]["own"])
-        kinds[name] = dict(lods=[{k: batches[k].add(c) for k, c in lod.items()} for lod in lods], min=low.round(3).tolist(), max=high.round(3).tolist(), surface=item.surface if item else "wood", small=bool(item and item.small))
+        kinds[name] = dict(lods=[{k: batches[k].add(c) for k, c in lod.items()} for lod in lods], min=low.round(3).tolist(), max=high.round(3).tolist(), surface=item.surface if item else dressing.OWN_SURFACE.get(name, "wood"), small=bool(item and item.small))
     names = list(kinds); order = {n: i for i, n in enumerate(names)}
     rows = [[order[p["name"]], *[round(float(v), 3) for v in p["pos"]], *[round(float(v), 1) for v in p["rot"]], round(float(p["scale"]), 3), *[round(float(t), 2) for t in p["tint"]], 2 if p["explosive"] else 1 if p["dynamic"] else 0] for p in art["instances"]]
     blob, streams, offset = [], [], 0
@@ -79,7 +80,7 @@ def export(art: dict) -> None:
         entry = dict(name=b.name, vertices=b.v, indices=b.i, items=b.items, streams={})
         for k, t, width in STREAMS: raw = np.concatenate(b.data[k]).astype(t).tobytes(); entry["streams"][k] = [offset, len(raw)]; blob.append(raw); offset += len(raw)
         raw = np.concatenate(b.index).astype("<u4").tobytes(); entry["index"] = [offset, len(raw)]; blob.append(raw); offset += len(raw); streams.append(entry); LOG.info("%-7s %4d geometries %7d vertices %7d triangles", b.name, len(b.items), b.v, b.i // 3)
-    info = art["info"]; data = dict(batches=streams, kinds=[dict(name=n, **kinds[n]) for n in names], instances=rows, counts=info["counts"], metal=info["metal"], tile=info["tile"], layers=info["arch"], ground=list(GROUND_RECT()))
+    info = art["info"]; data = dict(batches=streams, kinds=[dict(name=n, **kinds[n]) for n in names], instances=rows, counts=info["counts"], metal=info["metal"], tile=info["tile"], layers=info["arch"], ground=list(GROUND_RECT()), mirror=list(level_ground.MIRROR))
     (WORK / "raw.bin").write_bytes(b"".join(blob)); (WORK / "raw.json").write_text(json.dumps(data))
     c = art["control"]; Image.fromarray((np.clip(c, 0, 1) * 255).astype("u1")).save(OUT / "ground.webp", quality=93, method=6)
     env = {**os.environ, "MESHOPT": os.environ.get("MESHOPT", "/tmp/level/npm/node_modules/meshoptimizer/index.js")}

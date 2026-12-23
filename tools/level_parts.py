@@ -46,7 +46,7 @@ def module(name: str, which: str, tint, damage: float, coat=None, coarse=False) 
     for p in kit.facade(which, coarse)[name]:
         m = p.material.replace(which + "_", ""); layer, under, color, flag, hurt = "brick", None, (1, 1, 1), PLAIN, 0.0
         if "glass" in m:
-            layer, flag = ("windows" if which == F else "objects"), GLASS; shade = float(RNG.choice([0.25, 0.4, 0.55, 1.0], p=[.4, .3, .2, .1])); color = (shade,) * 3
+            layer, flag = ("windows" if which == F else "objects"), GLASS
         elif which == F:
             layer = {"trim_01": "trim", "windows": "windows", "garage": "garage", "brick": "brick", "brick_doors": "doors"}[m]
             if layer == "brick" and coat: layer, color, under, hurt = "plaster", coat, "brick", damage   # old paint on brick
@@ -58,6 +58,23 @@ def module(name: str, which: str, tint, damage: float, coat=None, coarse=False) 
             if layer == "plaster": color, under, hurt = tint, "rubble", damage
             elif layer == "trim_a": color = tint
         c = make(p.pos, p.nor, p.uv, p.tri, layer, under, color, hurt, flag); out.append(c)
+        if flag == GLASS: glazing(c, p.pos[:, 0] / 3 + 1, p.pos[:, 1] / 3)
+    return out
+
+
+def glazing(c: Chunk, u, v) -> Chunk:
+    """Store the place in a 3 x 3 m bay (0..1) and a random number of the window where other surfaces keep their tint."""
+    c.color[:, 0], c.color[:, 1], c.color[:, 2], c.color[:, 3] = 2 * np.clip(u, 0, 1) ** 2, 2 * np.clip(v, 0, 1) ** 2, 0, (int(RNG.integers(1, 255)) / 255) ** 2; c.flag[:] = GLASS
+    return c
+
+
+def boards() -> list[Chunk]:
+    """Planks nailed over a window of the kit, in kit space."""
+    out = []; y = .50
+    while y < 2.05:
+        h = float(RNG.uniform(.13, .20)); t = float(RNG.uniform(.55, .95)); a, b = -2.62 + RNG.normal(0, .05), -.38 + RNG.normal(0, .05)
+        if RNG.random() > .16: out.append(place(place(box(a + 1.5, b + 1.5, -h / 2, h / 2, 0, .028, "planks", tint=(t, t * .92, t * .83)), roll=float(RNG.normal(0, 1.6))), -1.5, y + h / 2, .10 + float(RNG.uniform(0, .02))))
+        y += h + float(RNG.uniform(.01, .05))
     return out
 
 
@@ -77,6 +94,7 @@ def facade(f) -> Chunk:
                     if f.style == "hall" and c.flag[0] == GLASS and code in "TUV": continue   # the hall windows get separate see-through glass
                     if f.style == "inner" and which == F: paint(c, "plaster", "brick", f.tint, damage + 0.12, TWO_TONE)
                     parts.append(place(c, -3.0 * i, 3.0 * level, 0))
+            if f.style not in ("inner", "hall") and code in "wWbs" and fittings and RNG.random() < (.10 if level else .16): parts += [place(c, -3.0 * i, 3.0 * level, 0) for c in boards()]
         if f.style != "inner":
             trim = "cornice_standard_standard_01" if which == A else "cornice01_standard_standard_01" if level == 0 else None
             if trim and level < len(f.rows) - 1:
@@ -333,7 +351,7 @@ def stall(x, z, yaw=0, colors=((.20, .36, .40), (.78, .74, .64))) -> list[Chunk]
             za, zb = -.85 + j * .45, -.85 + (j + 1) * .45; f = lambda px, pz: 2.62 - (pz + .85) * .14 - .10 * math.sin((pz + .85) / 1.8 * math.pi) * (1 - (px / 1.6) ** 2)
             q = [(a, f(a, zb), zb), (b, f(b, zb), zb), (b, f(b, za), za), (a, f(a, za), za)]; parts += [quad(q, "tarp", tint=tint), quad([(p[0], p[1] - .008, p[2]) for p in q[::-1]], "tarp", tint=tuple(t * .8 for t in tint))]
         parts.append(quad([(a, f(a, .95) - .2, .96), (b, f(b, .95) - .2, .96), (b, f(b, .95), .95), (a, f(a, .95), .95)], "tarp", tint=tint))
-    return [place(merge(parts, name="stall"), x, 0, z, yaw)]
+    return [place(merge(parts, name="stall"), x, .12, z, yaw)]  # stands on the side walk
 
 
 def pallet() -> Chunk:
@@ -423,16 +441,30 @@ def ship(x, z, yaw=0) -> list[Chunk]:
 
 
 def block(x0, x1, z0, z1, h, layer="brick", tint=(.8, .74, .7), faces="xXzZ") -> list[Chunk]:
-    """Far building: walls with rows of recessed looking windows, parapet and roof clutter."""
-    p = [box(x0, x1, 0, h, z0, z1, layer, skip="y", under="rubble", tint=tint, damage=.25), box(x0 - .15, x1 + .15, h, h + .5, z0 - .15, z1 + .15, "concrete", tint=(.7, .68, .64), skip="y")]
+    """Building outside the map: framed windows between pilasters, string courses, a cornice, and a busy roof line."""
+    pale = tuple(.35 + .6 * t for t in tint); trim = dict(tint=pale, under="rubble", damage=.12); p = [box(x0, x1, 0, h, z0, z1, layer, skip="y", under="rubble", tint=tint, damage=.3)]
+    for grow, y, high in ((.22, h - .55, .16), (.34, h - .39, .14), (.10, h - .25, .95)): p.append(box(x0 - grow, x1 + grow, y, y + high, z0 - grow, z1 + grow, "concrete" if grow > .1 else layer, tint=pale if grow > .1 else tint))
+    p.append(box(x0 - .16, x1 + .16, h + .70, h + .80, z0 - .16, z1 + .16, "concrete", tint=pale))
+    floors = np.arange(1.1, h - 2.3, 3.3)
     for f in faces:
-        along = (z0, z1) if f in "xX" else (x0, x1); n = int((along[1] - along[0]) // 3.2)
+        yaw = dict(x=-90, X=90, z=180, Z=0)[f]; width = (z1 - z0) if f in "xX" else (x1 - x0); origin = dict(x=(x0, z0), X=(x1, z1), z=(x1, z0), Z=(x0, z1))[f]; n = max(2, int(width // 3.1)); step = width / n; q = []
+        for y in floors: q.append(box(0, width, y - .42, y - .28, 0, .10, "concrete", skip="xXz", **trim))
+        for i in range(0, n + 1, 3): q.append(box(max(0, i * step - .22), min(width, i * step + .22), 0, h - .55, 0, .13, layer, skip="yYz", tint=tuple(.9 * t for t in tint)))
         for i in range(n):
-            for y in np.arange(1.2, h - 2, 3.3):
-                a = along[0] + (i + .5) * (along[1] - along[0]) / n; e = .02; dark = float(RNG.choice([.2, .4, .8, 1], p=[.4, .3, .2, .1])); g = dict(flag=GLASS, tint=(dark,) * 3, tile=3)
-                w = {"x": lambda: box(x0 - e, x0, y, y + 1.7, a - .75, a + .75, "windows", **g), "X": lambda: box(x1, x1 + e, y, y + 1.7, a - .75, a + .75, "windows", **g), "z": lambda: box(a - .75, a + .75, y, y + 1.7, z0 - e, z0, "windows", **g), "Z": lambda: box(a - .75, a + .75, y, y + 1.7, z1, z1 + e, "windows", **g)}[f]()
-                p.append(w)
-    for _ in range(4): bx, bz, s = RNG.uniform(x0 + 1, x1 - 2), RNG.uniform(z0 + 1, z1 - 2), RNG.uniform(.6, 1.8); p.append(box(bx, bx + s, h, h + s * 1.3, bz, bz + s, "corrugated", tint=(.6, .6, .58)))
+            a = (i + .5) * step
+            for y in floors:
+                q += [box(a - .86, a - .74, y - .02, y + 1.72, 0, .09, "trim_b", skip="yz", tint=pale), box(a + .74, a + .86, y - .02, y + 1.72, 0, .09, "trim_b", skip="yz", tint=pale), box(a - .92, a + .92, y + 1.70, y + 1.92, 0, .16, "concrete", skip="z", tint=pale), box(a - .92, a + .92, y - .16, y - .02, 0, .18, "concrete", skip="z", tint=pale)]
+                pane = quad([(a - .74, y - .02, .02), (a + .74, y - .02, .02), (a + .74, y + 1.72, .02), (a - .74, y + 1.72, .02)], "windows", tile=3); q.append(glazing(pane, (pane.pos[:, 0] - a) / 3 + .5, (pane.pos[:, 1] - y + .65) / 3))
+                q += [box(a - .03, a + .03, y, y + 1.7, .02, .06, "trim_b", skip="yYz", tint=(.5, .48, .45)), box(a - .74, a + .74, y + .84, y + .90, .02, .06, "trim_b", skip="xXz", tint=(.5, .48, .45))]
+        p.append(place(merge(q), origin[0], 0, origin[1], yaw))
+    # Roof line: stair house, tanks on legs, chimneys with pots, vents, masts.
+    at = lambda m=1.4: (float(RNG.uniform(x0 + m, x1 - m)), float(RNG.uniform(z0 + m, z1 - m))); steel = dict(tint=STEEL, under="rust", damage=.5)
+    x, z = at(2.4); p += [box(x - 1.6, x + 1.6, h, h + 3.0, z - 1.3, z + 1.3, layer, tint=tint, skip="y"), box(x - 1.8, x + 1.8, h + 3.0, h + 3.16, z - 1.5, z + 1.5, "concrete", tint=pale)]
+    for _ in range(2):
+        x, z = at(1.8); r, high = float(RNG.uniform(.7, 1.2)), float(RNG.uniform(1.4, 2.2)); p += [tube([(x, h + 1.7, z), (x, h + 1.7 + high, z)], r, 12, "corrugated", caps=True, tint=(.66, .64, .60), under="rust", damage=.4)] + [beam((x + a * r * .7, h, z + b * r * .7), (x + a * r * .7, h + 1.75, z + b * r * .7), .12, **steel) for a in (-1, 1) for b in (-1, 1)]
+    for _ in range(3): x, z = at(.8); y = h + float(RNG.uniform(1.6, 2.6)); p += [box(x - .5, x + .5, h, y, z - .35, z + .35, "brick", tint=(.75, .6, .52)), box(x - .58, x + .58, y, y + .12, z - .43, z + .43, "concrete", tint=pale)] + [tube([(x + a, y + .1, z), (x + a, y + .55, z)], .11, 8, "trim_a", tint=(.7, .4, .3)) for a in (-.28, .0, .28)]
+    for _ in range(3): x, z = at(); y = h + float(RNG.uniform(3, 5.5)); p += [tube([(x, h, z), (x, y, z)], .035, 5, tint=STEEL)] + [beam((x - .5 + .06 * k, y - .3 * k - .1, z), (x + .5 - .06 * k, y - .3 * k - .1, z), .025, tint=STEEL) for k in range(4)]
+    for _ in range(5): x, z = at(); s = float(RNG.uniform(.4, .9)); p.append(box(x - s, x + s, h, h + s * 1.4, z - s * .8, z + s * .8, "corrugated", tint=(.6, .6, .58), under="rust", damage=.3))
     return [merge(p, light=None, name="far block")]
 
 

@@ -30,8 +30,8 @@ WORK = Path("/tmp/level")
 SKY = Path("/tmp/render/sky_bake.hdr")  # written by src/render/sky_build.py
 SUN, SUN_COLOR, SUN_POWER, SKY_POWER = (-0.6428, 0.5, 0.5803), (1.0, 0.83, 0.62), 10.0, 0.62
 RANGE = 5.0
-BOUNCE = 1.4  # albedo factor: games light their shadows more than reality, and more bounced colour does it best
-LIFT = (1.28, .84, .025)  # factor, exponent and floor of the final curve, which opens the darkest corners
+BOUNCE = 1.6  # albedo factor: games light their shadows more than reality, and more bounced colour does it best
+LIFT = (1.22, .96, .012)  # factor, exponent and floor of the final curve, which opens the darkest corners
 
 
 def blender(p: np.ndarray) -> np.ndarray:

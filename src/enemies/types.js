@@ -29,14 +29,17 @@ export const TYPES = {
 
 export const ALIASES = { assaulter: 'rusher', smg: 'rusher', shotgun: 'breacher', sniper: 'marksman' };
 
-/** Left hand, magazine and bore of each gun, in metres from the grip (z is negative toward the muzzle). */
+/**
+ * Measures of each gun in metres from the grip: height of the middle of the butt plate, height of the line of sight and
+ * place of the eye behind it, and height of the bore. The hands are in grips.json.
+ */
 export const GUN_HOLD = {
-  lmg: { hand: [-0.300, 0.030], magazineZ: -0.12, muzzleY: 0.105, drop: 0.045 },
-  rifle: { hand: [-0.255, 0.012], magazineZ: -0.09 },
-  smg: { hand: [-0.205, 0.012], magazineZ: -0.09 },
-  battle_rifle: { hand: [-0.290, 0.022], magazineZ: -0.10 },
-  marksman: { hand: [-0.285, 0.014], magazineZ: -0.10 },
-  pump_shotgun: { hand: [-0.285, 0.020], magazineZ: -0.12 },
+  lmg: { butt: 0.080, sight: 0.172, eye: 0.120, muzzleY: 0.105 },
+  rifle: { butt: -0.032, sight: 0.082, eye: 0.110 },
+  smg: { butt: 0.022, sight: 0.138, eye: 0.105 },
+  battle_rifle: { butt: 0.004, sight: 0.112, eye: 0.120 },
+  marksman: { butt: -0.028, sight: 0.098, eye: 0.110 },
+  pump_shotgun: { butt: -0.045, sight: 0.085, eye: 0.150 },
 };
 
 /** Damage multipliers. The bones are the names in raycast hits. */

@@ -11,7 +11,7 @@ const VERTEX = /* glsl */`
 varying vec3 vView; varying vec2 vDisc; varying vec3 vNormalView; varying vec3 vAxis; varying vec3 vRight; varying vec3 vUp;
 void main() {
   vec4 p = modelViewMatrix * vec4( position, 1.0 );
-  vView = p.xyz; vDisc = position.xy / RADIUS;
+  vView = p.xyz; vDisc = position.xy / vec2( RADIUS );
   vNormalView = normalize( normalMatrix * normal );
   vAxis = normalize( mat3( modelViewMatrix ) * vec3( 0.0, 0.0, -1.0 ) );
   vRight = normalize( mat3( modelViewMatrix ) * vec3( 1.0, 0.0, 0.0 ) );
@@ -28,9 +28,9 @@ void main() {
   vec2 angle = vec2( dot( dir, vRight ), dot( dir, vUp ) ) / max( ahead, 0.01 );
   float r = length( angle );
   float core = smoothstep( dot0 + pixel, dot0 - pixel * 0.5, r );
-  float halo = exp( - r * r / ( dot0 * dot0 * 7.0 ) ) * 0.16 + exp( - r / ( dot0 * 7.0 ) ) * 0.030;
-  float inside = smoothstep( 1.0, 0.97, length( vDisc ) );
-  gl_FragColor = vec4( mix( color * glow, vec3( glow ) * vec3( 1.0, 0.72, 0.6 ), core * 0.45 ), ( core + halo ) * inside );
+  float halo = exp( - r * r / ( dot0 * dot0 * 5.0 ) ) * 0.05;
+  float inside = step( max( abs( vDisc.x ), abs( vDisc.y ) ), 0.99 );
+  gl_FragColor = vec4( mix( color * glow, vec3( glow ) * vec3( 1.0, 0.72, 0.6 ), core * core * 0.35 ), ( core + halo ) * inside );
   #include <colorspace_fragment>
 }`;
 
@@ -82,14 +82,36 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Window coating of the reflex sight: clear glass that only shows colour along the rim and in one soft sky glint. */
+const WINDOW = /* glsl */`
+uniform vec3 tint;
+varying vec3 vView; varying vec2 vDisc; varying vec3 vNormalView;
+void main() {
+  vec3 v = normalize( -vView ), n = normalize( vNormalView );
+  float facing = abs( dot( n, v ) ), fresnel = pow( 1.0 - facing, 3.0 );
+  vec2 d = abs( vDisc );
+  float edge = pow( max( d.x, d.y ), 9.0 ) * 0.22 + pow( d.x * d.y, 3.0 ) * 0.25;
+  float streak = smoothstep( 0.30, 0.0, abs( vDisc.y * 0.75 - vDisc.x - 0.9 - v.x * 3.0 ) ) * smoothstep( 0.05, 0.4, 1.0 - facing );
+  gl_FragColor = vec4( mix( tint, tint.bgr, clamp( fresnel * 3.0, 0.0, 1.0 ) ), edge + fresnel * 0.45 + streak * 0.16 );
+  #include <colorspace_fragment>
+}`;
+
+/** `radius` is a number, or [half width, half height, corner radius] for a rectangular window. */
 function lens(radius, fragment, uniforms, extra = {}) {
+  const wide = Array.isArray(radius);
   const material = new THREE.ShaderMaterial({
-    vertexShader: VERTEX.replace('RADIUS', radius.toFixed(6)), fragmentShader: fragment, uniforms,
+    vertexShader: VERTEX.replace('RADIUS', wide ? `${radius[0].toFixed(6)}, ${radius[1].toFixed(6)}` : radius.toFixed(6)), fragmentShader: fragment, uniforms,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, ...extra,
   });
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), material);
+  const mesh = new THREE.Mesh(wide ? pane(...radius) : new THREE.CircleGeometry(radius, 48), material);
   mesh.castShadow = mesh.receiveShadow = false;
   return mesh;
+}
+
+function pane(w, h, r) {
+  const shape = new THREE.Shape();
+  shape.absarc(w - r, h - r, r, 0, Math.PI / 2); shape.absarc(r - w, h - r, r, Math.PI / 2, Math.PI); shape.absarc(r - w, r - h, r, Math.PI, Math.PI * 1.5); shape.absarc(w - r, r - h, r, Math.PI * 1.5, Math.PI * 2);
+  return new THREE.ShapeGeometry(shape, 6);
 }
 
 /** Slightly curved glass, so that reflections move across it. */
@@ -103,15 +125,15 @@ function domed(mesh, radius, bulge) {
   return mesh;
 }
 
-/** Glass and reticle for the micro red dot. Add to the optic node. */
+/** Glass and reticle for the reflex sight. Add to the optic node. */
 export function createRedDot() {
   const group = new THREE.Group(); group.name = 'glass';
-  const front = domed(lens(0.0152, COATING, { tint: { value: new THREE.Color(0.75, 0.16, 0.10) }, strength: { value: 1 } }), 0.0152, 0.0012);
-  front.position.set(0, 0.04, -0.0290); front.renderOrder = 2;
-  const back = domed(lens(0.0143, COATING, { tint: { value: new THREE.Color(0.10, 0.30, 0.62) }, strength: { value: 0.7 } }), 0.0143, 0.0010);
-  back.position.set(0, 0.04, 0.0235); back.renderOrder = 4;
-  const reticle = lens(0.0146, RED_DOT, { color: { value: new THREE.Color(1.0, 0.045, 0.02) }, dot0: { value: 0.0030 }, glow: { value: 9 }, pixel: { value: 0.0006 } });
-  reticle.position.set(0, 0.04, -0.0270); reticle.renderOrder = 3;
+  const front = lens([0.0191, 0.0155, 0.0048], WINDOW, { tint: { value: new THREE.Color(0.30, 0.13, 0.05) } });
+  front.position.set(0, 0.044, -0.0085); front.rotation.x = 0.06; front.renderOrder = 2;
+  const back = lens([0.0172, 0.0140, 0.0040], WINDOW, { tint: { value: new THREE.Color(0.05, 0.13, 0.22) } });
+  back.position.set(0, 0.044, 0.0078); back.renderOrder = 4;
+  const reticle = lens([0.0186, 0.0150, 0.0044], RED_DOT, { color: { value: new THREE.Color(1.0, 0.03, 0.015) }, dot0: { value: 0.0021 }, glow: { value: 10 }, pixel: { value: 0.0005 } });
+  reticle.position.set(0, 0.044, -0.0070); reticle.renderOrder = 3;
   group.add(front, back, reticle);
   return { group, reticle, update() {} };
 }

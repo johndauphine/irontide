@@ -9,13 +9,25 @@ import math
 import numpy as np
 
 import level_parts as parts
+import level_props as own
 import level_sets as sets
 from level_layout import Layout, Solid
 
 RNG = np.random.default_rng(23)
 #: Props that we model ourselves with the tileable surfaces.
-OWN = {"pallet": parts.pallet, "rubble_a": lambda: parts.rubble(24, .8), "rubble_b": lambda: parts.rubble(38, 1.35), "planks_a": lambda: parts.plank_pile(6), "planks_b": lambda: parts.plank_pile(11), "sandbag": parts.sandbag}
-OWN_SIZE = {"pallet": (1.2, .144, .8), "rubble_a": (1.4, .25, 1.4), "rubble_b": (2.4, .3, 2.4), "planks_a": (2.2, .2, .7), "planks_b": (2.2, .36, .7), "sandbag": (.62, .17, .34)}
+OWN = {
+    "pallet": parts.pallet, "rubble_a": lambda: parts.rubble(24, .8), "rubble_b": lambda: parts.rubble(38, 1.35), "planks_a": lambda: parts.plank_pile(6), "planks_b": lambda: parts.plank_pile(11), "sandbag": parts.sandbag,
+    **{f"block_{k}": (lambda k=k: [own.concrete_block(seed=k, h=1.05), own.concrete_block(seed=k, h=1.05, detail=.6), own.concrete_block(seed=k, h=1.05, detail=.4)]) for k in range(3)},
+    **{f"car_{k}": (lambda k=k, c=c: [own.covered_car(parts.srgb(*c), k), own.covered_car(parts.srgb(*c), k, .6), own.covered_car(parts.srgb(*c), k, .3)]) for k, c in enumerate(((.40, .41, .37), (.26, .33, .40), (.47, .42, .32)))},
+    **{f"bottles_{k}": (lambda k=k, c=c: [own.bottle_crate(parts.srgb(*c), True, k), own.bottle_crate(parts.srgb(*c), False, k)]) for k, c in enumerate(((.56, .10, .07), (.10, .24, .42), (.66, .48, .10)))},
+    **{f"fruit_{k}": (lambda k=k: own.produce(k)) for k in ("orange", "apple", "cabbage")},
+    "tote": own.tote, **{f"carton_{k}": (lambda k=k, s=s: own.carton(*s, seed=k)) for k, s in enumerate(((.39, .34, .52), (.46, .28, .40), (.34, .40, .44)))}, "shelving": own.shelving, "cone": own.cone, "barricade": own.barricade, "lid": own.manhole_lid,
+}
+OWN_SIZE = {"pallet": (1.2, .144, .8), "rubble_a": (1.4, .25, 1.4), "rubble_b": (2.4, .3, 2.4), "planks_a": (2.2, .2, .7), "planks_b": (2.2, .36, .7), "sandbag": (.62, .17, .34), **{f"block_{k}": (1.6, 1.05, .62) for k in range(3)}, **{f"car_{k}": (1.86, 1.42, 4.46) for k in range(3)},
+            **{f"bottles_{k}": (.41, .285, .31) for k in range(3)}, **{f"fruit_{k}": (.55, .2, .38) for k in ("orange", "apple", "cabbage")}, "tote": (.46, .42, .63), "carton_0": (.39, .34, .52), "carton_1": (.46, .28, .40), "carton_2": (.34, .40, .44), "shelving": (2.35, 2.25, .7), "cone": (.36, .7, .36), "barricade": (1.5, 1.0, .5), "lid": (.8, .06, .8)}
+OWN_SURFACE = {"rubble_b": "brick", "sandbag": "dirt", **{f"block_{k}": "concrete" for k in range(3)}, **{f"car_{k}": "metal" for k in range(3)}, "shelving": "metal", "lid": "metal"}
+#: Library props whose simplified form does not survive a close look, and what stands in for them.
+SWAP = {"barrier": [f"block_{k}" for k in range(3)], "car": [f"car_{k}" for k in range(3)], "crate_plastic_red": ["bottles_0", "bottles_2"], "crate_plastic_pink": ["bottles_1"], "tote_blue": ["tote"], "shelf_wide": ["shelving"], "cardboard": [f"carton_{k}" for k in range(3)]}
 SW = .12  # side walk height
 
 
@@ -46,7 +58,11 @@ def _set_pieces(lay: Layout) -> None:
 
 def dress(lay: Layout) -> Layout:
     lay.decals, lay.cables, lay.plants = [], [], []
-    p = lay.prop
+
+    def p(name, x, z, yaw=0.0, y=0.0, **kw):
+        """Place a prop. Fixed ones get the stand-ins of SWAP, picked by their place."""
+        if name in SWAP and not kw.get("dynamic"): name = SWAP[name][int(abs(x * 7.3 + z * 3.1)) % len(SWAP[name])]
+        lay.prop(name, x, z, yaw, y, **kw)
 
     def decal(name, x, y, z, normal=(0, 1, 0), w=1.0, h=1.0, spin=0.0, tint=(1, 1, 1), alpha=1.0):
         """Flat decal. `spin` turns it in its plane, in degrees; on the ground 0 points its top to -Z."""
@@ -148,9 +164,11 @@ def dress(lay: Layout) -> Layout:
     # ------------------------------------------------------------ market street
     for x, z, yaw, colors in ((-31.5, -23.6, 0, ((.20, .36, .40), (.78, .74, .64))), (-28.4, -23.5, 4, ((.66, .46, .16), (.80, .76, .66))), (4.6, -23.5, -3, ((.58, .20, .16), (.80, .75, .64))), (20.6, -23.6, 2, ((.24, .38, .26), (.78, .75, .66)))):
         lay.part("stall", x=x, z=z, yaw=yaw, colors=colors); lay.solids.append(parts_solid(x, SW, z, 2.4, .9, 1.1, yaw, "wood"))
-        for i, name in enumerate(("crate_plastic_red", "crate_plastic_pink", "wicker", "cardboard")):
-            if name != "wicker": p(name, x - .9 + i * .6, z - .05, RNG.uniform(-8, 8) + (0 if i < 2 else 90), SW + .9)
-        p("crate_plastic_pink", x + .8, z + .15, 8, SW + .9); p("crate_plastic_red", x - 1.0, z + .95, RNG.uniform(-30, 30), SW); p("crate_plastic_red", x - 1.0, z + .95, RNG.uniform(-30, 30), SW + .26); p("tote_blue", x + 1.1, z - .3, 90, SW)
+        top = SW + .9; turned = lambda a, b: (x + a * math.cos(math.radians(yaw)) + b * math.sin(math.radians(yaw)), z - a * math.sin(math.radians(yaw)) + b * math.cos(math.radians(yaw)))
+        def on(name, a, b, y, turn=0.0): q = turned(a, b); p(name, q[0], q[1], yaw + turn + RNG.normal(0, 2.5), y)
+        for i, name in enumerate(("fruit_orange", "fruit_apple", "bottles_0", "fruit_cabbage")): on(name, -.86 + i * .58, .16, top)
+        on("fruit_cabbage", -.80, -.27, top); on("bottles_1", -.20, -.25, top); on("bottles_1", -.21, -.24, top + .285, 5); on("carton_1", .42, -.24, top, 90); on("tote", 1.0, -.1, SW, 90)
+        on("bottles_0", -1.0, .95, SW, 14); on("bottles_2", -1.0, .95, SW + .285, 8); on("fruit_orange", -.35, 1.02, SW, 4); on("fruit_apple", .3, 1.05, SW, -7); on("carton_0", -.4, -.1, SW, 12); on("carton_2", .1, -.05, SW, -9)
     for x, width, colors in ((-41.5, 2.7, ((.24, .34, .44), (.80, .77, .68))), (-20.5, 2.7, ((.62, .20, .16), (.80, .76, .66))), (-5.0, 2.7, ((.66, .46, .16), (.80, .76, .66))), (10.0, 2.7, ((.24, .34, .44), (.80, .77, .68))), (28.5, 2.7, ((.62, .20, .16), (.78, .74, .64))), (37.5, 2.7, ((.24, .38, .30), (.80, .76, .66)))):
         lay.part("awning", x=x, z=-24.94, width=width, y=2.95 + SW, colors=colors)
     # Shutters in the shop bays marked s / S, with signs above.
@@ -168,14 +186,14 @@ def dress(lay: Layout) -> Layout:
     for x0 in (-44.0, 44.0):
         for i in range(6): p("barrier_striped" if i % 2 else "barrier", x0 + RNG.normal(0, .08), -21.6 + i * 1.62, 90 + RNG.normal(0, 4))
     for x in (-37.5, -19.0, -2.2, 16.5, 31.0): p("lamp_post", x, -22.75, 90, SW, scale=1.25)
-    for x in (-30.5, -8.0, 23.0): p("lamp_post", x, -15.6, 90, SW, scale=1.25)
+    for x in (-33.4, -8.0, 23.0): p("lamp_post", x, -15.6, 90, SW, scale=1.25)
     for x, z in ((-39.4, -24.3), (-23.6, -24.4), (1.4, -24.4), (25.2, -24.3), (-1.6, -14.4), (17.8, -14.5)): p("trashcan" if RNG.random() < .5 else "trashcan_rust", x, z, RNG.uniform(0, 360), SW); p("trashbag", x + .62, z + .08, RNG.uniform(0, 360), SW); p("trashbag", x + .95, z - .12, RNG.uniform(0, 360), SW, scale=.85)
     for x, z, yaw in ((8.0, -23.6, 80), (34.4, -23.5, 10)): p("bistro", x, z, yaw, SW)
     p("hydrant", -10.4, -22.8, 0, SW); p("hydrant", 22.0, -15.0, 180, SW); p("utility_green", -22.8, -24.7, 0, SW); p("utility_blue", 14.6, -14.35, 180, SW); p("utility_green", 40.0, -24.7, 0, SW); p("payphone", -9.4 + 21.0, -24.88, 0, SW + 1.35)
     p("bench", -35.6, -15.0, 180, SW); p("bench", 2.6, -15.0, 180, SW); p("bench", 36.0, -24.4, 0, SW); p("picnic", -39.8, -16.0 + .9, 90, SW); p("planter", -36.6, -24.5, 0, SW); p("planter", 3.0, -24.6, 0, SW); p("planter", 27.2, -24.5, 0, SW)
     for x in (-36.6, 3.0, 27.2): lay.plants.append(("rooibos", x, SW + .3, -24.5, RNG.uniform(0, 360), .75))
     p("potted", -19.0, -24.4, 0, SW); p("potted", 12.8 - 3.2, -24.4, 60, SW, scale=1.1); p("potted", 30.6, -24.4, 120, SW)
-    for x, z in ((-26.6, -16.6), (-26.0, -16.9), (0.2, -16.8), (30.9, -16.6)): p("trashcan_rust" if x < 0 else "barrel_steel", x, z, 0, dynamic=True)
+    for x, z in ((-27.9, -14.9), (-28.6, -15.0), (0.2, -16.8), (30.9, -16.6)): p("trashcan_rust" if x < 0 else "barrel_steel", x, z, 0, SW if x < 0 else 0.0, dynamic=True)
     p("stove_barrel", -6.6, -19.3, 0); p("crate_wood", -5.4, -19.7, 25); p("crate_wood", -7.7, -18.6, -40); p("crate_long", 5.6, -21.4, 88); p("crate_long", 5.6, -21.4, 82, .46); p("crate_green", 25.2, -21.6, 30)
     top = pallets(-20.5, -16.9, 2, 4); p("crate_chest", -20.8, -16.9, 0, top); p("crate_chest", -20.2, -16.9, 6, top); p("barrel_red", -11.3, -17.2, 0, dynamic=True, explosive=True)
     # Air conditioners, lamps, pipes and cameras on the walls.
@@ -218,10 +236,27 @@ def dress(lay: Layout) -> Layout:
     for x, z, yaw in ((-52, -18.6, 84), (-56, -20.8, 95), (53, -17.6, 92), (57.5, -20.6, 86)): p("car", x, z, yaw)
     for x, z in ((49, 34), (-48, 36), (12, 38), (-15, 40), (31, 41)): p("pole", x, z, 90)
 
+    _work_areas(lay, p, ground)
     _set_pieces(lay)
     _ground_decals(lay, ground, decal)
     _scatter(lay, ground)
     return lay
+
+
+def _work_areas(lay: Layout, p, ground) -> None:
+    """Small scenes that explain why things stand where they stand."""
+    # Market Street, west end: a cable is being pulled into a manhole beside the fresh trench.
+    ground("oil0", -25.2, -19.2, .95, alpha=1.0, tint=(.3, .3, .3)); ground("manhole1", -25.2, -19.2, .86, tint=(.05, .05, .05)); p("lid", -24.3, -18.7, 20)
+    lay.cables.append(((-27.6, .03, -18.0), (-25.3, .02, -19.1), -.03)); lay.cables.append(((-27.4, .03, -18.2), (-25.2, .02, -19.3), -.05))
+    for x, z, yaw in ((-24.2, -20.4, 0), (-26.2, -20.5, 30), (-23.2, -18.0, 80), (-29.9, -20.1, 10), (-22.6, -19.6, 45)): p("cone", x, z, yaw)
+    p("barricade", -23.0, -20.6, 82); p("barricade", -30.2, -21.2, 96); p("toolbox", -26.2, -18.2, 40); p("spade", -26.7, -20.9, 20, .03, pitch=88); p("generator", -28.9, -21.0, 12); p("planks_a", -27.2, -21.6, 6); p("rubble_a", -24.6, -21.3, 0)
+    # Market Street, east end: a delivery left half unpacked beside the stall.
+    p("hand_truck", 23.4, -21.7, 200); p("carton_0", 22.9, -23.0, 10, SW); p("carton_1", 22.85, -23.0, 24, SW + .34); p("carton_2", 23.5, -23.3, -12, SW); p("pallet", 17.4, -23.2, 4, SW); p("fruit_apple", 17.1, -23.35, 3, SW + .146); p("fruit_orange", 17.75, -23.35, -4, SW + .146); p("fruit_cabbage", 17.12, -22.95, 2, SW + .146); p("fruit_orange", 17.12, -23.35, 6, SW + .32); p("tote", 18.6, -23.3, 82, SW); p("broom", 19.2, -24.6, 30, SW)
+    # Yard: the lorry lane is closed around the pipe stack and the generator light.
+    for x, z in ((-28.2, 20.4), (-29.6, 21.0), (-34.9, 21.0), (12.0, 21.5), (12.2, 24.6), (18.6, 24.2), (-7.0, 15.6), (-5.6, 15.4)): p("cone", x, z, 0)
+    p("barricade", -28.8, 23.8, 60); p("barricade", 18.7, 25.2, 100); p("barricade", -6.2, 12.6, 4)
+    # Hall: the coils are waiting for the press; one has been cut open on the bench beside it.
+    p("carton_0", -16.6, 7.9, 12); p("carton_2", -16.55, 7.9, -6, .34); p("cone", -11.8, 7.1, 0); p("cone", -11.9, 4.0, 0); p("barricade", -16.9, 2.2, 80); p("planks_a", -13.8, 3.4, 8)
 
 
 def _ground_decals(lay: Layout, ground, decal) -> None:

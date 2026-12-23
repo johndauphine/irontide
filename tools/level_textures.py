@@ -246,14 +246,16 @@ def drawn_decals() -> dict[str, Image.Image]:
         out[f"oil{i}"] = Image.fromarray(np.dstack([np.full_like(a, 17), np.full_like(a, 15), np.full_like(a, 13), a * 225 * (0.8 if i else 1)]).astype("u1"), "RGBA")
     for i in range(2):
         n = noise(512, 5, 140 + i); g = noise(512, 40, 150 + i, 3); a = np.clip((0.9 - radius + (n - 0.5) * 1.1) * 1.6, 0, 1) * np.clip(g * 1.5, 0, 1)
-        out[f"sand{i}"] = Image.fromarray(np.dstack([150 + 30 * g, 126 + 26 * g, 96 + 20 * g, a * 235]).astype("u1"), "RGBA")
-    # Scattered paper, leaves and grit.
+        out[f"sand{i}"] = Image.fromarray(np.dstack([104 + 26 * g, 93 + 24 * g, 78 + 20 * g, a * 120]).astype("u1"), "RGBA")
+    # Fallen leaves and grit. Each leaf has its own outline, a lit and a shaded half and a dark ground shadow.
     for i in range(2):
-        im = Image.new("RGBA", (512, 512), (120, 104, 82, 0)); d = ImageDraw.Draw(im)
-        for _ in range(230 if i == 0 else 120):
-            x, y = rng.uniform(20, 490, 2); r = rng.uniform(1.5, 7) if i == 0 else rng.uniform(1, 4); t = rng.uniform(0, 6.28); shade = rng.uniform(0.45, 1.05); base = np.array([(126, 88, 48), (150, 116, 62), (92, 74, 48), (170, 160, 140)][int(rng.integers(0, 4))]) * shade
-            pts = [(x + math.cos(t + k) * r * s, y + math.sin(t + k) * r * s) for k, s in ((0, 1.5), (1.2, .7), (2.6, .9), (3.4, 1.3), (4.9, .6))]; d.polygon(pts, fill=(*base.astype(int).tolist(), 255))
-        out[f"litter{i}"] = im
+        im = Image.new("RGBA", (1024, 1024), (70, 58, 42, 0)); d = ImageDraw.Draw(im)
+        for _ in range(900): x, y = rng.uniform(10, 1014, 2); r = rng.uniform(1, 4); t = int(rng.uniform(50, 130)); d.ellipse([x - r, y - r * .8, x + r, y + r * .8], fill=(t, int(t * .9), int(t * .75), 230))
+        for _ in range(210 if i == 0 else 90):
+            x, y = rng.normal(512, 235, 2).clip(50, 974); r = rng.uniform(16, 40); t = rng.uniform(0, 6.28); base = np.array([(128, 84, 40), (150, 112, 52), (88, 66, 40), (112, 60, 34), (104, 98, 50)][int(rng.integers(0, 5))]) * rng.uniform(.6, 1.1); wide = rng.uniform(.28, .5); curl = rng.uniform(-.4, .4)
+            side = lambda s: [(u, s * wide * math.sin(math.pi * u ** .8) * (1 + .22 * math.sin(u * 26 + x)) + curl * u * (1 - u)) for u in np.linspace(0, 1, 13)]; put = lambda pts, o=0: [(x + o + r * ((u - .5) * 2 * math.cos(t) - 2 * v * math.sin(t)), y + o + r * ((u - .5) * 2 * math.sin(t) + 2 * v * math.cos(t))) for u, v in pts]
+            up, down = side(1), side(-1); vein = [(u, curl * u * (1 - u)) for u in np.linspace(-.18, .95, 8)]; d.polygon(put(up + down[::-1], 3), fill=(18, 15, 11, 170)); d.polygon(put(up + vein[:0:-1]), fill=(*(base * 1.12).clip(0, 255).astype(int).tolist(), 255)); d.polygon(put(down + vein[:0:-1]), fill=(*(base * .78).astype(int).tolist(), 255)); d.line(put(vein), fill=(*(base * .5).astype(int).tolist(), 255), width=2)
+        out[f"litter{i}"] = im.resize((512, 512), Image.LANCZOS)
     for i in range(2):
         w, h = 256, 256; a = np.asarray(Image.fromarray(noise(256, 3, 170 + i, 4))); im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
         d.polygon([(30, 20), (212, 34), (226, 226), (120, 236), (22, 214)] if i == 0 else [(16, 60), (236, 40), (240, 200), (30, 214)], fill=(206, 198, 180, 255)); f = font("Caladea-Regular.ttf", 13)

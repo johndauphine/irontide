@@ -2,7 +2,7 @@
 
     python3 tools/fx_pack.py
 
-Reads /tmp/fx/sims/*.npz (tools/fx_sims.py and fx_sprites.py). Each book becomes, in public/assets/fx:
+Reads /tmp/fx/sims/*.npz (tools/fx_sims.py, fx_sprites.py and fx_flash.py). Each book becomes, in public/assets/fx:
     <book>_main.webp    256 px tiles: light from the right, heat, light from the left
     <book>_alpha.webp   256 px tiles: opacity
     <book>_low.webp     128 px tiles: light from the top, light from behind
@@ -23,7 +23,7 @@ LOG = logging.getLogger("fx_pack")
 SIMS = Path("/tmp/fx/sims")
 OUT = Path(__file__).resolve().parent.parent / "public/assets/fx"
 COLUMNS, SIZE = 8, 256
-SIMULATED = ("explosion", "puff", "billow", "fire", "wisp", "dirt", "splash", "blood")
+SIMULATED = ("explosion", "puff", "billow", "fire", "wisp", "dirt", "burst", "splash", "blood")
 
 
 def spread(planes: np.ndarray, alpha: np.ndarray) -> np.ndarray:
@@ -82,7 +82,7 @@ def bounds(cover: np.ndarray, limit: float = .012, margin: float = .05) -> list[
 def flame(path: np.ndarray) -> np.ndarray:
     """Colour of burning powder gas by optical depth: deep orange rim, yellow body, white core. Square root of linear."""
     p = np.maximum(path, 0)[..., None]
-    linear = np.clip(1 - np.exp(-p * np.array([2.3, .92, .30])), 0, 1) * np.clip(p * 1.5, 0, 1) ** .7
+    linear = np.clip(1 - np.exp(-p * np.array([1.9, .62, .15])), 0, 1) * np.clip(p * 2.2, 0, 1) ** 1.2
     return np.sqrt(linear)
 
 

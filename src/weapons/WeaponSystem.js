@@ -21,7 +21,7 @@ const log = createLogger('weapons');
 const DEG = Math.PI / 180;
 const TRIGGER_BUFFER = 0.18; // A click this long before the gun is ready still fires.
 const FOCUS_RATE = 8;
-const CASING_LENGTH = { rifle: 0.045, pistol: 0.021, shell: 0.062 };
+const CASING_LENGTH = { rifle: 0.036, pistol: 0.016, shell: 0.050 };
 
 const _origin = new THREE.Vector3(), _aim = new THREE.Vector3(), _dir = new THREE.Vector3(), _end = new THREE.Vector3(), _muzzle = new THREE.Vector3(), _tip = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 

@@ -70,13 +70,15 @@ export class LevelArt {
 
   async load() {
     const { assets, scene } = this.ctx;
-    const [data, buffer, noise, control, bake] = await Promise.all([
+    const [data, buffer, noise, control, wear, mirror, bake] = await Promise.all([
       assets.json('level/scene.json'), assets.buffer('level/scene.bin'),
       assets.texture('level/noise.webp', { repeat: true, flipY: false }), assets.texture('level/ground.webp', { flipY: false }),
+      assets.texture('level/wear.webp', { flipY: false }), assets.texture('level/mirror.webp', { flipY: false }),
       this.#bake(), MeshoptDecoder.ready,
     ]);
     const maps = await loadTextureArrays(this.ctx, data.counts);
-    const shared = { noise, light: bake.map, lightRange: bake.range, metal: data.metal, layers: data.layers, control, area: data.ground };
+    mirror.generateMipmaps = false; mirror.minFilter = THREE.LinearFilter;
+    const shared = { noise, light: bake.map, lightRange: bake.range, metal: data.metal, layers: data.layers, control, wear, mirror, mirrorArea: data.mirror, area: data.ground };
     this.materials = createMaterials(maps, shared);
     this.materials.ground = groundMaterial(maps, shared);
     this.data = data;

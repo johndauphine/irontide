@@ -14,6 +14,7 @@ from mathutils.bvhtree import BVHTree
 from PIL import Image
 
 import level_dressing as dressing
+import level_ground
 import level_kit as kit
 import level_layout as layout
 import level_mesh as mesh
@@ -159,7 +160,7 @@ def library(names: set, table: dict) -> dict:
     """LOD geometry of every used prop: {name: [{own|prop|cut: Chunk}]}."""
     out = {}
     for name in sorted(names):
-        if name in dressing.OWN: c = dressing.OWN[name](); out[name] = [dict(own=c)]; continue
+        if name in dressing.OWN: made = dressing.OWN[name](); out[name] = [dict(own=c) for c in (made if isinstance(made, list) else [made])]; continue
         saved = kit.prop(name); item = kit.PROPS[name]; lods = []
         for level in saved["lods"]: lods.append({k: c for k in ("prop", "cut") if (c := atlas(level, item.source, table, k)) is not None})
         out[name] = lods
@@ -177,7 +178,7 @@ def add_prop_solids(lay) -> None:
         if p.dynamic or p.name in ("sandbag", "planks_a", "rubble_a"): continue
         item = kit.PROPS.get(p.name); size = prop_size(p.name) * p.scale
         if item and (item.collide == "none" or item.small): continue
-        lay.solids.append(layout.Solid(p.x, p.y, p.z, size[0], size[1], size[2], p.yaw, item.surface if item else "wood" if p.name != "rubble_b" else "brick"))
+        lay.solids.append(layout.Solid(p.x, p.y, p.z, size[0], size[1], size[2], p.yaw, item.surface if item else dressing.OWN_SURFACE.get(p.name, "wood")))
     for c in lay.props:
         if c.name == "lamp_post": lay.solids.append(layout.Solid(c.x, 0, c.z, .2, 4, .2, 0, "metal"))
         if c.name.startswith("pole"): lay.solids.append(layout.Solid(c.x, 0, c.z, .28, 6, .28, 0, "wood"))
@@ -193,6 +194,7 @@ def build() -> dict:
     """Everything the exporter and the baker need. Saved to /tmp/level/art.pkl."""
     info = json.loads((WORK / "materials.json").read_text()); table = info["materials"]; lay = dressed_layout(); chunks, glass = structures(lay)
     control = ground_control(); floor = ground(control, lay); assign_charts([*chunks, floor]); decals = decal_mesh(lay, [*chunks, floor], table)
+    level_ground.wear(lay, GROUND); means = np.array([(np.asarray(Image.open(WORK / f"pages/arch{i:02}_c.png").convert("RGB").resize((64, 64))) / 255.0) ** 2.2 for i in range(len(info["arch"]))]).mean((1, 2)); level_ground.mirror(chunks, means)
     names = {p.name for p in lay.props} | {p[0] for p in lay.plants}; lib = library(names, table)
     instances = [dict(name=p.name, pos=(p.x, p.y, p.z), rot=(p.yaw, p.pitch, p.roll), scale=p.scale, tint=p.tint, dynamic=p.dynamic, explosive=p.explosive) for p in lay.props]
     instances += [dict(name=n, pos=(x, y, z), rot=(yaw, 0, 0), scale=s, tint=(1, 1, 1), dynamic=False, explosive=False) for n, x, y, z, yaw, s in lay.plants]

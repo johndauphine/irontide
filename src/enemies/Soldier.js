@@ -32,13 +32,13 @@ let serial = 0;
 export class Soldier {
   constructor(ctx, assets, look) {
     this.ctx = ctx; this.assets = assets; this.look = look;
-    const { levels } = assets.looks[look];
+    this.levels = assets.looks[look].variants[0];
     this.rig = new SoldierRig(assets, look);
     this.materials = assets.looks[look].materials;
-    this.mesh = new THREE.SkinnedMesh(levels[0], this.materials);
+    this.mesh = new THREE.SkinnedMesh(this.levels[0], this.materials);
     this.mesh.bindMode = THREE.DetachedBindMode;
     this.mesh.bind(this.rig.skeleton, new THREE.Matrix4());
-    this.mesh.boundingSphere = levels[0].boundingSphere.clone();
+    this.mesh.boundingSphere = this.levels[0].boundingSphere.clone();
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.name = `enemy-${look}`;
@@ -57,12 +57,10 @@ export class Soldier {
 
   /** The shadow map does not care about materials: draw both materials as one range. */
   #cheapShadows() {
-    const { ranges } = this.assets.looks[this.look];
     const saved = { start: 0, count: 0 };
     this.mesh.onBeforeShadow = (renderer, object, camera, shadowCamera, geometry, material, group) => {
-      const range = ranges[this.level];
       saved.start = group.start; saved.count = group.count;
-      group.start = range.start; group.count = group.materialIndex === 0 ? range.body + range.gear : 0;
+      group.start = 0; group.count = group.materialIndex === 0 ? geometry.index.count : 0;
     };
     this.mesh.onAfterShadow = (renderer, object, camera, shadowCamera, geometry, material, group) => { group.start = saved.start; group.count = saved.count; };
   }
@@ -75,11 +73,14 @@ export class Soldier {
     this.mesh.material = this.assets.tinted(this.look, stats.tint[this.id % stats.tint.length]);
     this.health = this.maxHealth = stats.health; this.alive = true;
     this.position.copy(position); this.velocity.set(0, 0, 0);
+    const { variants } = this.assets.looks[this.look];
+    this.levels = variants[(this.id * 7 + (this.id >> 2)) % variants.length]; // Neighbours differ in kit as well as in colour.
+    this.mesh.geometry = this.levels[0];
     this.gunName = stats.gun; this.gun = this.assets.guns[stats.gun];
     this.gunMesh.geometry = this.gun.gun; this.gunMesh.material = this.gun.material;
     this.magazineMesh.geometry = this.gun.magazine ?? this.gun.gun; this.magazineMesh.material = this.gun.material;
     this.gunMesh.visible = true; this.magazineMesh.visible = Boolean(this.gun.magazine);
-    this.scale = stats.scale ?? 1;
+    this.scale = (stats.scale ?? 1) * (0.975 + Math.random() * 0.05);
     this.level = 0; this.skip = 0; this.pending = 0;
     this.deadFor = 0; this.sinking = 0; this.settled = false;
     this.ragdoll = null; this.fall = null; this.grip = 0;
@@ -185,7 +186,7 @@ export class Soldier {
   /** @param {number} dt @param {number} distance to the camera @param {number} slot spreads the work of far soldiers over frames */
   update(dt, distance, slot, frame) {
     this.level = distance < LOD_DISTANCE[0] ? 0 : distance < LOD_DISTANCE[1] ? 1 : 2;
-    const geometry = this.assets.looks[this.look].levels[this.level];
+    const geometry = this.levels[this.level];
     if (this.mesh.geometry !== geometry) this.mesh.geometry = geometry;
     if (!this.alive) { this.#updateBody(dt); return; }
     this.rig.velocity.copy(this.velocity);
@@ -220,6 +221,7 @@ export class Soldier {
       }
       skeleton.rotation[B.SPINE].copy(skeleton.rotation[B.PELVIS]).slerp(skeleton.rotation[B.SPINE1], 0.5);
       this.rig.rest.forward(skeleton.rotation, skeleton.position);
+      this.rig.poseFingers();
       skeleton.dirty = true;
       if (this.grip > 0) this.#carryGun(dt);
       this.position.copy(this.mesh.position).setY(this.mesh.position.y + 0.4);

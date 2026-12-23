@@ -2,32 +2,43 @@
 
 Atlas layout in pixels (2048 x 2048, y down):
     head (0, 0, 1024, 1024)            trim sheet (1024, 0, 2048, 1024), 4 x 4 swatches of 256
-    equipment (0, 1024, 1024, 1536)    helmet (1024, 1024, 2048, 2048)
-    sidearm (0, 1536, 512, 2048)       backpack front (512, 1536, 1024, 2048)
+    glove (0, 1024, 1024, 2048)        helmet (1024, 1024, 1664, 1664)
+    extra trim (1664, 1024, 2048, 1600), 2 x 3 swatches of 192
+    backpack front (1024, 1664, 1408, 2048)   headset (1408, 1664, 2048, 1984)
 """
 from __future__ import annotations
 
 import numpy as np
+from PIL import Image
 from scipy import ndimage
 
 from enemies_bodytex import Palette, camouflage, srgb
 from enemies_common import SOURCE, Noise3, WORK, blur, height_to_normal, load, mix, normal_to_height, save, smooth
+from enemies_hands import ARM
 
 ATLAS = 2048
-REGIONS = {"head": (0, 0, 1024, 1024), "trim": (1024, 0, 2048, 1024), "equipment": (0, 1024, 1024, 1536),
-           "helmet": (1024, 1024, 2048, 2048), "sidearm": (0, 1536, 512, 2048), "pack": (512, 1536, 1024, 2048)}
+REGIONS = {"head": (0, 0, 1024, 1024), "trim": (1024, 0, 2048, 1024), "glove": (0, 1024, 1024, 2048),
+           "helmet": (1024, 1024, 1664, 1664), "pack": (1024, 1664, 1408, 2048), "equipment": (1408, 1664, 2048, 1984)}
 SWATCHES = ["cordura", "molle", "flap", "magazine", "polymer", "rubber", "metal", "knit",
             "webbing", "lens", "shemagh", "roll", "radio", "velcro", "pad", "buckle"]
+EXTRA = ["padding", "can", "zip", "patch", "camo", "spare"]
+HEADSET = np.array([0.512, 0.516])  # Share of the source equipment map that shows the headset, from its upper left corner.
+
+
+def swatch_box(name: str) -> tuple[int, int, int, int]:
+    """Pixel rectangle of a swatch or region."""
+    if name in REGIONS:
+        return REGIONS[name]
+    if name in EXTRA:
+        index = EXTRA.index(name); x0, y0 = 1664 + index % 2 * 192, 1024 + index // 2 * 192
+        return x0, y0, x0 + 192, y0 + 192
+    index = SWATCHES.index(name); x0, y0 = 1024 + index % 4 * 256, index // 4 * 256
+    return x0, y0, x0 + 256, y0 + 256
 
 
 def swatch_rect(name: str) -> tuple[float, float, float, float]:
     """UV rectangle (u0, v0, u1, v1), v up, of a trim swatch or a whole region, with a small inset."""
-    if name in REGIONS:
-        x0, y0, x1, y1 = REGIONS[name]
-    else:
-        index = SWATCHES.index(name)
-        x0, y0 = 1024 + index % 4 * 256, index // 4 * 256
-        x1, y1 = x0 + 256, y0 + 256
+    x0, y0, x1, y1 = swatch_box(name)
     pad = 5
     return ((x0 + pad) / ATLAS, 1 - (y1 - pad) / ATLAS, (x1 - pad) / ATLAS, 1 - (y0 + pad) / ATLAS)
 
@@ -66,7 +77,7 @@ class Swatch:
     def finish(self, strength=1.3):
         """@return colour, normal, orm images. Cavities darken, raised edges catch wear."""
         cavity = self.height - blur(self.height, 5)
-        shade = np.clip(1 + cavity * 0.13, 0.42, 1.28)
+        shade = np.clip(1 + cavity * 0.13, 0.50, 1.16)
         colour = self.colour * (self.tone * shade)[..., None]
         normal = height_to_normal(self.height, strength)
         return colour, normal, np.dstack([np.clip(shade, 0, 1), np.clip(self.rough, 0.05, 1), self.metal])
@@ -95,7 +106,7 @@ def buckle(s: Swatch, u: float, v: float, w=0.13, h=0.1):
 
 def trim(palette: Palette, seed: int) -> dict:
     """@return swatch name to (colour, normal, orm)."""
-    vest, dark, out = palette.vest, srgb(40, 40, 39), {}
+    vest, dark, out = palette.vest, srgb(46, 46, 45), {}
 
     def new(colour, roughness, weave=0.03, size=256):
         return Swatch(size, colour, roughness, seed + len(out) * 7, weave)
@@ -108,15 +119,12 @@ def trim(palette: Palette, seed: int) -> dict:
 
     s = new(vest, 0.84); webbing_rows(s, 6); out["molle"] = s.finish()
 
-    s = new(vest, 0.84)  # Pouch front: flap over the top, a strap down the middle, bound edges.
-    s.raise_(box(s.u, s.v, 0.0, 0.0, 1.0, 0.36), 6, tone=1.05)
-    s.raise_(box(s.u, s.v, 0.0, 0.365, 1.0, 0.41, 0.012), -3, tone=0.45)
-    s.raise_(stitches(s.u, s.v, 0.325), 1, tone=1.3)
-    s.raise_(box(s.u, s.v, 0.40, 0.0, 0.60, 0.70, 0.008), 4, tone=0.85)
-    for x in (0.03, 0.97):
-        s.raise_(smooth(0.03, 0.02, np.abs(s.u - x)), 3, tone=0.82)
-    webbing_rows(s, 2, 0.04, 0.96, 0.66, 0.98, 4)
-    buckle(s, 0.5, 0.48, 0.24, 0.15)
+    s = new(vest * 1.04, 0.84)  # Pouch lid: bound edges, two rows of thread and a hook-and-loop shadow.
+    for x in (0.045, 0.955):
+        s.raise_(smooth(0.045, 0.035, np.abs(s.u - x)), 3, tone=0.86)
+        s.raise_(stitches(s.v, s.u, x + (0.05 if x < 0.5 else -0.05), 46, 0.010), 1.0, tone=1.32)
+    s.raise_(smooth(0.050, 0.040, s.v - 0.95 + 0.05) * 0 + smooth(0.93, 0.945, s.v), 3, tone=0.86)
+    s.raise_(stitches(s.u, s.v, 0.905, 24, 0.010), 1.0, tone=1.32)
     out["flap"] = s.finish()
 
     s = new(srgb(46, 46, 44), 0.55, 0.012)  # Polymer rifle magazine with ribs.
@@ -194,6 +202,40 @@ def trim(palette: Palette, seed: int) -> dict:
         s.raise_(box(s.u, s.v, x - 0.028, 0, x + 0.028, 1, 0.005), 4, tone=0.72)
         buckle(s, x, 0.47, 0.085, 0.07)
     out["pack"] = s.finish(1.6)
+
+    s = new(vest * 0.92, 0.92, 0.045, 192)  # Spacer mesh and foam, quilted.
+    s.raise_(np.abs(np.sin(s.u * np.pi * 24)) * np.abs(np.sin(s.v * np.pi * 24)), 1.2)
+    for y in (0.32, 0.66):
+        s.raise_(smooth(0.03, 0.0, np.abs(s.v - y)), -4, tone=0.80)
+        s.raise_(stitches(s.u, s.v, y, 24, 0.010), 1.5, tone=1.3)
+    for e in (s.u, 1 - s.u, s.v, 1 - s.v):
+        s.raise_(smooth(0.055, 0.045, e), 3, tone=0.80)
+    out["padding"] = s.finish()
+
+    s = new(srgb(92, 98, 84), 0.48, 0.02, 192)  # Smoke canister with a coloured band.
+    s.metal[:] = 0.5
+    s.raise_(box(s.u, s.v, -1, 0.30, 2, 0.40, 0.004), 0.4, tone=1, colour=srgb(150, 120, 52), rough=0.6, metal=0)
+    s.raise_(smooth(0.6, 0.9, blur(np.random.default_rng(seed).normal(0, 1, s.u.shape).astype(np.float32), 5) * 9), -0.5, tone=0.7, rough=0.7)
+    out["can"] = s.finish()
+
+    s = new(vest, 0.85, 0.035, 192)  # Zipped pocket.
+    s.raise_(box(s.u, s.v, 0.10, 0.20, 0.90, 0.88, 0.02), 5)
+    s.raise_(box(s.u, s.v, 0.08, 0.135, 0.92, 0.185, 0.008), -2, tone=0.55)
+    s.raise_(box(s.u, s.v, 0.08, 0.152, 0.92, 0.168, 0.003) * (np.sin(s.u * 2 * np.pi * 46) > 0), 3, colour=dark * 1.3, tone=1, rough=0.45)
+    s.raise_(box(s.u, s.v, 0.80, 0.14, 0.86, 0.30, 0.006), 4, colour=dark, tone=1, rough=0.6)
+    webbing_rows(s, 2, 0.12, 0.88, 0.40, 0.84, 4)
+    out["zip"] = s.finish()
+
+    s = new(palette.mask * 1.15, 0.94, 0.06, 192)  # Subdued unit tab: a wave over an anchor-like bar.
+    for e in (s.u, 1 - s.u, s.v, 1 - s.v):
+        s.raise_(smooth(0.075, 0.060, e), 2.5, tone=0.62)
+    thread = dark * 0.9
+    s.raise_(smooth(0.045, 0.030, np.abs(s.v - 0.36 - 0.07 * np.sin(s.u * 2 * np.pi * 2))) * box(s.u, s.v, 0.18, 0, 0.82, 1), 2.5, colour=thread, tone=1)
+    s.raise_(box(s.u, s.v, 0.22, 0.60, 0.78, 0.70, 0.01), 2.5, colour=thread, tone=1)
+    out["patch"] = s.finish()
+
+    grid = np.stack([(s.u - 0.5) * 0.24, np.zeros_like(s.u), (0.5 - s.v) * 0.24], -1).astype(np.float32)
+    s = new(vest, 0.88, 0.03, 192); s.colour = camouflage(grid + 3, palette, seed + 9); out["camo"] = s.finish()
     return out
 
 
@@ -222,20 +264,37 @@ def head(folder: str, prefix: str, position: np.ndarray, inside: np.ndarray, pal
     folds = noise(position * np.array([1, 1, 2.2], np.float32), 26, 3)
     height = normal_to_height(normal)
     broad = np.clip(1 + (height - blur(height, 14)) / (height.std() * 4 + 1e-3), 0.7, 1.2)
-    cloth = palette.cloth[0] * 0.62 * ((0.86 + 0.14 * ribs) * (0.72 + 0.55 * folds) * broad)[..., None]
-    edge = blur(cover, 4) * (1 - cover)
-    skin = mix(colour, np.repeat(light[..., None], 3, 2), 0.18) * palette.skin * (1 - 0.55 * edge * 2)[..., None]
-    skin = skin * (1 - 0.18 * smooth(0.5, 0.75, noise(position, 40, 3)))[..., None]  # Uneven grime.
+    cloth = palette.mask * ((0.88 + 0.12 * ribs) * (0.80 + 0.40 * folds) * broad)[..., None]
+    edge = blur(cover, 5) * (1 - cover)
+    # Skin: the photo, a warmer red where blood is close (nose, lids, ears), fine pores and a little grime.
+    redness = np.clip(blur(colour[..., 0] - colour[..., 1], 6) - blur(colour[..., 0] - colour[..., 1], 60), 0, 0.06)[..., None]
+    grey = colour.mean(2, keepdims=True)
+    skin = np.clip((colour * 0.74 + grey * 0.26) * np.array([1.0, 0.97, 0.95], np.float32) + redness * np.array([0.5, -0.2, -0.1], np.float32), 0, 1) * palette.skin * (1 - 0.9 * edge)[..., None]
+    pores = np.random.default_rng(seed + 1).normal(0, 1, x.shape).astype(np.float32)
+    pores = np.minimum(blur(pores, 0.9) - blur(pores, 2.4), 0) * 3
+    skin = skin * (1 + pores * 0.10 - 0.16 * smooth(0.52, 0.75, noise(position, 40, 3)))[..., None]
     out = mix(np.where(face[..., None], skin, colour), cloth, cover)
-    knit = height_to_normal(knit_height + folds * 14, 0.55)
+    knit = height_to_normal(knit_height * 1.5 + folds * 22, 0.70)
     soft = np.dstack([blur(normal[..., 0], 5), blur(normal[..., 1], 5), normal[..., 2]]) * np.array([0.7, 0.7, 1], np.float32)
+    normal = normal * np.array([1.25, 1.25, 1], np.float32) + height_to_normal(pores, 0.55) * np.array([1, 1, 0], np.float32) * face[..., None]
     normal = mix(normal, soft + knit * np.array([1, 1, 0], np.float32), cover)
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
-    rough = mix(0.60 - specular * 0.5, 0.95, cover)
+    rough = mix(np.clip(0.62 - specular * 0.55 - pores * 0.06, 0.36, 0.7), 0.95, cover)
     lens = (u > 0.205) & (u < 0.545) & (v > 0.74) & (v < 0.85) if prefix == "sm002" else np.zeros_like(x, bool)
     eye = np.hypot(u - 0.263, v - 0.93) < 0.05
-    rough = np.where(lens, 0.07, np.where(eye, 0.12, rough))
-    out = np.where(lens[..., None], out * np.array([0.42, 0.36, 0.28]), out)
+    if prefix == "sm004":  # Smoked shooting glasses with a matt frame.
+        lens = (v > 0.95) & (u > 0.455) & (u < 0.625) & (light > 0.22)
+        out = np.where(((v > 0.90) & (u > 0.335))[..., None], srgb(30, 30, 31), out)
+    rough = np.where(lens, 0.05, np.where(eye, 0.12, rough))
+    if prefix == "sm002":  # Goggles: a dark frame and an amber smoked lens, darker toward the top.
+        frame_area = (v > 0.665) & (u > 0.30) & ~lens
+        out = np.where((frame_area | ((v > 0.665) & (u > 0.205) & ~lens & ~eye))[..., None], np.clip(out, 0, 1) * 0.62 * srgb(230, 226, 214), out)
+        glassy = (light < 0.44) & lens
+        out = np.where(glassy[..., None], srgb(62, 40, 18) * (0.55 + 0.9 * (v[..., None] - 0.74) / 0.11), out)
+        lens = glassy
+        rough = np.where(lens, 0.05, np.where(eye, 0.12, np.where(v > 0.665, 0.6, 0) + np.where(v > 0.665, 0, rough)))
+    else:
+        out = np.where(lens[..., None], srgb(20, 21, 24), out)
     return out, normal, np.dstack([np.clip(1 - edge, 0, 1), np.clip(rough, 0.05, 1), np.zeros_like(rough)])
 
 
@@ -246,7 +305,7 @@ def helmet(position: np.ndarray, palette: Palette, seed: int):
     rng = np.random.default_rng(seed)
     weave = rng.normal(0, 1, x.shape).astype(np.float32)
     height = blur(weave, 0.8) * 0.12 + noise(position, 60, 3) * 5
-    colour = camouflage(position * 1.25, palette, seed + 3) * (1 + weave * 0.03 + (noise(position, 25, 3) - 0.5) * 0.35)[..., None]
+    colour = camouflage(position * 1.4, palette, seed + 3) * (1 + weave * 0.03 + (noise(position, 25, 3) - 0.5) * 0.35)[..., None]
     rough = np.full(x.shape, 0.9, np.float32)
 
     def paint(mask, lift, tone, new_colour=None, new_rough=None):
@@ -273,12 +332,12 @@ def helmet(position: np.ndarray, palette: Palette, seed: int):
 
 def equipment(folder: str, prefix: str, palette: Palette, seed: int):
     """Radio, headset and side pouches of the source soldiers, with the camouflage removed."""
-    textures, size = SOURCE / folder / "Textures", (1024, 512)
+    textures, size = SOURCE / folder / "Textures", (1280, 640)
     colour = load(textures / f"{prefix}_equipment_color_acu.tga", size)
     normal = load(textures / f"{prefix}_equipment_normal.tga", size) * 2 - 1
     specular = load(textures / f"{prefix}_equipment_specular.tga", size).mean(2)
     light = colour.mean(2)
-    v, u = np.mgrid[0:512, 0:1024] / np.array([512, 1024]).reshape(2, 1, 1)
+    v, u = np.mgrid[0:640, 0:1280] / np.array([640, 1280]).reshape(2, 1, 1)
     cloth = smooth(0.20, 0.27, blur(light, 6)) * (u > 0.26)
     height = normal_to_height(normal)
     cavity = np.clip(1 + (height - blur(height, 10)) / (height.std() * 5 + 1e-3), 0.5, 1.3)
@@ -290,13 +349,23 @@ def equipment(folder: str, prefix: str, palette: Palette, seed: int):
     return out, normal, np.dstack([np.clip(cavity * seams, 0.3, 1), mix(0.55 - specular * 0.4, 0.86, cloth), np.zeros_like(light)])
 
 
-def sidearm(palette: Palette):
-    """Holstered pistol of one of the source soldiers."""
-    textures, size = SOURCE / "Military_Male_03/Textures", (512, 512)
-    colour = load(textures / "sm004_pistol_color.tga", size)
-    normal = load(textures / "sm004_pistol_normal.tga", size) * 2 - 1
-    specular = load(textures / "sm004_pistol_specular.tga", size).mean(2)
-    return colour * 0.8, normal, np.dstack([np.ones_like(specular), 0.6 - specular * 0.5, np.zeros_like(specular)])
+def glove_maps(palette: Palette, seed: int):
+    """The player's glove in the colours of this soldier: woven back, leather palm, moulded guards."""
+    folder = ARM.parent
+    read = lambda kind: np.asarray(Image.open(folder / f"glove_{kind}.webp").convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS), np.float32) / 255
+    colour, normal, orm = read("color"), read("normal") * 2 - 1, read("orm")
+    light = colour.mean(2)
+    leather = smooth(0.07, 0.13, blur(colour[..., 0] - colour[..., 2], 1.0))
+    detail = light / (blur(light, 28) + 0.02)
+    guard = smooth(0.17, 0.13, blur(light, 1.0)) * (1 - leather)
+    grime = 0.90 + 0.25 * (blur(np.random.default_rng(seed).normal(0, 1, light.shape).astype(np.float32), 14) * 14).clip(-1, 1) * 0.5
+    fabric = palette.gloves * (np.clip(detail, 0.55, 1.5) * grime)[..., None]
+    hide = palette.leather * (np.clip(detail, 0.5, 1.4) * grime * (0.8 + 0.35 * np.clip(light / 0.45, 0, 1)))[..., None]
+    out = mix(fabric, hide, leather)
+    out = mix(out, srgb(40, 40, 41) * (0.6 + 2.2 * light)[..., None], guard)
+    normal = normal * np.array([1.35, 1.35, 1], np.float32)
+    rough = mix(mix(np.full_like(light, 0.86), 0.58 - 0.10 * (detail - 1), leather), 0.42, guard)
+    return out, normal / np.linalg.norm(normal, axis=2, keepdims=True), np.dstack([orm[..., 0], np.clip(rough, 0.25, 1), np.zeros_like(light)])
 
 
 def paint_gear(name: str, folder: str, prefix: str, positions: dict, palette: Palette, mask_style: str, seed: int) -> dict:
@@ -306,14 +375,15 @@ def paint_gear(name: str, folder: str, prefix: str, positions: dict, palette: Pa
     maps[2][...] = (1, 0.8, 0)
 
     def place(region, images):
-        x0, y0 = REGIONS[region][:2] if region in REGIONS else (1024 + SWATCHES.index(region) % 4 * 256, SWATCHES.index(region) // 4 * 256)
+        x0, y0, x1, y1 = swatch_box(region)
+        zoom = (y1 - y0) / images[0].shape[0], (x1 - x0) / images[0].shape[1]
         for target, image in zip(maps, images):
-            target[y0:y0 + image.shape[0], x0:x0 + image.shape[1]] = image
+            target[y0:y1, x0:x1] = image if zoom == (1, 1) else np.dstack([ndimage.zoom(blur(image[..., k], 0.35 / zoom[0]), zoom, order=1) for k in range(3)])
 
     place("head", head(folder, prefix, positions["head"], None, palette, mask_style, seed))
     place("helmet", helmet(positions["helmet"], palette, seed))
-    place("equipment", equipment("Military_Male_01", "sm002", palette, seed))
-    place("sidearm", sidearm(palette))
+    place("equipment", [m[:round(HEADSET[1] * 640), :round(HEADSET[0] * 1280)] for m in equipment("Military_Male_01", "sm002", palette, seed)])
+    place("glove", glove_maps(palette, seed))
     for region, images in trim(palette, seed).items():
         place(region, images)
     paths = {kind: WORK / f"{name}_gear_{kind}.png" for kind in ("color", "normal", "orm")}

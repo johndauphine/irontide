@@ -11,6 +11,7 @@ import logging
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import gaussian_filter
 
 LOG = logging.getLogger("fx_sprites")
 OUT = Path("/tmp/fx/sims")
@@ -79,7 +80,8 @@ def spray(name: str, seed: int, grains: int, fingers: int, frames: int, seconds:
             np.add.at(fine, (layer[ok], j // 4, i // 4), w)
         weight = rho.sum(0)
         solid = blur(rho, size) * density + blur(rho, size * 3) * density * .8
-        soft = blur(fine, 2.6 + 3.5 * t / seconds).repeat(4, 1).repeat(4, 2)
+        soft = gaussian_filter(fine, (0, *[2.6 + 3.5 * t / seconds] * 2), mode="constant")  # No wrapping, or the ground shows up at the top.
+        soft = soft.repeat(4, 1).repeat(4, 2)
         lit = light_slices((solid + blur(soft, 2) * density * mist * .10) * MARGIN)
         wide = blur(weight, 14) + 1e-6
         motion = [blur(f, 14) / wide * gap / 2 for f in flow]  # Two units are one frame width.
@@ -97,9 +99,10 @@ def save(name: str, frames: np.ndarray) -> None:
 
 
 def main() -> None:
-    """Make every picture of this file."""
+    """Make every picture of this file. The burst is the crown of earth around an explosion."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     spray("dirt", 7, 42000, 30, 20, .8, .50, 4.7, 5.0, 5.5, .10, .30, .62, mist=.9)
+    spray("burst", 17, 110000, 74, 18, .9, 1.35, 5.3, 3.6, 5.2, .10, .20, .60, mist=1.1, narrow=.022)
     spray("splash", 11, 46000, 38, 20, .7, .62, 3.9, 6.4, 3.2, .08, .24, .66, ring=.10, mist=.35, narrow=.035)
     spray("blood", 13, 20000, 16, 14, .42, 1.0, 6.5, 2.2, 13, .42, .26, .60, mist=1.0, narrow=.09)
 

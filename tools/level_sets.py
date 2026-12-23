@@ -10,6 +10,7 @@ import math
 import numpy as np
 
 import level_parts as parts
+import level_props as props
 from level_mesh import Chunk, beam, box, corrugated, make, merge, paint, place, profile, quad, tube
 from level_parts import DARK, GALV, STEEL, YELLOW, srgb
 
@@ -112,19 +113,6 @@ def tank(tint=srgb(.70, .70, .66), fill=.55) -> list[Chunk]:
     return [merge(p, name="tank")]
 
 
-def drum(r=.75, w=.8, cable_tint=(.03, .03, .032)) -> list[Chunk]:
-    """Wooden cable drum lying on its rim, axle along Z, half full of cable."""
-    p = []
-    for s in (-1, 1):
-        n = 28; z0, z1 = s * w / 2, s * (w / 2 - .05); ring = lambda q, z: [(q * math.cos(2 * math.pi * k / n), q * math.sin(2 * math.pi * k / n), z) for k in range(n)]
-        for z, f in ((z0, s), (z1, -s)):
-            pos = np.array(ring(r, z)); p.append(make(pos, np.tile([0, 0, f], (n, 1)), pos[:, :2] / 1.2, [[0, k, k + 1] if f > 0 else [0, k + 1, k] for k in range(1, n - 1)], "planks", tint=(.95, .88, .78)))
-        p.append(tube([(0, 0, min(z0, z1)), (0, 0, max(z0, z1))], r, n, "planks", tint=(.7, .64, .55))); p += [tube([(.45 * r * math.cos(a), .45 * r * math.sin(a), z0), (.45 * r * math.cos(a), .45 * r * math.sin(a), z0 + s * .02)], .03, 6, caps=True, tint=STEEL) for a in np.arange(0, 6.2, 1.57)] + [tube([(0, 0, z0 - s * .01), (0, 0, z0 + s * .015)], .09, 10, caps=True, tint=STEEL, under="rust", damage=.7)]
-    m = 13; pitch = (w - .1) / m
-    p += [tube([(0, 0, -w / 2 + .05 + pitch * k), (0, 0, -w / 2 + .05 + pitch * (k + .5)), (0, 0, -w / 2 + .05 + pitch * (k + 1))], r * .68 + .012 * (k % 2), 20, tint=cable_tint) for k in range(m)]
-    return [place(merge(p, name="drum"), 0, r, 0)]
-
-
 def pipes(length=5.6, rows=4, r=.16, tint=srgb(.40, .27, .21)) -> list[Chunk]:
     """Pyramid of steel pipes along X between posts."""
     p = []
@@ -213,20 +201,6 @@ def press(tint=srgb(.24, .38, .30)) -> list[Chunk]:
     return [merge(p, name="press")]
 
 
-def reels(count=3) -> list[Chunk]:
-    """Coils of steel strip lying in a cradle, axes along X."""
-    p = []
-    for k in range(count):
-        x = (k - (count - 1) / 2) * 1.05; r = .62; p += [tube([(x - .4, r + .12, 0), (x + .4, r + .12, 0)], r, 24, tint=srgb(.44, .44, .45), under="rust", damage=.45)]
-        for s in (-1, 1):
-            n = 24
-            for q0, q1, t in ((.3, .4, .30), (.4, .5, .42), (.5, .62, .34)):
-                for i in range(n): a, b = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n; f = [(x + s * .4, r + .12 + q0 * math.cos(a), q0 * math.sin(a)), (x + s * .4, r + .12 + q0 * math.cos(b), q0 * math.sin(b)), (x + s * .4, r + .12 + q1 * math.cos(b), q1 * math.sin(b)), (x + s * .4, r + .12 + q1 * math.cos(a), q1 * math.sin(a))]; p.append(quad(f if s < 0 else f[::-1], "paint", tint=srgb(t, t, t), under="rust", damage=.45))
-        inner = tube([(x - .4, r + .12, 0), (x + .4, r + .12, 0)], .3, 16, tint=(.03, .03, .03)); inner.tri = inner.tri[:, ::-1]; inner.nor = -inner.nor; p.append(inner)
-    w = count * .55; p += [box(-w, w, 0, .14, z - .09, z + .09, "planks", tint=(.7, .62, .52)) for z in (-.4, .4)] + [place(box(-w, w, -.07, .07, -.07, .07, "planks", tint=(.62, .55, .46)), 0, .2, z, 0, 45) for z in (-.42, .42)]
-    return [merge(p, name="reels")]
-
-
 STROKES = {  # letters as strokes in a box of 0..1 by 0..1
     "S": [(1, 1, 0, 1), (0, 1, 0, .5), (0, .5, 1, .5), (1, .5, 1, 0), (1, 0, 0, 0)], "A": [(0, 0, 0, 1), (0, 1, 1, 1), (1, 1, 1, 0), (0, .48, 1, .48)], "L": [(0, 1, 0, 0), (0, 0, 1, 0)], "T": [(0, 1, 1, 1), (.5, 1, .5, 0)],
     "W": [(0, 1, .18, 0), (.18, 0, .5, .7), (.5, .7, .82, 0), (.82, 0, 1, 1)], "O": [(0, 0, 0, 1), (0, 1, 1, 1), (1, 1, 1, 0), (1, 0, 0, 0)], "R": [(0, 0, 0, 1), (0, 1, 1, 1), (1, 1, 1, .5), (1, .5, 0, .5), (.45, .5, 1, 0)], "K": [(0, 0, 0, 1), (0, .42, 1, 1), (.3, .6, 1, 0)]}
@@ -248,9 +222,9 @@ SETS = {
     "roof_sign": (roof_sign, []),
     "trailer": (trailer, [(-0.0, .75, 0, 7.0, 2.97, 2.6, "fabric"), (-1.95, 0, 0, 2.3, 1.0, 2.5, "metal"), (1.88, 0, 0, .3, .8, 1.8, "metal")]),
     "scaffold": (scaffold, [*[(x, 0, z, .06, 6, .06, "metal") for x in (-3.75, -1.25, 1.25, 3.75) for z in (.12, 1.1)], *[(0, 2.05 * k, .65, 7.6, .05, 1.0, "wood") for k in (1, 2, 3)]]),
-    "skip": (skip, [(0, 0, 0, 3.1, 1.3, 1.75, "metal")]), "tank": (tank, [(0, 0, 0, 1.2, 1.2, 1.0, "metal")]), "drum": (drum, [(0, 0, 0, 1.3, 1.45, .8, "wood")]),
+    "skip": (skip, [(0, 0, 0, 3.1, 1.3, 1.75, "metal")]), "tank": (tank, [(0, 0, 0, 1.2, 1.2, 1.0, "metal")]), "drum": (props.drum, [(0, 0, 0, 1.3, 1.45, .84, "wood")]),
     "pipes": (pipes, [(0, 0, 0, 5.6, 1.0, 1.75, "metal")]), "cargo": (cargo, [(0, 0, 0, 2.6, 1.35, 1.7, "fabric")]), "gabion": (gabion, [(0, 0, 0, 2.5, 1.35, 1.15, "dirt")]),
-    "heap": (heap, [(0, 0, 0, 2.6, .45, 2.6, "brick"), (0, .45, 0, 1.4, .35, 1.4, "brick")]), "conveyor": (conveyor, [(0, 0, 0, 8, .92, 1.0, "metal")]), "press": (press, [(0, 0, 0, 2.3, 3.2, 1.5, "metal")]), "reels": (reels, [(0, 0, 0, 3.2, 1.3, 1.25, "metal")]),
+    "heap": (heap, [(0, 0, 0, 2.6, .45, 2.6, "brick"), (0, .45, 0, 1.4, .35, 1.4, "brick")]), "conveyor": (conveyor, [(0, 0, 0, 8, .92, 1.0, "metal")]), "press": (press, [(0, 0, 0, 2.3, 3.2, 1.5, "metal")]), "reels": (props.reels, [(0, 0, 0, 3.2, 1.3, 1.25, "metal")]),
 }
 
 
