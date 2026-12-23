@@ -6,7 +6,8 @@
  * range, so it always covers the world, and later passes recognise it by its depth.
  *
  * For other systems (see docs/CONTRACT.md): `sun`, `setAds`, `pulse`, `addLight`, `particleDepth`, `info`,
- * and `warmUp(object)`, which compiles the shaders of objects that are not in a scene yet, and `upload(resources)`.
+ * and `warmUp(object)`, which compiles the shaders of objects that are not in a scene yet, `upload(resources)`
+ * and `rehearse()`, which spare the first fight its stalls.
  *
  * Things that other areas should know:
  * - `particleDepth` holds the depth of the opaque world, same size as the picture. It is filled just
@@ -231,6 +232,35 @@ export default class RenderSystem {
   }
 
   /**
+   * Draw one frame with everything that a fight shows for the first time: a soldier, the guns the player starts with and
+   * all effects. Compiling is not enough, because Windows drivers finish a shader when it is first drawn. Without this,
+   * the first soldier cost 280 ms and the first shot 230 ms on a laptop.
+   */
+  rehearse() {
+    const { scene, viewScene, camera, enemies, weapons } = this.ctx, undo = [];
+    const set = (object, key, value) => { const before = object[key]; if (before !== value) { object[key] = value; undo.push(() => { object[key] = before; }); } };
+    const place = camera.localToWorld(new THREE.Vector3(0, -1, -3));
+    for (const mesh of enemies?.understudy?.() ?? []) {
+      set(mesh, 'matrixAutoUpdate', true); set(mesh, 'frustumCulled', false); set(mesh, 'visible', true);
+      mesh.position.copy(place); scene.add(mesh); undo.push(() => scene.remove(mesh));
+    }
+    const { rig = null, guns = null, carried = {} } = weapons?.view ?? {};
+    if (rig) set(rig, 'visible', true);
+    for (const slot of weapons?.slots ?? []) { const group = guns?.get(slot.id)?.group; if (group) set(group, 'visible', true); }
+    for (const prop of [carried.shell, carried.frag]) if (prop) set(prop, 'visible', true);
+    for (const root of [scene, viewScene]) root.traverse((o) => {
+      if (!o.isMesh || !o.name.startsWith('fx')) return;
+      set(o, 'visible', true); // Instances that are not in use have no size, so nothing shows.
+      if (o.count === 0) set(o, 'count', 1);
+      if (o.geometry.instanceCount === 0) set(o.geometry, 'instanceCount', 1);
+    });
+    this.shadows.scanIn = 0; // The shadow maps look for new casters now.
+    this.draw(0);
+    while (undo.length) undo.pop()();
+    this.shadows.scanIn = 0;
+  }
+
+  /**
    * Numbers of the last frame alone, with shadow and screen passes. `calls` counts a multi-draw as one, as three does.
    * `draws` counts its parts, which some drivers submit one by one. With `?profile` also GPU milliseconds per pass.
    */
@@ -263,6 +293,7 @@ export default class RenderSystem {
     const small = await shrinkTextures(this.renderer, this.ctx, this.ctx.settings.get('quality'));
     log.info(`${small} textures reduced`);
     if (this.ctx.enemies?.assets?.resources) await this.upload(this.ctx.enemies.assets.resources());
+    this.rehearse(); await nextFrame();
     if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext());
     else if (!this.ctx.engine.harness) { this.draw(0); await nextFrame(); } // Uploads the textures now.
     log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);

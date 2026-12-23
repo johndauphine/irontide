@@ -60,6 +60,9 @@ export default class EnemySystem {
     this.#listen();
   }
 
+  /** Meshes that RenderSystem.rehearse() draws once behind the loading screen. */
+  understudy() { const [first] = this.pool.marksman ?? []; return first ? [first.mesh, first.gunMesh] : []; }
+
   /** Place a living soldier. @returns the enemy, see Soldier.js */
   spawn(position, type = 'rifleman', { yaw = null, passive = false } = {}) {
     const name = TYPES[type] ? type : ALIASES[type] ?? 'rifleman';
