@@ -109,10 +109,10 @@ export class Markers {
       const aimed = Math.hypot(x * width, y * height) < height * 0.09;
       setOpacity(item.inner, !near || (supply && clamped) ? 0 : (ads > 0.5 ? 0.3 : aimed ? 0.5 : supply ? Math.min(0.9, (28 - distance) / 8) : 1));
       setClass(item.edge, 'on', clamped);
-      setOpacity(item.name, clamped ? 0 : 1);
+      setOpacity(item.name, clamped || (supply && distance > 12) ? 0 : 1); // From afar the picture says enough.
       if (clamped) setTransform(item.edge, `rotate(${(Math.atan2(x * width, -y * height) * 57.29578).toFixed(0)}deg)`);
       setTransform(item.node, `translate(${((x + 0.5) * width).toFixed(1)}px,${((y + 0.5) * height).toFixed(1)}px)`);
-      setText(item.dist, distance < 1.5 ? '' : `${Math.round(distance)} m`);
+      setText(item.dist, supply || distance < 1.5 ? '' : `${Math.round(distance)} m`);
     }
   }
 }

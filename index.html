@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>IRONTIDE</title>
+    <link rel="icon" href="data:," />
     <style>
       html, body { margin: 0; height: 100%; background: #050607; overflow: hidden; }
       #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -13,7 +14,7 @@
   <body>
     <canvas id="game"></canvas>
     <!-- All HUD and menu DOM is created by src/ui inside this node. -->
-    <div id="ui"></div>
-    <script type="module" src="/src/main.js"></script>
+    <div id="ui"><p style="position:absolute;left:5%;bottom:5%;margin:0;font:20px sans-serif;color:#eceeea">Loading IRONTIDE</p></div>
+    <script type="module" src="/src/main.js" onerror="document.querySelector('#ui p').textContent = 'The game code could not be downloaded. Check the connection and reload the page.'"></script>
   </body>
 </html>

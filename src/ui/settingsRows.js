@@ -1,13 +1,47 @@
 /** Settings shown on the settings screen: which key, how it is edited and what it does. */
+import { createLogger } from '../core/logger.js';
+
+const log = createLogger('ui');
 const percent = (v) => `${Math.round(v * 100)}%`;
 const times = (v) => v.toFixed(2);
 const ON_OFF = [[true, 'On'], [false, 'Off']];
+
+const PRESETS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
+const PRESET_NOTES = {
+  low: 'Low: soft picture, simple shadows, few particles. For older graphics chips.',
+  medium: 'Medium: slightly soft picture, sharper shadows and contact shading. Suits most laptops.',
+  high: 'High: full resolution, long shadows, hazy sunlight and motion blur. For a current laptop or desktop.',
+  ultra: 'Ultra: drawn above screen resolution with the sharpest shadows. For a dedicated graphics card.',
+};
+/** The render system stores here who chose the preset: 'user', or the preset that its measurement picked. */
+const CHOSEN_BY = 'irontide.preset.v1';
+const chosenBy = () => { try { return localStorage.getItem(CHOSEN_BY); } catch { return 'user'; } };
+let measuring = false;
+
+/** Quality preset. "Automatic" measures this computer with the benchmark of the render system. */
+const quality = {
+  key: 'quality', label: 'Quality preset', fallback: 'high',
+  options: [['auto', 'Automatic'], ...Object.entries(PRESETS)],
+  read: () => (measuring || (chosenBy() !== 'user' && chosenBy() !== null) ? 'auto' : undefined),
+  show: ({ settings }) => (measuring ? 'Measuring' : quality.read() ? `Automatic (${PRESETS[settings.get('quality')]})` : null),
+  about: ({ settings }) => (quality.read() ? `The game measured this computer and chose ${PRESETS[settings.get('quality')] ?? ''}. ` : '') + (PRESET_NOTES[settings.get('quality')] ?? '')
+    + ' While you play, the resolution drops a little when frames take too long.',
+  write: async ({ settings, render }, value, done) => {
+    if (measuring) return;
+    if (value !== 'auto') { settings.set('quality', value); return; }
+    if (!render?.chooser) { try { localStorage.removeItem(CHOSEN_BY); } catch { /* Nothing was stored. */ } return; }
+    measuring = true;
+    const pause = () => new Promise((resolve) => { requestAnimationFrame(() => resolve()); });
+    try { await render.chooser.choose(() => render.draw(1 / 60), render.renderer.getContext(), pause); } catch (error) { log.warn('the measurement failed', error); }
+    measuring = false; done();
+  },
+};
 
 export const DIFFICULTIES = [['recruit', 'Recruit'], ['regular', 'Regular'], ['veteran', 'Veteran']];
 
 export const SETTINGS = [
   { tab: 'Graphics', rows: [
-    { key: 'quality', label: 'Quality preset', fallback: 'high', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], about: 'Resolution, shadows, ambient occlusion and particles. Medium suits most laptops. A few parts change only after a restart of the page.' },
+    quality,
     { key: 'fov', label: 'Field of view', fallback: 80, range: [65, 110, 1], format: (v) => `${v}°`, about: 'How much you see at once. A wide view helps at close range but makes distant targets smaller.' },
     { key: 'headBob', label: 'Camera movement', fallback: 1, range: [0, 1, 0.05], format: percent, about: 'Strength of the view motion while you walk, sprint and land. Lower it if movement makes you feel unwell.' },
     { key: 'showFps', label: 'Frame rate counter', fallback: false, options: ON_OFF, about: 'Shows frames per second in the top right corner.' },

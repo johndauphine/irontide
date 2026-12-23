@@ -55,9 +55,10 @@ export class SoldierAssets {
       ...LOOKS.map((look) => assets.buffer(`enemies/${look}.bin`)),
     ]);
     LOOKS.forEach((look, i) => { this.looks[look] = this.#parse(files[i]); });
+    const model = async (name) => loader.parseAsync(await assets.buffer(`enemies/${name}.glb`), ROOT);
     const [maps, guns] = await Promise.all([
-      Promise.all(LOOKS.map((look) => loader.loadAsync(`${ROOT}${look}_maps.glb`))),
-      Promise.all(GUNS.map((gun) => loader.loadAsync(`${ROOT}gun_${gun}.glb`))),
+      Promise.all(LOOKS.map((look) => model(`${look}_maps`))),
+      Promise.all(GUNS.map((gun) => model(`gun_${gun}`))),
     ]);
     LOOKS.forEach((look, i) => { this.looks[look].materials = this.#materials(maps[i].scene); });
     GUNS.forEach((gun, i) => { this.guns[gun] = this.#gun(guns[i].scene); });

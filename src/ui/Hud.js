@@ -153,7 +153,7 @@ export class Hud {
     if (!reason) return;
     const node = el('span', '', pops.why, reason);
     pop.lines.forEach((line, i) => this.#shift(line, i + 1));
-    pop.lines.unshift(node); pop.lines.splice(4).forEach((n) => n.remove());
+    pop.lines.unshift(node); pop.lines.splice(3).forEach((n) => n.remove());
     this.#shift(node, 0, true);
     const fade = node.animate([{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: 2000, fill: 'both' });
     fade.onfinish = () => { node.remove(); pop.lines = pop.lines.filter((n) => n !== node); };

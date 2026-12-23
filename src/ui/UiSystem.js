@@ -18,9 +18,11 @@ import { Demo } from './Demo.js';
 import { el, metrics, setClass, setOpacity, setText } from './dom.js';
 
 const log = createLogger('ui');
-const LOADING = { ui: 'Starting the renderer', render: 'Preparing physics', physics: 'Loading Saltworks depot', world: 'Placing the operator', player: 'Loading weapons', weapons: 'Loading the garrison', enemies: 'Loading effects', fx: 'Loading audio', audio: 'Preparing the mission', mode: 'Compiling shaders' };
-/** Rough share of the loading time per system. The level is by far the largest download. */
-const WEIGHTS = { ui: 1, render: 8, physics: 4, world: 45, player: 1, weapons: 14, enemies: 14, fx: 5, audio: 6, mode: 2 };
+/** What happens after each system has started, in loading order. */
+const LOADING = { ui: 'Starting the renderer', render: 'Preparing physics', physics: 'Saltworks depot', world: 'Placing the operator', player: 'Weapons', weapons: 'The garrison', enemies: 'Effects', fx: 'Sound', audio: 'Preparing the mission', mode: 'Preparing light and shaders' };
+/** Share of the loading bar that belongs to the download. The rest is light and shaders, which need no network. */
+const DOWNLOAD_SHARE = 0.86;
+const MB = 1e6;
 const PAD = { 0: 'select', 1: 'back', 4: 'previous', 5: 'next', 9: 'back', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const LOCK_RETRY = 0.7; // Browsers refuse pointer lock for about a second after Escape.
 
@@ -40,6 +42,7 @@ export default class UiSystem {
     this.autostart = params.has('autostart');
     this.demoMode = params.has('demo');
     this.showMenu = !this.harness || params.has('menu');
+    uiRoot.replaceChildren(); // The plain loading text of index.html.
     this.#resize();
     addEventListener('resize', () => this.#resize());
     this.hud = new Hud(ctx, uiRoot);
@@ -131,12 +134,14 @@ export default class UiSystem {
   // ---------- events ----------
 
   #listen(events) {
-    this.loaded = 0; this.current = 'ui'; this.base = { finished: 0, requested: 0 }; this.assets = { finished: 0, requested: 0 };
-    events.on('assets:progress', (p) => { this.assets = p; this.#progress(); });
+    this.stage = 'Starting'; this.assets = { bytes: 0, total: 0 }; this.prepared = 0; this.trouble = '';
+    events.on('assets:progress', (p) => { if (p.bytes > this.assets.bytes) this.trouble = ''; this.assets = p; this.#progress(); });
+    events.on('assets:retry', ({ reason, attempt, attempts }) => { this.trouble = `One file did not arrive because ${reason}. Attempt ${attempt} of ${attempts}.`; this.#progress(); });
+    events.on('assets:failed', (event) => this.#downloadFailed(event));
+    events.on('render:progress', ({ progress = 0 }) => { this.prepared = progress; this.stage = LOADING.mode; this.#progress(); });
     events.on('engine:system', ({ key }) => {
-      this.loaded += WEIGHTS[key] ?? 1; this.base = { ...this.assets };
-      const order = Object.keys(WEIGHTS); this.current = order[order.indexOf(key) + 1];
-      this.#progress(LOADING[key]);
+      this.stage = LOADING[key] ?? this.stage; if (key === 'mode') this.allStarted = true;
+      this.#progress();
     });
     events.on('engine:ready', () => this.#ready());
     events.on('engine:failed', ({ error }) => this.#failed(error));
@@ -155,11 +160,22 @@ export default class UiSystem {
     canvas.addEventListener('webglcontextrestored', () => clearTimeout(this.lost));
   }
 
-  #progress(text) {
-    const total = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
-    const wanted = this.assets.requested - this.base.finished;
-    const inside = wanted > 0 ? (this.assets.finished - this.base.finished) / wanted : 0;
-    this.screens.setProgress((this.loaded + inside * (WEIGHTS[this.current] ?? 0) * 0.92) / total, text);
+  /** The bar follows the bytes that have arrived. Once every system runs, light and shaders fill the last part. */
+  #progress() {
+    const { bytes = 0, total = 0, finished = 0, requested = 0 } = this.assets;
+    const arrived = total ? Math.min(1, bytes / total) : requested ? finished / requested * 0.9 : 0;
+    const amount = total ? `${Math.floor(Math.min(bytes, total) / MB)} of ${Math.round(total / MB)} MB` : `${Math.floor(bytes / MB)} MB`;
+    this.screens.setProgress(this.allStarted ? DOWNLOAD_SHARE + (1 - DOWNLOAD_SHARE) * this.prepared : arrived * DOWNLOAD_SHARE, amount, this.stage, this.trouble);
+  }
+
+  /** The game can do without its sounds, but not without any other file. */
+  #downloadFailed({ path, reason, attempts }) {
+    if (path.startsWith('audio/')) { if (!this.silent) { this.silent = true; this.#after(1, () => this.notify('Some sounds could not be downloaded')); } return; }
+    if (this.failed) return;
+    this.failed = true;
+    const { bytes, total } = this.assets; const tried = attempts > 1 ? `after ${attempts} attempts ` : '';
+    const advice = navigator.onLine === false ? 'This computer is offline. Connect it to the internet, then try again.' : 'Check the connection, then try again. The browser keeps the files that did arrive, so the second start is shorter.';
+    this.screens.fail('The download stopped', `${total ? `${Math.floor(bytes / MB)} of ${Math.round(total / MB)} MB arrived, but` : 'Unfortunately'} ${path} could not be loaded ${tried}because ${reason}. ${advice}`);
   }
 
   #failed(error) {
@@ -171,7 +187,7 @@ export default class UiSystem {
     if (this.failed) return;
     if (!this.ctx.render && !this.ctx.params.has('only')) { this.#failed(new Error('the renderer did not start')); return; }
     this.hud.minimap.build(this.ctx);
-    this.screens.setProgress(1, 'Ready');
+    this.screens.setProgress(1, null, 'Ready');
     if (this.demoMode) { this.demo = new Demo(this.ctx, this.hud); this.showScreen(null); return; }
     if (this.autostart) { this.withoutMouse = true; this.showScreen(null); this.ctx.mode?.start?.(); return; }
     if (!this.showMenu) { this.showScreen(null); return; }

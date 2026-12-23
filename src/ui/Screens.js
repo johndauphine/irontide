@@ -96,16 +96,18 @@ export class Screens {
       if (i % 10 === 5) { const figure = el('b', '', gauge, String(i / 5)); figure.style.top = `${100 - i * 2}%`; }
     }
     const status = el('div', 'status', page.frame); status.setAttribute('role', 'status');
-    page.percent = el('b', '', status, '0%'); page.text = el('span', '', status, 'Starting');
+    page.percent = el('b', '', status, '0%'); const lines = el('div', '', status); page.amount = el('span', 'amount', lines); page.text = el('span', '', lines, 'Starting'); page.trouble = el('div', 'trouble', lines);
   }
 
-  /** @param {number} value 0..1, never moves backwards */
-  setProgress(value, text) {
+  /** @param {number} value 0..1, never moves backwards @param {string|null} amount megabytes so far @param {string} text what is loading */
+  setProgress(value, amount, text, trouble = '') {
     const { boot } = this.pages;
     this.progress = Math.max(this.progress, Math.min(1, value));
     setTransform(boot.water, `translateY(${(100 - this.progress * 100).toFixed(1)}%)`);
     setText(boot.percent, `${Math.round(this.progress * 100)}%`);
+    if (amount !== null) setText(boot.amount, amount);
     if (text) setText(boot.text, text);
+    setText(boot.trouble, trouble);
   }
 
   #title() {
@@ -152,12 +154,16 @@ export class Screens {
     const build = (row) => {
       const node = el('div', 'setting', body); node.tabIndex = 0; node.setAttribute('role', 'group'); node.setAttribute('aria-label', row.label);
       el('span', '', node, row.label);
-      const read = () => settings.get(row.key) ?? row.fallback;
-      const write = (value) => { if (value !== read()) { settings.set(row.key, value); show(); } };
+      const read = () => row.read?.(this.ctx) ?? settings.get(row.key) ?? row.fallback;
+      const write = (value) => {
+        if (value === read()) return;
+        if (row.write) row.write(this.ctx, value, () => { if (node.isConnected) { show(); if (document.activeElement === node) tell(); } }); else settings.set(row.key, value);
+        show(); tell();
+      };
       let show;
       if (row.options) {
         const ctl = el('div', 'ctl', node); const left = svg('0 0 12 16', CHEVRON_LEFT, 'chev', ctl); const value = el('span', '', ctl); const right = svg('0 0 12 16', CHEVRON_RIGHT, 'chev', ctl);
-        show = () => setText(value, row.options.find(([v]) => v === read())?.[1] ?? read());
+        show = () => setText(value, row.show?.(this.ctx) ?? row.options.find(([v]) => v === read())?.[1] ?? read());
         const step = (by) => { const i = row.options.findIndex(([v]) => v === read()); write(row.options[(i + by + row.options.length) % row.options.length][0]); };
         node.$adjust = step; left.addEventListener('click', () => step(-1)); right.addEventListener('click', () => step(1)); value.addEventListener('click', () => step(1));
       } else {
@@ -170,7 +176,7 @@ export class Screens {
         track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); drag(e); });
         track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) drag(e); });
       }
-      const tell = () => { setText(heading, row.label); setText(text, row.about); };
+      const tell = () => { setText(heading, row.label); setText(text, typeof row.about === 'function' ? row.about(this.ctx) : row.about); };
       node.addEventListener('focus', tell);
       node.addEventListener('mouseenter', () => node.focus({ preventScroll: true }));
       show();
@@ -205,9 +211,16 @@ export class Screens {
     const page = this.#page('credits', 'panel solid credits');
     el('h1', 'head', page.frame, 'Credits');
     const scroll = el('div', 'scroll', page.frame); page.scroll = scroll;
+    const text = el('div', 'flow', scroll); // Columns need a height that follows the content, or they grow sideways.
     for (const { title, entries } of creditSections()) {
-      const section = el('section', '', scroll); el('h2', '', section, title);
-      for (const entry of entries) el('div', 'entry', section, entry);
+      const section = el('section', '', text); el('h2', '', section, title);
+      for (const { title: name, by, links = [], used, text: note } of entries) {
+        const node = el('div', 'entry', section);
+        if (note !== undefined) { node.textContent = note; continue; }
+        el('b', '', node, name); if (by) el('span', '', node, by);
+        for (const link of links) { const a = el('a', '', node, link.replace(/^https?:\/\/(www\.)?/, '')); a.href = link; a.target = '_blank'; a.rel = 'noopener'; a.tabIndex = -1; }
+        if (used) el('span', 'used', node, `Used for: ${used}`);
+      }
     }
     page.refresh = () => { scroll.scrollTop = 0; };
     this.#keys(page.frame, [['↑ ↓', 'Scroll'], ['Esc', 'Back']]);

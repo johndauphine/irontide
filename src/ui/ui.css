@@ -21,14 +21,14 @@
 
 /* ---------- HUD ---------- */
 .hud { position: absolute; inset: 0; opacity: 0; transition: opacity .35s linear; contain: strict;
-  text-shadow: 0 0 .1rem rgb(0 0 0 / .7), 0 .06rem .5rem rgb(0 0 0 / .55); }
+  text-shadow: 0 0 .09rem rgb(0 0 0 / .95), 0 .07rem .16rem rgb(0 0 0 / .7), 0 0 .55rem rgb(0 0 0 / .5); }
 .hud.on { opacity: 1; }
 /* Corner scrims keep figures readable over sunlit concrete. */
 .hud .scrim { position: absolute; pointer-events: none; }
-.scrim.tl { left: 0; top: 0; width: 34rem; height: 30rem; background: radial-gradient(closest-side at 0 0, rgb(0 0 0 / .0), transparent), radial-gradient(farthest-side at 0 0, rgb(4 7 9 / .5), rgb(4 7 9 / .22) 45%, transparent); }
-.scrim.br { right: 0; bottom: 0; width: 44rem; height: 20rem; background: radial-gradient(farthest-side at 100% 100%, rgb(4 7 9 / .62), rgb(4 7 9 / .3) 45%, transparent); }
-.scrim.bl { left: 0; bottom: 0; width: 36rem; height: 18rem; background: radial-gradient(farthest-side at 0 100%, rgb(4 7 9 / .58), rgb(4 7 9 / .26) 45%, transparent); }
-.scrim.top { left: 50%; top: 0; width: 60rem; margin-left: -30rem; height: 9rem; background: radial-gradient(farthest-side at 50% 0, rgb(4 7 9 / .42), transparent); }
+.scrim.tl { left: 0; top: 0; width: 34rem; height: 30rem; background: radial-gradient(closest-side at 0 0, rgb(0 0 0 / .0), transparent), radial-gradient(farthest-side at 0 0, rgb(4 7 9 / .62), rgb(4 7 9 / .32) 50%, transparent); }
+.scrim.br { right: 0; bottom: 0; width: 44rem; height: 20rem; background: radial-gradient(farthest-side at 100% 100%, rgb(4 7 9 / .74), rgb(4 7 9 / .44) 50%, transparent); }
+.scrim.bl { left: 0; bottom: 0; width: 36rem; height: 18rem; background: radial-gradient(farthest-side at 0 100%, rgb(4 7 9 / .72), rgb(4 7 9 / .42) 50%, transparent); }
+.scrim.top { left: 50%; top: 0; width: 60rem; margin-left: -30rem; height: 9.5rem; background: radial-gradient(farthest-side at 50% 0, rgb(4 7 9 / .6), rgb(4 7 9 / .34) 50%, transparent); }
 /* Ultrawide keeps the HUD within reach of the eye instead of at the far edges. */
 .safe { position: absolute; top: 2.4rem; bottom: 2.4rem; left: 50%; width: min(100vw - 5.2rem, 200vh); transform: translateX(-50%); }
 
@@ -37,7 +37,7 @@
 .compass .strip { position: absolute; left: 50%; top: 0; height: 100%; width: 0; will-change: transform; }
 .compass .strip i { position: absolute; top: .1rem; width: 1px; height: .45rem; background: rgb(var(--paper) / .55); }
 .compass .strip i.big { height: .75rem; background: rgb(var(--paper) / .95); }
-.compass .strip b { position: absolute; top: .85rem; width: 4rem; margin-left: -2rem; text-align: center; font: 500 .92rem/1 'Barlow C'; color: rgb(var(--paper) / .8); }
+.compass .strip b { position: absolute; top: .85rem; width: 4rem; margin-left: -2rem; text-align: center; font: 600 .95rem/1 'Barlow C'; color: rgb(var(--paper) / .92); }
 .compass .strip b.card { font-weight: 700; font-size: 1.22rem; top: .8rem; color: rgb(var(--paper)); }
 .compass .needle { position: absolute; left: 50%; top: -.55rem; width: .7rem; margin-left: -.35rem; height: .42rem; }
 .compass .mark { position: absolute; left: 50%; top: 2.15rem; width: 0; height: 0; }
@@ -61,7 +61,7 @@
 .objective.off { opacity: 0; }
 .objective svg { width: 1.3rem; height: 1.3rem; margin-top: .12rem; }
 .objective .what { font: 600 1.35rem/1.15 'Barlow C'; }
-.objective .detail { font: 500 1.02rem/1.3 'Barlow S'; color: rgb(var(--paper) / .86); margin-top: .12rem; min-height: 1.3rem; }
+.objective .detail { font: 500 1.02rem/1.3 'Barlow S'; color: rgb(var(--paper) / .95); margin-top: .12rem; min-height: 1.3rem; }
 .objective .detail.alert { color: rgb(240 120 96); }
 .bar { position: relative; height: .3rem; background: rgb(var(--ink) / .6); overflow: hidden; box-shadow: 0 0 0 1px rgb(0 0 0 / .25); }
 .bar > i { position: absolute; inset: 0; background: rgb(var(--signal)); transform-origin: 0 0; transform: scaleX(0); }
@@ -73,19 +73,19 @@
 .weapon .gun { width: 11rem; height: 3.6rem; margin-bottom: .15rem; background: rgb(var(--paper)); -webkit-mask: var(--gun) right center / contain no-repeat; mask: var(--gun) right center / contain no-repeat; opacity: .94; }
 .weapon .count { font: 600 4.5rem/.8 'Barlow C'; min-width: 4.4rem; }
 .weapon .count.low { color: rgb(240 104 78); }
-.weapon .reserve { font: 500 1.9rem/.95 'Barlow C'; color: rgb(var(--paper) / .78); min-width: 0; text-align: right; margin-left: -.75rem; }
+.weapon .reserve { font: 500 1.9rem/.95 'Barlow C'; color: rgb(var(--paper) / .9); min-width: 0; text-align: right; margin-left: -.75rem; }
 /* One tick per round. The clip slides over the fill, so a shot costs a single transform. */
 .weapon .ticks { position: relative; height: .72rem; width: 27rem; margin: .75rem 0 .75rem auto; display: flex; justify-content: flex-end; }
 .weapon .ticks i { width: .2rem; height: 100%; margin-left: .22rem; background: rgb(var(--paper) / .92); box-shadow: 0 0 .15rem rgb(0 0 0 / .5); transform-origin: 50% 100%; transition: opacity .12s, transform .16s var(--ease); }
 .weapon .ticks i.spent { opacity: .28; transform: scaleY(.4); }
 .weapon .ticks i.last { background: rgb(240 104 78); }
 .weapon .foot { display: flex; justify-content: flex-end; align-items: center; gap: 1.2rem; height: 1.6rem; }
-.weapon .mode { font: 600 1.02rem/1 'Barlow C'; color: rgb(var(--paper) / .82); display: flex; gap: .45rem; align-items: center; }
+.weapon .mode { font: 600 1.05rem/1 'Barlow C'; color: rgb(var(--paper) / .95); display: flex; gap: .45rem; align-items: center; }
 .weapon .mode svg { height: .8rem; width: 1.7rem; }
 .weapon .nades { display: flex; gap: .3rem; align-items: center; }
 .weapon .nades svg { width: 1.25rem; height: 1.55rem; transition: opacity .15s; }
 .weapon .nades svg.off { display: none; }
-.weapon .alt { font: 500 1.02rem/1 'Barlow C'; color: rgb(var(--paper) / .72); display: flex; gap: .5rem; align-items: center; }
+.weapon .alt { font: 600 1.05rem/1 'Barlow C'; color: rgb(var(--paper) / .95); display: flex; gap: .5rem; align-items: center; }
 
 .vitals { position: absolute; left: 0; bottom: 0; width: 17rem; }
 .vitals .who { font: 600 1.22rem/1 'Barlow C'; display: flex; justify-content: space-between; align-items: flex-end; }
@@ -98,8 +98,8 @@
 .vitals .scale { display: flex; justify-content: space-between; height: .4rem; margin-top: .22rem; }
 .vitals .scale i { width: 1px; background: rgb(var(--paper) / .6); }
 .vitals .scale i:nth-child(even) { height: .22rem; }
-.score { font: 500 1.05rem/1 'Barlow C'; color: rgb(var(--paper) / .85); margin-bottom: .75rem; display: flex; gap: 1.1rem; }
-.score b { font-weight: 600; color: rgb(var(--paper)); margin-left: .3rem; }
+.score { font: 600 1.05rem/1 'Barlow C'; color: rgb(var(--paper) / .92); margin-bottom: .75rem; display: flex; gap: 1.1rem; }
+.score b { font-weight: 700; color: rgb(var(--paper)); margin-left: .3rem; }
 
 .center { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .crosshair { position: absolute; transition: opacity .09s linear; }
@@ -134,13 +134,15 @@
 
 .banner { position: absolute; left: 50%; top: 15%; width: 60rem; margin-left: -30rem; text-align: center; opacity: 0; }
 .banner .big { overflow: hidden; }
-.banner .big span { display: inline-block; font: 700 3.5rem/1.05 'Barlow C'; }
+.banner .big span { display: inline-block; font: 700 3.5rem/1.22 'Barlow C'; }
 .banner .small { font: 500 1.3rem/1.4 'Barlow S'; color: rgb(var(--paper) / .92); }
-.banner .rule { display: block; width: 22rem; height: 2px; margin: .5rem auto .5rem; background: rgb(var(--signal)); }
+.banner .rule { display: block; width: 22rem; height: 2px; margin: .15rem auto .5rem; background: rgb(var(--signal)); }
 .banner.danger .rule { background: rgb(var(--danger)); }
-.subtitle { position: absolute; left: 50%; bottom: 3.4rem; width: 46rem; margin-left: -23rem; text-align: center; font: 500 1.35rem/1.4 'Barlow S'; opacity: 0; transition: opacity .2s; }
+.subtitle { position: absolute; left: 50%; bottom: 3.4rem; width: 46rem; margin-left: -23rem; text-align: center; font: 500 1.35rem/1.4 'Barlow S'; opacity: 0; transition: opacity .2s; text-wrap: balance; isolation: isolate; }
+/* A soft dark field behind the line: the ground there can be white. */
+.subtitle::before { content: ''; position: absolute; inset: -1.3rem -5rem; z-index: -1; background: radial-gradient(closest-side, rgb(4 7 9 / .62), rgb(4 7 9 / .4) 55%, transparent); }
 .subtitle.on { opacity: 1; }
-.subtitle b { font-weight: 500; color: rgb(var(--signal)); margin-right: .4rem; }
+.subtitle b { font-weight: 600; color: rgb(var(--signal)); margin-right: .4rem; }
 .notes { position: absolute; right: 0; top: 0; width: 24rem; text-align: right; }
 .notes div { position: absolute; right: 0; top: 0; font: 500 1.15rem/1.4 'Barlow C'; opacity: 0; }
 
@@ -202,6 +204,8 @@
 .boot .gauge i { position: absolute; right: 0; width: .7rem; height: 2px; background: rgb(var(--paper) / .5); }
 .boot .gauge i.big { width: 1.5rem; background: rgb(var(--paper) / .95); }
 .boot .status { position: absolute; left: 0; bottom: 0; width: 60%; font: 500 1.3rem/1.4 'Barlow S'; color: rgb(var(--paper) / .82); display: flex; gap: 1.2rem; align-items: baseline; }
+.boot .status .amount { color: rgb(var(--paper)); margin-right: 1.2rem; }
+.boot .status .trouble { font-size: 1.1rem; color: rgb(var(--signal)); min-height: 1.4em; }
 .boot .status b { font: 600 2.4rem/1 'Barlow C'; color: rgb(var(--paper)); min-width: 4.6rem; }
 
 .panel .shade { background: rgb(5 8 10 / .8); }
@@ -242,9 +246,15 @@
 .controls .bind { display: flex; justify-content: space-between; align-items: center; height: 3.5rem; border-top: 1px solid rgb(var(--paper) / .16); font: 500 1.4rem/1 'Barlow S'; }
 .controls .bind div { display: flex; gap: .35rem; }
 
-.credits .scroll { position: absolute; top: 7rem; bottom: 4rem; left: 0; right: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--paper) / .4) transparent; columns: 2; column-gap: 4rem; user-select: text; }
+.credits .scroll { position: absolute; top: 7rem; bottom: 4rem; left: 0; right: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--paper) / .4) transparent; user-select: text; }
+.credits .flow { columns: 2; column-gap: 4rem; padding-right: 1.5rem; }
 .credits h2 { font: 600 1.8rem/1.2 'Barlow C'; margin: 0 0 .5rem; break-after: avoid; }
 .credits .entry, .credits .scroll p { font: 400 1.08rem/1.5 'Barlow S'; color: rgb(var(--paper) / .86); padding: .4rem 0; border-top: 1px solid rgb(var(--paper) / .13); overflow-wrap: anywhere; break-inside: avoid; }
+.credits .entry b, .credits .entry span, .credits .entry a { display: block; }
+.credits .entry b { font-weight: 500; color: rgb(var(--paper)); }
+.credits .entry a { color: inherit; opacity: .72; text-decoration: none; }
+.credits .entry a:hover { opacity: 1; text-decoration: underline; }
+.credits .entry .used { opacity: .72; }
 .credits section { margin-bottom: 2rem; }
 
 .death .shade { background: radial-gradient(ellipse at 50% 45%, rgb(20 4 3 / .35), rgb(8 2 2 / .9)); }
