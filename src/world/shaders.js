@@ -165,7 +165,8 @@ const AMBIENT = /* glsl */`
   vec3 probeLight = getIBLIrradiance( geometryNormal ) * open + ironProbe.bounce;
   float baked = vLayer.z * lightRange.y;
   if ( baked > 0.5 ) {
-    vec3 bakedLight = levelBake( vLight );
+    // The bake holds a warmer sky than the picture shows. Shade in the open is blue, bounced light indoors is warm.
+    vec3 bakedLight = levelBake( vLight ) * mix( vec3( 1.42, 1.32, 1.18 ), vec3( 0.80, 0.98, 1.28 ), smoothstep( 0.05, 0.55, open ) );
     // The bake knows the flat surface only. Let the normal map catch light from the side the probes say is brighter.
     vec3 flatNormal = normalize( vWorldNormal ) * ( gl_FrontFacing ? 1.0 : - 1.0 );
     float shape = dot( n, vec3( 0.0, 0.45, 0.0 ) + ironSun.xyz * vec3( 0.35, 0.0, 0.35 ) ) - dot( flatNormal, vec3( 0.0, 0.45, 0.0 ) + ironSun.xyz * vec3( 0.35, 0.0, 0.35 ) );

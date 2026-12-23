@@ -330,7 +330,7 @@ export default class RenderSystem {
     Object.assign(frame, { options, camera, viewCamera, dt, time: this.time, sunMap: this.shadows.staticTarget.depthTexture, mark: this.timings.mark });
     frame.openness = this.probes.openness(camera.position);
     // Indoors the air near the eye is clear. The change is slow enough to pass unnoticed in a doorway.
-    const clear = FOG.indoors * (1 - THREE.MathUtils.smoothstep(frame.openness, 0.12, 0.45));
+    const clear = THREE.MathUtils.lerp(FOG.indoors, FOG.near, THREE.MathUtils.smoothstep(frame.openness, 0.12, 0.45));
     shared.ironFog.value[3] += (clear - shared.ironFog.value[3]) * (post.snap > 0 ? 1 : Math.min(1, dt * 2.5));
     this.#fadeEffects(dt);
     post.draw(frame);

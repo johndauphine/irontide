@@ -13,7 +13,7 @@ export const SUN_INTENSITY = 10;
  * What the picture shows, as opposed to what the light bake assumed. The sun is redder and stronger than in the
  * bake, and the ambient light a little weaker, which gives the late-afternoon mood without a new bake.
  */
-export const SUN_TINT = [1.0, 0.74, 0.45];
+export const SUN_TINT = [1.0, 0.76, 0.50];
 export const SUN_GAIN = 1.45;
 
 /** Mean reflectance of the level, used for light bounced off surfaces that the probes cannot see. */
@@ -21,9 +21,9 @@ export const GROUND_ALBEDO = [0.30, 0.26, 0.21];
 
 /**
  * Haze. Density per metre at ground level, the height over which it falls by a factor of e, and the metres
- * in front of the eye that stay clear while the camera is indoors, so that rooms have no veil.
+ * in front of the eye that stay clear outdoors and indoors, so that only the distance is hazy.
  */
-export const FOG = { density: 0.0062, height: 18, indoors: 26 };
+export const FOG = { density: 0.0046, height: 22, near: 14, indoors: 30 };
 
 /** Object layers that mark shadow casters. The main camera does not use them. */
 export const LAYER_STATIC = 28;

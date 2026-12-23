@@ -227,12 +227,12 @@ vec3 curve( vec3 c ) {
 
 vec3 grade( vec3 c ) {
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c = mix( vec3( l ), c, 0.98 );
+  c = mix( vec3( l ), c, 1.10 );
   // Teal-grey shadows against warm highlights, then a small lift: haze never leaves true black.
   float dark = 1.0 - smoothstep( 0.0, 0.42, l );
   float light = smoothstep( 0.35, 0.95, l );
-  c *= mix( vec3( 1.0 ), vec3( 0.95, 1.01, 1.05 ), dark );
-  c *= mix( vec3( 1.0 ), vec3( 1.03, 1.0, 0.94 ), light );
+  c *= mix( vec3( 1.0 ), vec3( 0.93, 1.0, 1.08 ), dark );
+  c *= mix( vec3( 1.0 ), vec3( 1.03, 1.0, 0.95 ), light );
   // Contrast around middle grey, in display space.
   vec3 s = c * c * ( 3.0 - 2.0 * c );
   c = mix( c, s, 0.34 );
@@ -479,9 +479,9 @@ export class PostChain {
       u.strength.value = options.ao ? 1 : 0;
       u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
       // Indoors the beams stand out against dark walls from every side. Outdoors that would only be a veil.
-      u.side.value += (0.015 + 0.07 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
+      u.side.value += (0.008 + 0.15 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
       // Toward the sun a hall would drown in its own beams, so they are weaker there.
-      u.ahead.value = THREE.MathUtils.lerp(0.9, 0.22, THREE.MathUtils.clamp((u.side.value - 0.015) / 0.07, 0, 1));
+      u.ahead.value = THREE.MathUtils.lerp(0.28, 0.30, THREE.MathUtils.clamp((u.side.value - 0.008) / 0.15, 0, 1));
       const gunTan = Math.tan(THREE.MathUtils.degToRad(viewCamera.fov) / 2) / viewCamera.zoom;
       u.gunTan.value.set(gunTan * viewCamera.aspect, gunTan);
       u.sunMap.value = frame.sunMap; u.viewToWorld.value.copy(camera.matrixWorld);
