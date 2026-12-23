@@ -65,9 +65,9 @@ RIDGE = {"Pelvis": (0, 0.92, 0), "Spine": (0, 1.00, 0), "Spine1": (0, 1.12, 0), 
          "L Thigh": (-0.10, 0.88, 0), "R Thigh": (0.10, 0.88, 0), "L Calf": (-0.11, 0.48, -0.03), "R Calf": (0.11, 0.48, -0.03)}
 
 RECIPES = {
-    "rifleman": Recipe("op3", crop=(1.0, 0.5), size=(4096, 2048), saturation=0.62, tone=(0.92, 0.88, 0.80)),
-    "assaulter": Recipe("op4", scale=1.02, saturation=0.72, tone=(0.98, 0.96, 0.92)),
-    "heavy": Recipe("op2", crop=(1.0, 0.5), size=(4096, 2048), scale=1.04, saturation=0.8),
+    "rifleman": Recipe("op3", glove_tone=(0.95, 0.90, 0.80), crop=(1.0, 0.5), size=(4096, 2048), saturation=0.62, tone=(0.92, 0.88, 0.80)),
+    "assaulter": Recipe("op4", glove_tone=(0.55, 0.55, 0.58), scale=1.02, saturation=0.72, tone=(0.98, 0.96, 0.92)),
+    "heavy": Recipe("op2", glove_tone=(0.60, 0.62, 0.58), crop=(1.0, 0.5), size=(4096, 2048), scale=1.04, saturation=0.8),
     "marksman": Recipe("ridge", scale=1.04, saturation=0.72, tone=(1.06, 1.0, 0.92), joints=RIDGE, hips=(0.95, 0.76)),
 }
 
@@ -231,7 +231,7 @@ def assemble(name: str, recipe: Recipe, rest: dict, frames: dict) -> tuple[Model
 
 
 def paint(name: str, recipe: Recipe, images: dict) -> None:
-    """Body maps cut from the atlas, and the glove maps cut from the maps of enemies_geartex.py."""
+    """Body maps cut from the atlas, and the glove maps of the first-person arm in the tone of the look."""
     if recipe.colour:
         images["color"] = Image.open(SOURCES / recipe.colour).convert("RGB")
     for kind, image in images.items():
@@ -241,8 +241,7 @@ def paint(name: str, recipe: Recipe, images: dict) -> None:
             pixels = np.asarray(image, np.float32); grey = pixels.mean(2, keepdims=True)
             image = Image.fromarray(np.clip((grey + (pixels - grey) * recipe.saturation) * recipe.tone, 0, 255).astype(np.uint8))
         image.save(WORK / f"{name}_body_{kind}.png")
-        glove = WORK / "gloves" / f"{name}_{kind}.png"
-        image = Image.open(glove).convert("RGB")
+        image = Image.open(hands.ARM.with_name(f"glove_{kind}.webp")).convert("RGB").resize((1024, 1024), Image.LANCZOS)
         if kind == "color":
             image = Image.fromarray(np.clip(np.asarray(image, np.float32) * recipe.glove_tone, 0, 255).astype(np.uint8))
         image.save(WORK / f"{name}_gear_{kind}.png")

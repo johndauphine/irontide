@@ -1,4 +1,4 @@
-"""Gloved hands with finger bones for the soldiers, taken from the first-person arm (tools/weapons_arms.py).
+"""Gloved hands with finger bones for the soldiers, taken from the first-person arm (tools/weapons_handarm.py).
 
 The hands of the source bodies are mittens with painted fingers. The game already owns a modelled tactical glove, so
 the soldiers wear the same one with fewer triangles. Hand space follows WebXR: -Z toward the finger tips, +Y the back
@@ -19,11 +19,11 @@ from weapons_guns import Glb
 
 ARM = Path(__file__).resolve().parent.parent / "public/assets/weapons/arm.glb"
 FINGERS = ["thumb", "index", "middle", "ring", "pinky"]
-SCALE = 1.05          # Gloves over big hands: slightly larger than the player's own, which reads better at a distance.
-PALM = np.array([0, -0.0175, -0.074]) * SCALE
+SCALE = 0.95          # The glove is thick, so a slightly smaller one suits the bodies.
+PALM = np.array([0, -0.0270, -0.074]) * SCALE
 WRIST = 0.044         # How far the glove runs up the forearm before the sleeve hides it.
-RADII = {"thumb": (0.0120, 0.0106, 0.0096), "index": (0.0098, 0.0088, 0.0080), "middle": (0.0100, 0.0090, 0.0082),
-         "ring": (0.0096, 0.0086, 0.0078), "pinky": (0.0088, 0.0078, 0.0072)}
+RADII = {"thumb": (0.0150, 0.0135, 0.0108), "index": (0.0140, 0.0128, 0.0094), "middle": (0.0130, 0.0122, 0.0093),
+         "ring": (0.0126, 0.0122, 0.0090), "pinky": (0.0120, 0.0110, 0.0082)}
 MIRROR = np.diag([-1.0, 1.0, 1.0])
 
 
