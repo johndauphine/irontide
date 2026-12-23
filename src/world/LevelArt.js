@@ -19,7 +19,7 @@ const STREAMS = {
   uv1: ['aLight', Uint16Array, 2, true], col: ['aTint', Uint8Array, 4, true], lay: ['aLayer', Uint8Array, 4, false],
 };
 /** Distances in metres, per metre of prop size, at which the levels of detail change. */
-const DETAIL = [9, 24];
+const DETAIL = [7, 18];
 const SLICES = 12; // The levels of detail of one twelfth of the props are updated per frame.
 const _matrix = new THREE.Matrix4();
 const _scale = new THREE.Vector3();
@@ -66,7 +66,7 @@ class Batch {
 }
 
 export class LevelArt {
-  constructor(ctx) { this.ctx = ctx; this.props = []; this.cursor = 0; this.frame = 0; }
+  constructor(ctx) { this.ctx = ctx; this.props = []; this.cursor = 0; this.frame = 0; this.eye = new THREE.Vector3(); }
 
   async load() {
     const { assets, scene } = this.ctx;
@@ -168,7 +168,9 @@ export class LevelArt {
     this.frame += 1;
     if (this.frame < 4) return; // The static shadow map is drawn first, with everything visible.
     const { props } = this, eye = this.ctx.camera.position, zoom = 80 / Math.max(this.ctx.camera.fov, 10);
-    const count = this.frame === 4 ? props.length : Math.ceil(props.length / SLICES);
+    const jumped = this.eye.distanceToSquared(eye) > 9; // A respawn or a camera cut: choose all levels at once.
+    this.eye.copy(eye);
+    const count = this.frame === 4 || jumped ? props.length : Math.ceil(props.length / SLICES);
     for (let n = 0; n < count; n += 1) {
       this.cursor = (this.cursor + 1) % props.length;
       const prop = props[this.cursor];

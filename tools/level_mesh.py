@@ -214,7 +214,7 @@ def chart(c: Chunk) -> None:
     centers = (c.pos[c.tri[:, 0]] + c.pos[c.tri[:, 1]] + c.pos[c.tri[:, 2]]) / 3
     for i in np.nonzero(c.bake)[0]:
         axis = axes[side[i]]
-        if tree.ray_cast(Vector(centers[i] + axis * 0.004), Vector(axis), 1.2)[0] is not None and c.light[0] != "box": c.bake[i] = False
+        if tree.ray_cast(Vector(centers[i] + axis * 0.004), Vector(axis), 0.4 if c.light[0] == "box" else 1.2)[0] is not None: c.bake[i] = False
 
 
 def pack(charts: list[tuple], size: int, pad: int = 2) -> list[tuple[int, int]]:

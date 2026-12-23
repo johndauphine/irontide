@@ -112,7 +112,9 @@ def source_material(source: str, material: str) -> dict:
     if alpha and color.getchannel("A").getextrema() == (255, 255):
         # The mirror holds JPEGs without the alpha map, but the background is black there, so its edge gives the outline.
         level = np.asarray(color)[..., :3].max(2).astype("f4") / 255; color.putalpha(Image.fromarray((np.clip((level - .055) / .07, 0, 1) * 255).astype("u1")))
-    return dict(color=color, normal=image(m.get("normalTexture"), "RGB"), arm=image(pbr.get("metallicRoughnessTexture"), "RGB"),
+    arm = image(pbr.get("metallicRoughnessTexture"), "RGB")
+    if arm and np.asarray(arm)[..., 0].mean() < 12: arm = Image.merge("RGB", (Image.new("L", arm.size, 255), *arm.split()[1:]))  # no occlusion in the source reads as black
+    return dict(color=color, normal=image(m.get("normalTexture"), "RGB"), arm=arm,
                 factor=pbr.get("baseColorFactor", [0.5, 0.5, 0.5, 1]), alpha=alpha)
 
 

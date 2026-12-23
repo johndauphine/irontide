@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const SHAPES = { barrel: 'cylinder', trashcan: 'cylinder', tyre: 'cylinder' };
 const MASS = { barrel_steel: 24, barrel_blue: 18, barrel_red: 60, tyre: 9, cardboard: 1.2, jerry_red: 4, jerry_green: 4, trashcan_rust: 7 };
-const BLAST = { radius: 6.5, damage: 150 };
+const BLAST = { radius: 6.5, damage: 150, playerDamage: 95, impulse: 15 };
 const FUSE = 0.12; // Seconds between two barrels of a chain.
 const _center = new THREE.Vector3();
 
@@ -62,8 +62,20 @@ export class DynamicProps {
       const { entry } = fuse;
       entry.gone = true; this.art.show(entry.prop, false); this.ctx.physics?.removeProp?.(entry.proxy);
       _center.set(0, (entry.prop.max[1] - entry.prop.min[1]) / 2, 0).applyQuaternion(entry.proxy.quaternion).add(entry.proxy.position);
+      this.#push();
       this.ctx.events.emit('explosion', { position: _center.clone(), radius: BLAST.radius, damage: BLAST.damage, source: 'barrel' });
     }
+  }
+
+  /** Throw props and hurt the player. Soldiers, effects and sound react to the event. */
+  #push() {
+    const { physics, player } = this.ctx;
+    physics?.explode?.(_center, BLAST.radius, BLAST.impulse);
+    if (!player?.alive || !player.eye) return;
+    const distance = _center.distanceTo(player.eye);
+    if (distance > BLAST.radius) return;
+    const share = (1 - distance / BLAST.radius) * (physics?.blastExposure?.(_center, player.eye) ?? 1);
+    if (share > 0.02) player.damage?.(BLAST.playerDamage * share, _center.clone(), 'explosion');
   }
 
   /** Bring exploded barrels back for a new run. Physics puts the other props back itself. */

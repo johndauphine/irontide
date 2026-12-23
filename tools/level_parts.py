@@ -121,7 +121,7 @@ def container(item) -> list[Chunk]:
             bits.append(beam((x, 0.98, .06), (x + .34, 0.94, .06), .012, .045, "paint", tint=GALV, damage=.4, under="rust")); bits.append(box(x + .2, x + .32, .86, 1.03, .0, .05, "paint", tint=GALV, under="rust", damage=.6))
         bits += [box(-0.012, 0.0, 0, h - .3, -0.03, 0.012, "paint", tint=(.02, .02, .02)), box(d - 0.004, d + 0.014, 0, h - .3, -0.03, 0.012, "paint", tint=(.02, .02, .02))]
         return merge(bits)
-    ends = [1] if -1 not in opened else [1, -1]
+    shell, doors, lining = parts, [], []; ends = [1] if -1 not in opened else [1, -1]
     for e in ends:
         swing = 0 if e not in opened else 1
         for s in (1, -1):
@@ -130,17 +130,18 @@ def container(item) -> list[Chunk]:
                 door.pos[:, 0] *= -1; door.nor[:, 0] *= -1; door.tri = door.tri[:, ::-1]
             angle = 90 if not swing else (90 + s * -float(RNG.uniform(150, 172)))
             # Local +Z becomes +X of the container; hinges sit at the corner posts.
-            parts.append(place(place(door, 0, 0.14, 0, angle), hx - 0.03 + (0.05 if swing else 0), 0, s * (hz - 0.13) if not swing else s * (hz - 0.02)) if e > 0 else place(place(place(door, 0, .14, 0, angle), hx - .03 + (.05 if swing else 0), 0, s * (hz - .02)), 0, 0, 0, 180))
+            (doors if swing else parts).append(place(place(door, 0, 0.14, 0, angle), hx - 0.03 + (0.05 if swing else 0), 0, s * (hz - 0.13) if not swing else s * (hz - 0.02)) if e > 0 else place(place(place(door, 0, .14, 0, angle), hx - .03 + (.05 if swing else 0), 0, s * (hz - .02)), 0, 0, 0, 180))
     if opened:
         inner = dict(under="rust", tint=tuple(t * .55 + .16 for t in skin["tint"]), damage=.5)
-        for s in (1, -1): parts.append(place(corrugated(length - .3, h - .3, **inner), 0, .15, s * (hz - 0.085), 180 if s > 0 else 0))
-        parts += [box(-hx + .02, hx - .02, h - .24, h - .05, min(s * (hz - .05), s * (hz - .15)), max(s * (hz - .05), s * (hz - .15)), "paint", skip="xX", **inner) for s in (1, -1)]
-        parts += [place(corrugated(length - .3, w - .2, .42, .02, **inner), 0, h - .07, -hz + .1, 0, 90), box(-hx + .02, hx - .02, .02, .13, -hz + .08, hz - .08, "planks", skip="y", tint=(.8, .74, .66))]
-        if -1 not in opened: parts.append(place(corrugated(w - .28, h - .3, .26, **inner), -hx + .1, .15, 0, 90))
-    c = merge(parts, light=("box", item.yaw), density=2.0 if item.far else 9.0, name=f"container {item.x:g} {item.z:g} {item.y:g}")
-    c = place(c, item.x, item.y, item.z, item.yaw)
-    if item.y > 0.1: c.density = 6.0 if not item.far else 2.0
-    return [c]
+        for s in (1, -1): lining.append(place(corrugated(length - .3, h - .3, **inner), 0, .15, s * (hz - 0.085), 180 if s > 0 else 0))
+        lining += [box(-hx + .02, hx - .02, h - .24, h - .05, min(s * (hz - .05), s * (hz - .15)), max(s * (hz - .05), s * (hz - .15)), "paint", skip="xX", **inner) for s in (1, -1)]
+        lining += [place(corrugated(length - .3, w - .2, .42, .02, **inner), 0, h - .07, -hz + .1, 0, 90), box(-hx + .02, hx - .02, .02, .13, -hz + .08, hz - .08, "planks", skip="y", tint=(.8, .74, .66))]
+        if -1 not in opened: lining.append(place(corrugated(w - .28, h - .3, .26, **inner), -hx + .1, .15, 0, 90))
+    # Inside and outside face the same ways, so they need separate light charts. Open doors use the probes.
+    out = []
+    for group, light in ((shell, ("box", item.yaw)), (lining, ("box", item.yaw)), (doors, None)):
+        if group: out.append(place(merge(group, light=light, density=2.0 if item.far else 6.0 if item.y > .1 else 9.0, name=f"container {item.x:g} {item.z:g} {item.y:g}"), item.x, item.y, item.z, item.yaw))
+    return out
 
 
 # ---------------------------------------------------------------- hall and annex

@@ -34,7 +34,7 @@ def _set_pieces(lay: Layout) -> None:
     put("tank", 26.8, 12.3, 5); put("tank", 28.15, 12.45, -7); put("tank", 26.8, 12.3, 11, 1.19, fill=.3); put("tank", -23.2, 10.1, 12); put("tank", -24.6, 10.0, 3); put("heap", 34.6, 20.0, 0, seed=9, r=1.6, h=.7)
     # Market Street.
     put("scaffold", -14.5, -24.93, 0, SW, net=tarp(.24, .36, .44)); put("skip", -20.2, -21.2, 5); put("heap", -14.9, -21.4, 0, seed=4); put("heap", 13.0, -21.2, 0, seed=7, r=2.1, h=1.0); put("gabion", .4, -18.0, 90); put("gabion", 3.0, -21.5, 2)
-    put("cargo", -40.4, -19.4, 96, seed=4); put("drum", 23.4, -19.9, 40); put("drum", -28.6, -18.4, 70); put("gabion", 40.3, -21.0, 90, n=1)
+    put("cargo", -40.4, -19.4, 96, seed=4); put("drum", 34.6, -17.0, 20); put("drum", -28.6, -18.4, 70); put("gabion", 40.3, -21.0, 90, n=1)
     # Alleys and court.
     put("skip", -23.4, -7.4, 86, tint=tarp(.30, .36, .30)); put("reels", 28.6, -13.0, 4); put("tank", 31.0, 13.2, 30, fill=.8); put("pipes", 26.2, -1.9, 88, rows=2, length=4.0); put("heap", -8.6, -30.4, 0, seed=12, r=1.3, h=.6); put("cargo", 40.0, -32.4, 2, seed=8)
     # Roofs, and wires over the alleys.
