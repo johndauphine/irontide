@@ -19,9 +19,10 @@ export const MODES = { auto: Infinity, burst: 3, semi: 1, pump: 1, bolt: 1 };
 
 /**
  * The handguard lies on the palm and the hand crosses under it. Seen along the barrel, a hand that points forward hides
- * its own fingers and thumb and looks like a stump, so it is turned across until the player sees thumb, web and wrist.
+ * its own fingers and thumb and looks like a stump, so it is turned across until the player sees thumb and web, but no
+ * further than the forearm can follow (see ARMS in Viewmodel.js).
  */
-const RIFLE_GUARD_HAND = { fingers: [0.92, 0.15, -0.36], back: [0, -0.98, -0.20] };
+const RIFLE_GUARD_HAND = { fingers: [0.80, 0.25, -0.55], back: [0.10, -0.95, -0.30] };
 
 export const WEAPONS = {
   carbine: {
@@ -117,9 +118,9 @@ export const WEAPONS = {
     boltTravel: [0, 0, 0.040], locksOpen: true, flash: 0.7, casing: 'pistol',
     sight: { y: 0.0612, z: 0.020, distance: 0.370 },
     hip: { position: [0.074, -0.108, -0.300], rotation: [1.5, 3.6, -2.0] },
-    arms: { right: [0.190, -0.300, 0.150], left: [0.170, -0.300, 0.150], pole: [0.5, -1, 0.1] },
+    arms: { right: [0.110, -0.400, 0.050], left: [0.420, -0.350, 0.210], pole: [0.2, 0, 0.29], leftPole: [0.24, 0.09, 0.29] },
     right: { at: [0.0150, -0.025, 0.022], fingers: [-0.12, -0.16, -0.98], back: [0.97, 0.04, -0.16] },
-    left: { at: [-0.0290, -0.040, -0.004], fingers: [0.42, -0.42, -0.80], back: [-0.82, -0.18, -0.54], pose: 'clasp' },
+    left: { at: [-0.0290, -0.040, -0.004], fingers: [0.62, 0.10, -0.78], back: [-0.76, -0.10, -0.64], pose: 'clasp' },
     leftMag: { at: [-0.004, -0.093, 0.035], fingers: [0.30, 0.50, -0.80], back: [-0.30, -0.80, -0.50] },
     release: [-0.017, 0.022, -0.015], handle: [0, 0.050, 0.015], trigger: [0, 0.014, -0.048],
     magDrop: [0, -1, 0.31],

@@ -24,8 +24,13 @@ const SPRINT = { long: [-0.045, 0.022, 0.010, -7, 36, 16], pistol: [-0.030, 0.01
 const TACTICAL = { long: [0.080, 0.078, -0.075, 49, -29, 41], pistol: [0.082, 0.056, -0.048, 54, -20, 27] };
 /** Rest the index finger along the receiver when the weapon is out of action. */
 const INDEXED = { long: [-15, 6, 5, 23], pistol: [-9, 6, 4, 11] };
-/** Shoulder places in view space, both given as if for the right side, and where the elbows point. */
-const ARMS = { right: [0.270, -0.350, 0.130], left: [0.310, -0.450, 0.070], pole: [0.8, -0.9, 0.05] };
+/**
+ * Shoulder places in view space, both given as if for the right side, and where the elbows point. The left elbow stands
+ * out, so that the forearm runs into the hand of RIFLE_GUARD_HAND in a nearly straight line and
+ * the wrist does not look broken. The values are a fit over the hip, aim and sprint poses: `ArmRig.wristBend` of the left
+ * arm is 20 degrees or less in those checked on the long guns.
+ */
+const ARMS = { right: [0.270, -0.350, 0.130], left: [0.300, -0.360, 0.110], pole: [0.8, -0.9, 0.05], leftPole: [1.07, 0.07, 0.22] };
 const HAND_FORWARD = new THREE.Vector3(), HAND_BACK = new THREE.Vector3();
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion() , _e = new THREE.Euler(), _m = new THREE.Matrix4();
@@ -177,9 +182,9 @@ export class Viewmodel {
     this.current = this.guns.get(id);
     this.current.group.visible = true;
     this.set = this.anchors.get(id);
-    const { right, left, pole } = this.current.definition.arms ?? ARMS;
+    const { right, left, pole, leftPole } = this.current.definition.arms ?? ARMS;
     this.right.shoulder.fromArray(right); this.left.shoulder.fromArray(left);
-    this.right.pole.fromArray(pole); this.left.pole.fromArray(pole);
+    this.right.pole.fromArray(pole); this.left.pole.fromArray(leftPole);
     this.stop(); this.#showDefaults();
   }
 
