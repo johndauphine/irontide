@@ -6,7 +6,7 @@
  * range, so it always covers the world, and later passes recognise it by its depth.
  *
  * For other systems (see docs/CONTRACT.md): `sun`, `setAds`, `pulse`, `addLight`, `particleDepth`, `info`,
- * and `warmUp(object)`, which compiles the shaders of objects that are not in a scene yet.
+ * and `warmUp(object)`, which compiles the shaders of objects that are not in a scene yet, and `upload(resources)`.
  *
  * Things that other areas should know:
  * - `particleDepth` holds the depth of the opaque world, same size as the picture. It is filled just
@@ -214,6 +214,23 @@ export default class RenderSystem {
   }
 
   /**
+   * Send textures and vertex buffers to the graphics card now, not on the frame that first shows them. One soldier
+   * type alone holds about 20 MB, which stalled the first frame of a fight. Each step is small, so the page stays alive.
+   * @param {{textures: Iterable<THREE.Texture>, geometries: Iterable<THREE.BufferGeometry>}} resources
+   */
+  async upload({ textures, geometries }) {
+    const { renderer } = this, bare = new THREE.Scene(), camera = new THREE.Camera(), target = new THREE.WebGLRenderTarget(1, 1);
+    const material = new THREE.MeshBasicMaterial(), before = renderer.getRenderTarget(), { autoUpdate } = renderer.shadowMap;
+    for (const texture of new Set(textures)) { renderer.initTexture(texture); await nextFrame(); }
+    // Drawing a mesh uploads every attribute of its geometry, whichever material it wears.
+    for (const geometry of new Set(geometries)) { const mesh = new THREE.Mesh(geometry, material); mesh.frustumCulled = false; bare.add(mesh); }
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(target); renderer.render(bare, camera); renderer.setRenderTarget(before);
+    renderer.shadowMap.autoUpdate = autoUpdate;
+    material.dispose(); target.dispose();
+  }
+
+  /**
    * Numbers of the last frame alone, with shadow and screen passes. `calls` counts a multi-draw as one, as three does.
    * `draws` counts its parts, which some drivers submit one by one. With `?profile` also GPU milliseconds per pass.
    */
@@ -245,6 +262,7 @@ export default class RenderSystem {
     await this.warmUp(scene);
     const small = await shrinkTextures(this.renderer, this.ctx, this.ctx.settings.get('quality'));
     log.info(`${small} textures reduced`);
+    if (this.ctx.enemies?.assets?.resources) await this.upload(this.ctx.enemies.assets.resources());
     if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext());
     else if (!this.ctx.engine.harness) { this.draw(0); await nextFrame(); } // Uploads the textures now.
     log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);

@@ -140,6 +140,14 @@ export class SoldierAssets {
     });
   }
 
+  /** Everything that the graphics card needs before a soldier of any type can appear, for RenderSystem.upload(). */
+  resources() {
+    const materials = [...Object.values(this.looks).flatMap((look) => look.materials), ...Object.values(this.guns).map((gun) => gun.material)];
+    const textures = materials.flatMap((m) => [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]).filter(Boolean);
+    const geometries = [...Object.values(this.looks).flatMap((look) => look.variants.flat()), ...Object.values(this.guns).flatMap((gun) => [gun.gun, gun.magazine])].filter(Boolean);
+    return { textures, geometries };
+  }
+
   /** Materials of a look in another shade. They share textures and shader programs, and are made once. */
   tinted(look, colour) {
     const entry = this.looks[look];

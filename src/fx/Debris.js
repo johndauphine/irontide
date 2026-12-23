@@ -57,6 +57,8 @@ export class Debris {
     const shape = caseGeometry();
     this.cases = this.#pool(shape, brass, caseCount, 'fx cases');
     this.cases.mesh.castShadow = true; this.cases.mesh.userData.shadow = 'dynamic';
+    // Drawn once behind the loading screen while all cases are hidden, or the first shot would wait for its shadow shader.
+    this.cases.mesh.visible = true;
     /** Cases still in front of the gun, drawn with the first-person model. */
     this.near = this.#pool(shape, brass, 10, 'fx near cases');
   }
