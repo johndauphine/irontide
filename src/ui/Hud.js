@@ -21,6 +21,7 @@ export const foeName = (type) => FOES[type] ?? (type ? type[0].toUpperCase() + t
 
 export class Hud {
   #direction = new THREE.Vector3();
+  #eye = new THREE.Vector3();
 
   constructor(ctx, parent) {
     this.ctx = ctx;
@@ -250,7 +251,8 @@ export class Hud {
     const { camera, player, settings } = this.source;
     camera.getWorldDirection(this.#direction);
     const heading = Math.atan2(this.#direction.x, -this.#direction.z);
-    const { x, z } = camera.position;
+    const outside = !!player?.thirdPerson;
+    const { x, z } = outside ? player.position : camera.position; // The camera stands behind the operator.
     const ads = player?.ads ?? 0;
     setClass(this.root, 'aiming', ads > 0.2);
     this.compass.update(x, z, heading, now);
@@ -315,7 +317,7 @@ export class Hud {
   #updateCrosshair(dt, gun, player, ads, camera) {
     const c = this.cross;
     const wanted = this.ctx.settings.get('crosshair') ?? true;
-    const hide = !gun || !wanted || ads > 0.35 || player?.alive === false || (player?.sprinting && !player?.sliding);
+    const hide = !gun || !wanted || (ads > 0.35 && !player?.thirdPerson) || player?.alive === false || (player?.sprinting && !player?.sliding);
     setOpacity(c.root, hide ? 0 : 1);
     if (hide) return;
     // `spread` is the half angle of the shot cone in radians. Project it onto the screen.
@@ -330,8 +332,13 @@ export class Hud {
     if (this.aimCheck > 0) return;
     this.aimCheck = 0.1;
     // Red over a target, ten times a second.
-    const hit = this.source.physics?.raycast?.(camera.position, this.#direction, AIM_RANGE, { mask: GROUP.STATIC | GROUP.PROP | GROUP.ENEMY });
-    setClass(c.root, 'hot', hit?.kind === 'enemy' && hit.ref?.alive !== false);
+    let origin = camera.position, reach = 0;
+    if (player?.thirdPerson) { origin = this.#eye; reach = player.aimLine(this.#eye, this.#direction); }
+    const hit = this.source.physics?.raycast?.(origin, this.#direction, AIM_RANGE, { mask: GROUP.STATIC | GROUP.PROP | GROUP.ENEMY });
+    const hot = hit?.kind === 'enemy' && hit.ref?.alive !== false;
+    setClass(c.root, 'hot', hot);
+    // From behind the shoulder the camera can see past a corner that the gun cannot shoot past. The mark turns into an X.
+    setClass(c.root, 'blocked', !hot && !!hit && hit.distance < reach - 0.5);
   }
 
   #updateVitals(dt, player, now) {

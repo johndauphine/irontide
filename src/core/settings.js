@@ -16,7 +16,7 @@ export const QUALITY = {
 };
 
 const DEFAULTS = {
-  quality: 'high', lighting: 'afternoon', sensitivity: 1, adsSensitivity: 0.75, invertY: false, fov: 80,
+  quality: 'high', lighting: 'afternoon', sensitivity: 1, adsSensitivity: 0.75, invertY: false, fov: 80, cameraView: 'first',
   masterVolume: 0.8, musicVolume: 0.5, effectsVolume: 1, headBob: 1, toggleAds: false, toggleCrouch: true,
 };
 
@@ -27,6 +27,7 @@ export class Settings {
     const params = new URLSearchParams(location.search);
     const forced = params.get('quality');
     if (QUALITY[forced]) this.values.quality = forced;
+    if (['first', 'third'].includes(params.get('view'))) this.values.cameraView = params.get('view');
     if (['afternoon', 'dusk'].includes(params.get('lighting'))) this.values.lighting = params.get('lighting');
   }
 

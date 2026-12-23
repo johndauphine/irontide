@@ -10,6 +10,8 @@
  * 5. Arms: two-bone IK from the shoulders to the grips on the gun.
  * 6. Springs for recoil and hits are added to layers 2 to 4.
  *
+ * `slide`, `toss` and `thrust` are moves that only the player's own operator makes. See player/PlayerBody.js.
+ *
  * Everything is computed in the root space of the mesh: origin between the feet, facing -Z along
  * the hips. The skeleton has unrotated rest bones, so all rotations here are global in that space.
  */
@@ -135,6 +137,9 @@ export class SoldierRig {
     // Smoothed state.
     this.crouch = 0; this.aim = 0; this.sprint = 0; this.lean = 0;
     this.reload = -1; this.time = Math.random() * 100; this.limp = 0; this.ground = { L: 0, R: 0 };
+    this.wantSlide = this.slide = 0;               // Sliding along the ground on one hip.
+    this.toss = -1;                               // Progress of a grenade throw with the left hand, or -1.
+    this.thrust = 0;                              // Pushes the gun forward for a melee strike, 0..1.
     this.recoil.reset(); this.flinch.reset(); this.shove.reset();
     for (const side of ['L', 'R']) {
       const foot = this.feet[side];
@@ -173,6 +178,7 @@ export class SoldierRig {
     this.aim = damp(this.aim, this.reload >= 0 ? Math.min(this.wantAim, 1) : this.wantAim, this.wantAim > this.aim ? 11 : 6, k);
     this.sprint = damp(this.sprint, this.wantSprint, 7, k);
     this.lean = damp(this.lean, this.wantLean, 7, k);
+    this.slide = damp(this.slide, this.wantSlide, 12, k);
     this.limp = Math.max(0, this.limp - k * 0.35);
     this.recoil.update(k); this.flinch.update(k); this.shove.update(k);
     this.speed = Math.hypot(this.velocity.x, this.velocity.z);
@@ -249,8 +255,9 @@ export class SoldierRig {
     p.x += clamp(this.shove.value.x, -0.18, 0.18); p.z += clamp(this.shove.value.z, -0.18, 0.18);
     p.y -= Math.min(0.05, Math.hypot(this.push.x, this.push.z) * 0.016); // Knees give on a hard stop.
     p.y += clamp(this.shove.value.y, -0.25, 0.05) - this.limp * 0.05 * Math.max(0, Math.sin(this.phase * TAU));
+    if (this.slide > 0.001) p.y = lerp(p.y, 0.30, this.slide);
     rotation[B.PELVIS].copy(pose.rotation[B.PELVIS]);
-    _q.setFromAxisAngle(X, -0.10 * aim * moving - 0.20 * crouch * moving - 0.05 * this.kneel - this.flinch.value.x * -0.2 + clamp(this.push.z * 0.055, -0.16, 0.14));
+    _q.setFromAxisAngle(X, 0.55 * this.slide - 0.10 * aim * moving - 0.20 * crouch * moving - 0.05 * this.kneel - this.flinch.value.x * -0.2 + clamp(this.push.z * 0.055, -0.16, 0.14));
     rotation[B.PELVIS].premultiply(_q);
     _q.setFromAxisAngle(Z, -this.lean * 0.10 + this.flinch.value.z * 0.25 - clamp(this.push.x * 0.05, -0.13, 0.13));
     rotation[B.PELVIS].premultiply(_q);
@@ -322,6 +329,12 @@ export class SoldierRig {
       _q.setFromAxisAngle(Y, wrapAngle(foot.yaw - this.hipYaw));
       rotation[toe].copy(_q).slerp(_r.identity().slerp(pose.rotation[toe], Math.max(0, straight)), moving);
 
+      if (this.slide > 0.001) { // Left leg out in front on its heel, right leg folded under.
+        target.lerp(_a.set(s < 0 ? -0.10 : 0.16, s < 0 ? 0.13 : 0.12, s < 0 ? -0.78 : -0.36), this.slide);
+        _q.setFromAxisAngle(X, s < 0 ? 0.75 : 0.10);
+        rotation[leg.end].slerp(_q, this.slide); rotation[toe].slerp(_q, this.slide);
+      }
+
       _c.subVectors(target, position[leg.upper]);
       const flat = Math.hypot(_c.x, _c.z), limit = leg.reach * 0.992;
       drop = Math.max(drop, -_c.y - Math.sqrt(Math.max(0.01, limit * limit - flat * flat)));
@@ -352,7 +365,7 @@ export class SoldierRig {
     // Chest while aiming: bladed a little to the right and leaning into the gun.
     const { chest } = this;
     chest.setFromAxisAngle(Y, turn - 0.44 - this.style.blade * 0.6);
-    chest.multiply(_q.setFromAxisAngle(X, -0.30 - this.style.hunch - 0.05 * moving + 0.02 * crouch + this.aimPitch * 0.55 + breath));
+    chest.multiply(_q.setFromAxisAngle(X, -0.30 - this.style.hunch - 0.05 * moving + 0.02 * crouch + this.aimPitch * 0.55 + breath + 0.42 * this.slide));
     chest.multiply(_q.setFromAxisAngle(Z, -this.lean * 0.30));
     // Chest while carrying: the captured sway, turned toward the aim.
     _yaw.setFromAxisAngle(Y, turn * 0.75);
@@ -390,6 +403,7 @@ export class SoldierRig {
     r.setFromAxisAngle(Y, turn).multiply(_q.setFromAxisAngle(X, this.aimPitch));
     const butt = _d.set(-0.078 + this.style.pocket, 0.052, -0.078).applyQuaternion(chest).add(shoulder);
     g.set(0, -gun.butt, -(gun.stock - 0.006)).applyQuaternion(r).add(butt);
+    if (gun.reach) g.set(-0.13, 0.115, -gun.reach).applyQuaternion(r).add(shoulder); // A pistol has no stock: hold it out in front of the eyes.
     if (this.aimPoint && aim > 0.8) { // Remove the parallax between eye and barrel.
       _e.copy(this.aimPoint); this.#toRoot(_e); _e.sub(g); _e.y -= 0.045;
       if (_e.lengthSq() > 1) {
@@ -417,7 +431,7 @@ export class SoldierRig {
       g.lerp(_e, busy); r.slerp(_s, busy);
     }
     // Recoil and breathing.
-    _e.set(Math.sin(this.time * 1.3) * 0.0015, breathing(this.time) * 0.003, clamp(recoil.value.z, -0.02, 0.06)).applyQuaternion(r);
+    _e.set(Math.sin(this.time * 1.3) * 0.0015, breathing(this.time) * 0.003, clamp(recoil.value.z, -0.02, 0.06) - this.thrust * 0.22).applyQuaternion(r);
     g.add(_e);
     r.multiply(_q.setFromAxisAngle(X, clamp(recoil.value.x, -0.05, 0.10))).multiply(_q.setFromAxisAngle(Y, recoil.value.y));
 
@@ -453,6 +467,7 @@ export class SoldierRig {
       if (onMagazine > 0) finger.slerp(grips.magazine.fingers[i], onMagazine);
       if (open > 0) finger.slerp(IDENTITY, open); // Let go before the hand moves.
     }
+    if (this.toss >= 0) this.#throwHand(position[B.L_UPPER]);
     _f.set(-0.30 + this.style.elbowL, -1, 0.02).applyQuaternion(chest).normalize();
     this.arms.L.solve(this.skeleton, this.wrist, _f.clone());
     this.#finishArm('L');
@@ -461,6 +476,14 @@ export class SoldierRig {
       this.magazineRotation.copy(rotation[B.L_HAND]).multiply(_q);
       this.magazinePosition.copy(grips.magazine.wrist).applyQuaternion(this.magazineRotation).negate().add(position[B.L_HAND]);
     }
+  }
+
+  /** The left hand leaves the gun, draws back beside the head, swings forward and returns. Sets `this.wrist`. */
+  #throwHand(shoulder) {
+    const t = this.toss, away = smoothstep(t, 0, 0.34) * (1 - smoothstep(t, 0.76, 1));
+    _e.set(-0.24, 0.16, 0.10).lerp(_a.set(0.04, 0.26, -0.50), smoothstep(t, 0.50, 0.61)).lerp(_a.set(0.16, -0.16, -0.42), smoothstep(t, 0.61, 0.78));
+    this.wrist.lerp(_e.applyQuaternion(this.chest).add(shoulder), away);
+    this.skeleton.rotation[B.L_HAND].slerp(_s.copy(this.chest).multiply(_q.setFromAxisAngle(X, lerp(1.3, -0.5, smoothstep(t, 0.50, 0.70)))), away);
   }
 
   /** Put a hand where a grip wants it. The wrist position goes to `this.wrist`. @param {object} grip see tools/enemies_grips.py */

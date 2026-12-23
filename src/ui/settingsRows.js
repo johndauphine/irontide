@@ -41,6 +41,7 @@ export const DIFFICULTIES = [['recruit', 'Recruit'], ['regular', 'Regular'], ['v
 export const SETTINGS = [
   { tab: 'Graphics', rows: [
     quality,
+    { key: 'cameraView', label: 'Camera view', fallback: 'first', options: [['first', 'First person'], ['third', 'Third person']], about: 'Third person follows your operator over the right shoulder. Aiming through a magnifying scope still goes to the eye.' },
     { key: 'fov', label: 'Field of view', fallback: 80, range: [65, 110, 1], format: (v) => `${v}°`, about: 'How much you see at once. A wide view helps at close range but makes distant targets smaller.' },
     { key: 'headBob', label: 'Camera movement', fallback: 1, range: [0, 1, 0.05], format: percent, about: 'Strength of the view motion while you walk, sprint and land. Lower it if movement makes you feel unwell.' },
     { key: 'showFps', label: 'Frame rate counter', fallback: false, options: ON_OFF, about: 'Shows frames per second in the top right corner.' },

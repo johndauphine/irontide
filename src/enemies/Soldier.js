@@ -7,7 +7,7 @@ import { GROUP } from '../shared/constants.js';
 import { BONE_DAMAGE, TYPES } from './types.js';
 import { ScopeGlint } from './ScopeGlint.js';
 import { SoldierRig } from './SoldierRig.js';
-import { B } from './skeleton.js';
+import { B, FINGERS } from './skeleton.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -36,6 +36,7 @@ let serial = 0;
 export class Soldier {
   constructor(ctx, assets, look) {
     this.ctx = ctx; this.assets = assets; this.look = look;
+    this.stage = ctx.scene; // Parent of the meshes. It must not be transformed.
     this.levels = assets.looks[look].variants[0];
     this.rig = new SoldierRig(assets, look);
     this.materials = assets.looks[look].materials;
@@ -73,9 +74,8 @@ export class Soldier {
     this.mesh.onAfterShadow = (renderer, object, camera, shadowCamera, geometry, material, group) => { group.start = saved.start; group.count = saved.count; };
   }
 
-  /** (Re)use this soldier. */
-  spawn(type, position, yaw) {
-    const stats = TYPES[type];
+  /** (Re)use this soldier. `stats` has the fields of an entry in types.js. */
+  spawn(type, position, yaw, stats = TYPES[type]) {
     this.id = serial += 1;
     this.type = type; this.stats = stats;
     this.mesh.material = this.assets.tinted(this.look, stats.tint[this.id % stats.tint.length]);
@@ -84,10 +84,7 @@ export class Soldier {
     const { variants } = this.assets.looks[this.look];
     this.levels = variants[(this.id * 7 + (this.id >> 2)) % variants.length]; // Neighbours differ in kit as well as in colour.
     this.mesh.geometry = this.levels[0];
-    this.gunName = stats.gun; this.gun = this.assets.guns[stats.gun];
-    this.gunMesh.geometry = this.gun.gun; this.gunMesh.material = this.gun.material;
-    this.magazineMesh.geometry = this.gun.magazine ?? this.gun.gun; this.magazineMesh.material = this.gun.material;
-    this.gunMesh.visible = true; this.magazineMesh.visible = Boolean(this.gun.magazine);
+    this.wield(stats.gun, stats.hold ?? this.assets.guns[stats.gun]);
     this.scale = (stats.scale ?? 1) * (0.975 + Math.random() * 0.05);
     this.level = 0; this.skip = 0; this.pending = 0;
     this.deadFor = 0; this.sinking = 0; this.settled = false;
@@ -95,16 +92,24 @@ export class Soldier {
     this.gunMesh.matrixAutoUpdate = false;
     this.rig.reset(this.position, yaw);
     this.mesh.visible = true;
-    this.ctx.scene.add(this.mesh, this.gunMesh, this.magazineMesh);
+    this.stage.add(this.mesh, this.gunMesh, this.magazineMesh);
     this.rig.update(1 / 60, this.gun);
     this.present();
     return this;
   }
 
+  /** Take a gun in the hands. @param {object} gun shaped like the entries of SoldierAssets.guns */
+  wield(name, gun) {
+    this.gunName = name; this.gun = gun;
+    this.gunMesh.geometry = gun.gun; this.gunMesh.material = gun.material;
+    this.magazineMesh.geometry = gun.magazine ?? gun.gun; this.magazineMesh.material = gun.material;
+    this.gunMesh.visible = true; this.magazineMesh.visible = Boolean(gun.magazine);
+  }
+
   remove() {
     if (this.gunBody) { this.ctx.physics?.removeProp?.(this.gunMesh); this.gunBody = null; }
     this.ragdoll?.dispose(); this.ragdoll = null;
-    this.ctx.scene.remove(this.mesh, this.gunMesh, this.magazineMesh);
+    this.stage.remove(this.mesh, this.gunMesh, this.magazineMesh);
     this.alive = false;
   }
 
@@ -130,12 +135,17 @@ export class Soldier {
   }
 
   #die(payload) {
+    this.fell(payload.direction, payload.damage);
+    this.brain?.onDeath();
+    this.ctx.events.emit('enemy:killed', payload);
+  }
+
+  /** Stop living and go down, pushed along `direction`. The body collapses during the next updates. */
+  fell(direction, damage) {
     this.alive = false; this.health = 0; this.deadFor = 0;
     if (this.glint) this.glint.visible = false;
     this.rig.aimPoint = null; this.rig.reload = -1;
-    this.impulse.copy(payload.direction).multiplyScalar(THREE.MathUtils.clamp(payload.damage * 0.9, 28, 150));
-    this.brain?.onDeath();
-    this.ctx.events.emit('enemy:killed', payload);
+    this.impulse.copy(direction).multiplyScalar(THREE.MathUtils.clamp(damage * 0.9, 28, 150));
   }
 
   /** Hand the body to the physics engine, or to a simple fall when there is none. */
@@ -273,6 +283,16 @@ export class Soldier {
     this.mesh.matrix.elements[13] -= dt * 0.25; this.mesh.matrixWorldNeedsUpdate = true;
     this.gunMesh.visible = false;
     return this.sinking > 0.5;
+  }
+
+  /** Put an object into the closed hand. @param {'L'|'R'} side */
+  palm(side, object) {
+    const { rig } = this, bone = side === 'L' ? B.L_HAND : B.R_HAND;
+    _q.setFromAxisAngle(Y, rig.hipYaw);
+    // The fingers point along the hand bone. The palm lies between the wrist and the first joints.
+    _v.copy(rig.skeleton.position[FINGERS[side] + 6]).lerp(rig.skeleton.position[FINGERS[side] + 2], 0.45);
+    object.position.copy(_v).multiplyScalar(this.scale).applyQuaternion(_q).add(this.position);
+    object.quaternion.copy(_q).multiply(rig.skeleton.rotation[bone]);
   }
 
   /** Write the pose to the meshes and the public positions. */

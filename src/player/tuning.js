@@ -35,3 +35,18 @@ export const CAMERA = {
   lean: { side: 0.36, up: 0.3, roll: 0.045 },
   shake: { pitch: 0.036, yaw: 0.03, roll: 0.045, move: 0.035 },
 };
+
+/** The over-the-shoulder camera of the third-person view. Offsets from the eye: right, up and back. */
+export const SHOULDER = {
+  hip: { side: 0.52, up: 0.12, back: 2.15 },
+  aim: { side: 0.60, up: 0.10, back: 1.60 },
+  radius: 0.15, // Of the ball that keeps the camera off the walls. Larger than the near plane needs, smaller than the player.
+  rate: 14, // Speed of the change between the two views.
+  release: 5, // Speed of moving back out after a wall pushed the camera in.
+  swap: 0.25, // Share of the way at which the first-person gun gives way to the operator.
+  scopeFrom: 0.35, // Aim (0..1) at which a magnifying scope takes the view to the eye.
+  hideBody: 0.42, // Closer than this, the camera would look into the operator's head.
+  range: 400,
+  nearest: 0.8,
+  deathPitch: -0.55, deathBack: 1.0, deathHeight: 0.7, // The view after death: pitch, extra distance, height of what it looks at.
+};

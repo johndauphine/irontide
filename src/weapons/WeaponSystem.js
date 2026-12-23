@@ -107,7 +107,11 @@ export default class WeaponSystem {
   }
 
   /** World position that lines up on screen with the muzzle of the first-person gun. */
-  muzzleWorld(target) { return this.#toWorld(this.view.muzzleView(target)); }
+  muzzleWorld(target) {
+    const { player } = this.ctx;
+    if (player?.thirdPerson && player.body.active) return player.body.muzzle(target);
+    return this.#toWorld(this.view.muzzleView(target));
+  }
 
   /** Change to a slot by index. */
   select(index) {
@@ -153,7 +157,8 @@ export default class WeaponSystem {
     const live = !this.pose && (player?.alive ?? true) && !this.ctx.freeCamera;
     if (live && dt > 0) this.#control(dt, input, player);
     this.#recover(dt, player);
-    this.ctx.render?.setAds?.(this.ads, this.#focusDistance(dt));
+    // The lens blur belongs to a gun in front of the eye.
+    this.ctx.render?.setAds?.(player?.thirdPerson ? 0 : this.ads, this.#focusDistance(dt));
     if (player) player.ads = this.ads;
   }
 
@@ -173,7 +178,7 @@ export default class WeaponSystem {
     state.phase = player?.motion ? player.motion.phase * Math.PI : null;
     state.headBob = settings.get('headBob') ?? 1;
     view.triggerDown = !this.pose && this.ctx.input.down('fire') && !this.action;
-    view.rig.visible = player?.alive ?? true;
+    view.rig.visible = (player?.alive ?? true) && !player?.thirdPerson;
     view.update(dt, state);
     if (view.clipDone && this.onDone) { const done = this.onDone; this.onDone = null; this.action = null; done(); }
   }
@@ -249,8 +254,9 @@ export default class WeaponSystem {
     const { ctx, view } = this, d = gun.definition, { camera, player, fx, render, events } = ctx;
     gun.ammo -= 1; gun.chamberEmpty = gun.ammo === 0;
     camera.updateMatrixWorld();
-    _origin.setFromMatrixPosition(camera.matrixWorld);
-    _aim.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    const body = player?.thirdPerson && player.body.active ? player.body : null;
+    body?.shoulder();
+    this.#sightLine();
     const hits = [], pellets = d.pellets ?? 1, spread = gun.spread;
     this.muzzleWorld(_muzzle);
     for (let i = 0; i < pellets; i += 1) {
@@ -259,9 +265,14 @@ export default class WeaponSystem {
       // Not every round is a tracer, but the starting gun shows most of them so that fire reads well.
       if (pellets === 1 || i % 3 === 0) if (_muzzle.distanceTo(_end) > 3) fx?.tracer?.(_muzzle, _end);
     }
-    view.muzzleView(_tip); view.directionView([0, 0, -1], _v);
-    // Aimed, a full flash would hide the target and flood the blurred sight.
-    fx?.muzzle?.({ position: _tip, direction: _v, view: true, scale: d.flash * lerp(1, 0.45, this.ads) });
+    if (body) {
+      fx?.muzzle?.({ position: body.muzzle(_tip), direction: body.barrel(_v), view: false, scale: d.flash });
+      body.fire(d.flash);
+    } else if (!player?.thirdPerson) {
+      view.muzzleView(_tip); view.directionView([0, 0, -1], _v);
+      // Aimed, a full flash would hide the target and flood the blurred sight.
+      fx?.muzzle?.({ position: _tip, direction: _v, view: true, scale: d.flash * lerp(1, 0.45, this.ads) });
+    }
     if (!fx) render?.addLight?.(_muzzle, 0xffb870, 26 * d.flash, 0.05); // fx lights its own flashes.
     if (d.modes[0] !== 'bolt' && d.modes[0] !== 'pump') this.#eject(d);
 
@@ -284,12 +295,22 @@ export default class WeaponSystem {
     }
   }
 
+  /** Where shots, throws and strikes start (`_origin`) and go (`_aim`): the eye, toward the crosshair. */
+  #sightLine() {
+    const { camera, player } = this.ctx;
+    if (player?.thirdPerson) { player.aimLine(_origin, _aim); return; }
+    _origin.setFromMatrixPosition(camera.matrixWorld);
+    _aim.set(0, 0, -1).transformDirection(camera.matrixWorld);
+  }
+
   #eject(d) {
-    const { view, ctx } = this;
-    view.pointView(d.ejection, _tip);
+    const { view, ctx } = this, { player } = ctx, outside = !!player?.thirdPerson;
+    if (outside && !player.body.active) return;
+    const gun = outside ? player.body : null;
+    if (gun) gun.point(d.ejection, _tip); else view.pointView(d.ejection, _tip);
     const [x, y, z] = d.ejectVelocity, wobble = () => 0.85 + Math.random() * 0.3;
-    view.directionView([x, y, z], _v).multiplyScalar(Math.hypot(x, y, z)).multiply(_w.set(wobble(), wobble(), wobble()));
-    ctx.fx?.casing?.({ position: _tip, velocity: _v, view: true, length: CASING_LENGTH[d.casing] });
+    (gun ? gun.direction([x, y, z], _v) : view.directionView([x, y, z], _v)).multiplyScalar(Math.hypot(x, y, z)).multiply(_w.set(wobble(), wobble(), wobble()));
+    ctx.fx?.casing?.({ position: _tip, velocity: _v, view: !outside, length: CASING_LENGTH[d.casing] });
   }
 
   #recover(dt, player) {
@@ -422,8 +443,7 @@ export default class WeaponSystem {
   #throwGrenade() {
     const { camera, player } = this.ctx;
     this.thrown = true; this.grenades -= 1;
-    _aim.set(0, 0, -1).transformDirection(camera.matrixWorld);
-    _origin.setFromMatrixPosition(camera.matrixWorld);
+    this.#sightLine();
     _tip.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(-0.12).add(_origin).addScaledVector(_aim, 0.35);
     // Never start inside a wall that the player leans on.
     const wall = this.ctx.physics?.raycast?.(_origin, _aim, 0.6);
@@ -442,8 +462,7 @@ export default class WeaponSystem {
 
   #strike() {
     const { camera, physics, player, events } = this.ctx;
-    _origin.setFromMatrixPosition(camera.matrixWorld);
-    _aim.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    this.#sightLine();
     let best = null;
     // A small fan of rays forgives imprecise aim, enemies first.
     for (const [x, y] of [[0, 0], [0.14, 0], [-0.14, 0], [0, -0.2], [0.26, -0.05], [-0.26, -0.05]]) {

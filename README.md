@@ -20,6 +20,10 @@ the supply crates or arm the relay charge. After the yard, a stocked operator ca
 | Grenade, melee, use | G, V, hold E or F |
 | Fire mode, inspect, pause | B, T, P |
 
+The game starts in first person. For an over-the-shoulder view, choose **Third person** under **Settings > Graphics >
+Camera view**, also in the middle of a mission. Aiming through a magnifying scope still goes to the eye. When the
+crosshair turns into a red X, something close to your operator blocks the shot.
+
 ## Run it on your computer
 
 Needs Node 22.12+ or Node 24 and npm.
@@ -32,7 +36,7 @@ npm run preview  # local preview of dist/
 npm test         # movement, level traversal, combat, mission and rendering checks
 ```
 
-Use `?lighting=dusk` or `?lighting=afternoon` to open a particular lighting setup. Other useful URL
+Use `?view=third` or `?view=first` to choose the camera view, and `?lighting=dusk` or `?lighting=afternoon` to open a particular lighting setup. Other useful URL
 parameters include `?quality=low|medium|high|ultra`, `?log=debug` and `?autostart=1`. Reload after changing
 the quality preset to apply its texture sizes.
 

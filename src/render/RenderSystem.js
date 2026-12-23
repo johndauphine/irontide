@@ -244,6 +244,8 @@ export default class RenderSystem {
       set(mesh, 'matrixAutoUpdate', true); set(mesh, 'frustumCulled', false); set(mesh, 'visible', true);
       mesh.position.copy(place); scene.add(mesh); undo.push(() => scene.remove(mesh));
     }
+    const operator = this.ctx.player?.body?.group; // Only there when the third-person view is on.
+    if (operator) { set(operator, 'visible', true); operator.traverse((o) => set(o, 'frustumCulled', false)); }
     const { rig = null, guns = null, carried = {} } = weapons?.view ?? {};
     if (rig) set(rig, 'visible', true);
     for (const slot of weapons?.slots ?? []) { const group = guns?.get(slot.id)?.group; if (group) set(group, 'visible', true); }
@@ -408,6 +410,8 @@ export default class RenderSystem {
     gl.depthRange(0, 1);
 
     Object.assign(frame, { options, camera, viewCamera, dt, time: this.time, sunMap: this.shadows.staticTarget.depthTexture, mark: this.timings.mark });
+    // The operator travels with the camera, so in the third-person view he must stay sharp like the first-person gun.
+    frame.still = this.ctx.player?.thirdPerson && !this.ctx.freeCamera ? this.ctx.player.rig.shoulder.gap + 0.6 : 0;
     frame.openness = this.probes.openness(camera.position);
     // Indoors the air near the eye is clear. The change is slow enough to pass unnoticed in a doorway.
     const clear = THREE.MathUtils.lerp(FOG.indoors, FOG.near, THREE.MathUtils.smoothstep(frame.openness, 0.12, 0.45));
