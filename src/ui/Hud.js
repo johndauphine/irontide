@@ -288,7 +288,7 @@ export class Hud {
       ? previous : slots.findIndex((s) => s && (s.id ?? s) !== gun.id);
     const other = slots[index];
     setOpacity(w.alt, other ? 1 : 0);
-    if (other) { setText(w.alt.firstChild, index + 1); setText(w.altName, other.name ?? other.id ?? other); }
+    if (other) { setText(w.alt.firstChild, this.ctx.ui?.padActive ? 'Y' : index + 1); setText(w.altName, other.name ?? other.id ?? other); }
     this.#updateHint(gun, ammo, reserve, low, player);
   }
 

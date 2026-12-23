@@ -288,6 +288,7 @@ export default class UiSystem {
     setClass(this.ctx.uiRoot, 'with-pad', this.padActive);
     const { mode, input } = this.ctx;
     if (mode?.state === 'playing' && input.pressed('pause') && !this.demoMode) mode.pause?.();
+    if (mode?.state === 'playing' && input.pressed('view')) this.#switchView();
     this.demo?.update(step, this.now);
     if (this.briefing.play) this.#typeBrief();
   }
@@ -299,6 +300,12 @@ export default class UiSystem {
     this.ctx.camera.updateMatrixWorld();
     const step = this.now - (this.drawn ?? this.now); this.drawn = this.now;
     this.hud.update(step, this.now, this.hudVisible && !this.briefing.play);
+  }
+
+  /** Change between first and third person, the same as the setting. */
+  #switchView() {
+    const { settings } = this.ctx;
+    settings.set('cameraView', settings.get('cameraView') === 'third' ? 'first' : 'third');
   }
 
   #typeBrief() {

@@ -17,9 +17,11 @@ export class Spring {
 
   update(dt) {
     const w = this.frequency * Math.PI * 2;
-    // Small steps keep stiff springs stable when the frame rate drops.
-    for (let left = dt; left > 1e-6; left -= MAX_STEP) {
-      const h = Math.min(left, MAX_STEP);
+    // Small steps keep stiff springs stable when the frame rate drops. A stiff and strongly damped one, like the
+    // bolt, needs even smaller steps: at 1/120 s it grew without limit after a shot, and the bolt disappeared.
+    const step = Math.min(MAX_STEP, 0.5 / Math.max(this.damping * w, 1e-6));
+    for (let left = dt; left > 1e-6; left -= step) {
+      const h = Math.min(left, step);
       this.velocity += (w * w * (this.target - this.value) - 2 * this.damping * w * this.velocity) * h;
       this.value += this.velocity * h;
     }

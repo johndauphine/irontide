@@ -45,8 +45,13 @@ pad.axes[1] = -1; push(L3, 24); game.step(20); check(player.sprinting, 'sprint l
 const yaw = player.yaw; pad.axes[2] = 1; game.step(12); pad.axes[2] = 0; check(player.yaw < yaw - 0.3, 'the right stick turns right');
 game.step(60); const { ammo } = weapons.current; values[LT] = 1; game.step(30); check(player.ads > 0.9, 'LT aims');
 values[RT] = 1; game.step(20); values[RT] = values[LT] = 0; game.step(20);
-check(weapons.current.ammo < ammo, 'RT fires'); check(rumble.includes('trigger-rumble'), 'a shot shakes the trigger');
+check(weapons.current.ammo < ammo, 'RT fires'); check(Number.isFinite(weapons.view.current.parts.bolt.position.z), 'the bolt survives a shot'); check(rumble.includes('trigger-rumble'), 'a shot shakes the trigger');
 const { grenades } = weapons; push(RB, 40); game.step(120); check(weapons.grenades === grenades - 1, `one grenade per press, ${grenades} to ${weapons.grenades}`);
+
+const saved = ctx.settings.get('cameraView');
+check(player.body.guns.size > 0, 'the operator is ready before the view changes');
+push(DOWN, 40); check(player.thirdPerson === (saved !== 'third'), 'D-pad down changes the view'); await picture('pad-view');
+push(DOWN, 40); check(ctx.settings.get('cameraView') === saved, 'D-pad down changes it back');
 
 // The Menu button pauses, stays paused while it is held, and resumes.
 push(MENU, 20); check(mode.state === 'paused', `Menu pauses, state ${mode.state}`);

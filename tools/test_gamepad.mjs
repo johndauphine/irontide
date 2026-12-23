@@ -24,14 +24,23 @@ function plugIn(...pads) { Object.defineProperty(globalThis, 'navigator', { conf
 
 test('every action presses once and stays held', () => {
   const pad = fakePad(); plugIn(null, pad);
-  for (const button of [LB, RB]) {
-    const reader = new GamepadReader(); let presses = 0;
-    pad.push(button);
-    for (let i = 0; i < 10; i += 1) { reader.poll(STEP); presses += reader.pressed.has('grenade'); assert.ok(reader.held.has('grenade')); }
-    pad.push(button, 0); reader.poll(STEP);
-    assert.equal(presses, 1, 'one press must throw one grenade');
-    assert.ok(reader.released.has('grenade'));
+  const reader = new GamepadReader(); let presses = 0;
+  pad.push(RB);
+  for (let i = 0; i < 10; i += 1) { reader.poll(STEP); presses += reader.pressed.has('grenade'); assert.ok(reader.held.has('grenade')); }
+  pad.push(RB, 0); reader.poll(STEP);
+  assert.equal(presses, 1, 'one press must throw one grenade');
+  assert.ok(reader.released.has('grenade'));
+});
+
+test('the layout follows the defaults of Call of Duty', () => {
+  const { B, Y, LT, L3, R3, LEFT, DOWN } = BUTTON;
+  const layout = [[A, 'jump'], [B, 'crouch'], [X, 'reload'], [Y, 'swap'], [LT, 'ads'], [RT, 'fire'], [RB, 'grenade'], [L3, 'sprint'], [R3, 'melee'], [LEFT, 'firemode'], [DOWN, 'view'], [MENU, 'pause']];
+  for (const [button, action] of layout) {
+    const pad = fakePad(); plugIn(pad); const reader = new GamepadReader();
+    pad.push(button); reader.poll(STEP); assert.ok(reader.pressed.has(action), action);
   }
+  const pad = fakePad(); plugIn(pad); const reader = new GamepadReader();
+  pad.push(LB); reader.poll(STEP); assert.equal(reader.pressed.size, 0, 'LB is tactical equipment, so it must not throw a grenade');
 });
 
 test('a trigger near its threshold does not flicker', () => {

@@ -17,8 +17,11 @@ the supply crates or arm the relay charge. After the yard, a stocked operator ca
 | Fire, aim | Left button, right button | RT, LT |
 | Sprint, jump or climb, crouch or slide | Shift, Space, C | L3, A, B |
 | Reload, swap, select weapon | R, Q, 1 to 3 or mouse wheel | X, Y, D-pad right |
-| Grenade, melee, use | G, V, hold E or F | RB or LB, R3, hold X |
+| Grenade, melee, use | G, V, hold E or F | RB, R3, hold X |
 | Fire mode, inspect, pause | B, T, P | D-pad left, D-pad up, Menu |
+| First or third person | Settings | D-pad down |
+
+The controller follows the default button layout of Call of Duty.
 
 Connect the controller by cable or Bluetooth and press any button, since browsers hide a controller until then. The
 menus work with it too. Stick sensitivity, dead zone, aim assist and vibration are under **Settings > Controller**.

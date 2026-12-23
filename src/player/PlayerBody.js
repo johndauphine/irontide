@@ -45,6 +45,8 @@ export class PlayerBody {
     // Built behind the loading screen or the settings screen, never in the middle of a fight.
     events.on('engine:system', ({ key }) => { if (key === 'enemies' && this.#wanted) this.#build(); });
     events.on('settings:changed', ({ key }) => { if (key === 'cameraView' && this.#wanted) this.#build(); });
+    // D-pad down changes the view at any moment, so for controllers the operator is ready before the fight.
+    events.on('mode:state', ({ state }) => { if (state === 'playing' && this.ctx.input?.usingPad) this.#build(); });
     events.on('player:damaged', ({ amount, from }) => {
       if (!this.active || !this.soldier.alive) return;
       this.#away(from);
