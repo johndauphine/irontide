@@ -9,9 +9,8 @@ import { createRedDot, createScope } from './optics.js';
 
 const ROOT = 'weapons/';
 const SILENT = 0.85; // Dark finishes keep their colour under a bright sky.
-const CLOTH = new Set(['glove', 'sleeve']);
-/** How often the fine grain tile repeats over each texture set, about once per 20 mm of surface. */
-const GRAIN = { carbine: 34, red_dot: 10, scope: 18, polymag: 22, rail: 8, pistol: 18, glove: 13, sleeve: 17, smg_main: 28, smg_mag: 14, shotgun_main: 32, marksman_main: 38, marksman_mag: 14 };
+/** How often the fine grain tile repeats over each texture set, about once per 20 mm of surface. The glove maps hold their own weave. */
+const GRAIN = { carbine: 34, red_dot: 10, scope: 18, polymag: 22, rail: 8, pistol: 18, smg_main: 28, smg_mag: 14, shotgun_main: 32, marksman_main: 38, marksman_mag: 14 };
 
 /**
  * A magnifying scope shows the world through its whole eyepiece, never the inside of its own tube or the barrel.
@@ -39,9 +38,9 @@ export async function loadMaterial(assets, stem, options = {}) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.tunnelOpen = TUNNEL.open; shader.uniforms.tunnelWindow = TUNNEL.window;
     shader.fragmentShader = `uniform float tunnelOpen; uniform vec4 tunnelWindow;\n${shader.fragmentShader.replace('#include <clipping_planes_fragment>', TUNNEL_CUT)}`;
-    if (GRAIN[stem]) addDetail(shader, CLOTH.has(stem) ? 'glove' : 'gun', GRAIN[stem]);
+    if (GRAIN[stem]) addDetail(shader, 'gun', GRAIN[stem]);
   };
-  material.customProgramCacheKey = () => `weapon-${!GRAIN[stem] ? 'plain' : CLOTH.has(stem) ? 'glove' : 'gun'}`;
+  material.customProgramCacheKey = () => `weapon-${GRAIN[stem] ? 'gun' : 'plain'}`;
   return material;
 }
 

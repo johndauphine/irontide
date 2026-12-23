@@ -53,6 +53,7 @@ class Recipe:
     colour: str = ""                  # File with another colouring of the same atlas.
     tone: tuple = (1.0, 1.0, 1.0)     # Multiplied onto the colour map.
     saturation: float = 1.0
+    lift: float = 0.0                 # Grey levels added to black, fading out at 90: near-black kit has no shape in shade.
     glove_tone: tuple = (1.0, 1.0, 1.0)
     scale: float = 1.03               # Brings the soldier to about 1.80 m, helmet included.
     cut: float = 0.0                  # Metres past the wrist joint where the sleeve ends.
@@ -65,10 +66,10 @@ RIDGE = {"Pelvis": (0, 0.92, 0), "Spine": (0, 1.00, 0), "Spine1": (0, 1.12, 0), 
          "L Thigh": (-0.10, 0.88, 0), "R Thigh": (0.10, 0.88, 0), "L Calf": (-0.11, 0.48, -0.03), "R Calf": (0.11, 0.48, -0.03)}
 
 RECIPES = {
-    "rifleman": Recipe("op3", glove_tone=(0.95, 0.90, 0.80), crop=(1.0, 0.5), size=(4096, 2048), saturation=0.62, tone=(0.92, 0.88, 0.80)),
-    "assaulter": Recipe("op4", glove_tone=(0.55, 0.55, 0.58), scale=1.02, saturation=0.72, tone=(0.98, 0.96, 0.92)),
-    "heavy": Recipe("op2", glove_tone=(0.60, 0.62, 0.58), crop=(1.0, 0.5), size=(4096, 2048), scale=1.04, saturation=0.8),
-    "marksman": Recipe("ridge", scale=1.04, saturation=0.72, tone=(1.06, 1.0, 0.92), joints=RIDGE, hips=(0.95, 0.76)),
+    "rifleman": Recipe("op3", glove_tone=(1.7, 1.6, 1.4), lift=14, crop=(1.0, 0.5), size=(4096, 2048), saturation=0.62, tone=(0.92, 0.88, 0.80)),
+    "assaulter": Recipe("op4", glove_tone=(1.1, 1.1, 1.1), scale=1.02, saturation=0.72, tone=(0.98, 0.96, 0.92)),
+    "heavy": Recipe("op2", glove_tone=(1.15, 1.18, 1.1), lift=26, crop=(1.0, 0.5), size=(4096, 2048), scale=1.04, saturation=0.8),
+    "marksman": Recipe("ridge", glove_tone=(1.5, 1.35, 1.1), lift=20, scale=1.04, saturation=0.72, tone=(1.06, 1.0, 0.92), joints=RIDGE, hips=(0.95, 0.76)),
 }
 
 
@@ -240,6 +241,9 @@ def paint(name: str, recipe: Recipe, images: dict) -> None:
         if kind == "color" and (recipe.tone != (1, 1, 1) or recipe.saturation != 1):
             pixels = np.asarray(image, np.float32); grey = pixels.mean(2, keepdims=True)
             image = Image.fromarray(np.clip((grey + (pixels - grey) * recipe.saturation) * recipe.tone, 0, 255).astype(np.uint8))
+        if kind == "color" and recipe.lift:
+            pixels = np.asarray(image, np.float32); dark = np.clip(1 - pixels.mean(2, keepdims=True) / 90, 0, 1)
+            image = Image.fromarray(np.clip(pixels + recipe.lift * dark, 0, 255).astype(np.uint8))
         image.save(WORK / f"{name}_body_{kind}.png")
         image = Image.open(hands.ARM.with_name(f"glove_{kind}.webp")).convert("RGB").resize((1024, 1024), Image.LANCZOS)
         if kind == "color":

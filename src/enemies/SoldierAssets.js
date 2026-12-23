@@ -84,7 +84,7 @@ function dressMaterial(material, tiles) {
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('normal = normalize( tbn * mapN );', 'mapN.xy += clothTexel.xy * 1.5 * clothAmount;\n\tnormal = normalize( tbn * mapN );'));
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float soldierEdge = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
-      outgoingLight += reflectedLight.indirectDiffuse * ( 0.40 + 2.6 * soldierEdge * soldierEdge * soldierEdge );
+      outgoingLight += reflectedLight.indirectDiffuse * ( 0.75 + 3.4 * soldierEdge * soldierEdge * soldierEdge );
       #include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => 'soldier';
