@@ -77,7 +77,10 @@ Order: ui, render, physics, world, player, weapons, enemies, fx, audio, mode.
 | `player:step`, `player:land`, `player:jump`, `player:slide` | `{surface, speed, foot}` | player |
 | `mode:state`, `mode:wave`, `mode:score`, `mode:objective` | `{state / wave / points, reason / text, progress}` | mode |
 | `settings:changed`, `input:lock`, `input:lockfailed` | `{key, value} / {locked}` | core |
-| `assets:progress`, `engine:system`, `engine:ready`, `engine:failed` | progress numbers | core |
+| `assets:progress` | `{finished, requested, bytes, total}` | core |
+| `assets:retry`, `assets:failed` | `{path, reason, attempt, attempts}` / `{path, reason, attempts}` | core |
+| `engine:system`, `engine:systemfailed`, `engine:ready`, `engine:failed` | `{key, error?}` | core |
+| `render:progress` | `{progress}` 0..1 while light and shaders are prepared | render |
 
 Hit chain: weapons raycasts, then calls `enemy.hit(...)` when `kind === 'enemy'`, or `physics.applyImpulse` for props,
 and emits `weapon:fired`. fx and audio react to events and are not called for things that an event already covers,

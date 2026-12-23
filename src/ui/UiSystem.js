@@ -138,6 +138,7 @@ export default class UiSystem {
     events.on('assets:progress', (p) => { if (p.bytes > this.assets.bytes) this.trouble = ''; this.assets = p; this.#progress(); });
     events.on('assets:retry', ({ reason, attempt, attempts }) => { this.trouble = `One file did not arrive because ${reason}. Attempt ${attempt} of ${attempts}.`; this.#progress(); });
     events.on('assets:failed', (event) => this.#downloadFailed(event));
+    events.on('engine:systemfailed', ({ key, error }) => { if (!['fx', 'audio'].includes(key) && !this.harness) this.#failed(error); });
     events.on('render:progress', ({ progress = 0 }) => { this.prepared = progress; this.stage = LOADING.mode; this.#progress(); });
     events.on('engine:system', ({ key }) => {
       this.stage = LOADING[key] ?? this.stage; if (key === 'mode') this.allStarted = true;
@@ -179,6 +180,7 @@ export default class UiSystem {
   }
 
   #failed(error) {
+    if (this.failed) return; // The first cause explains the most.
     this.failed = true;
     this.screens.fail('IRONTIDE could not start', `Something stopped the game while it was loading. Check the connection and try again. ${error?.message ? `Details: ${error.message}` : ''}`);
   }

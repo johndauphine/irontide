@@ -73,6 +73,9 @@ export class Engine {
       } catch (error) {
         // One broken system must not blank the game while others are being built.
         log.error(`system ${key} failed to start`, error);
+        // The interface explains it. When the interface itself is missing, plain text has to do.
+        if (this.ctx.ui) this.events.emit('engine:systemfailed', { key, error });
+        else if (key === 'ui') { const note = document.createElement('p'); note.style.cssText = 'margin:5%;font:20px sans-serif;color:#eceeea'; note.textContent = 'IRONTIDE could not be downloaded completely. Check the connection and reload the page.'; this.ctx.uiRoot.replaceChildren(note); }
       }
     }
     // Heavy one-time drawing happens here, spread over frames, while the loading screen is still up.
