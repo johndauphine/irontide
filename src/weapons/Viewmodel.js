@@ -123,7 +123,7 @@ export class Viewmodel {
     add('grip', 'gun', d.right, 1, this.right, { closed: POSES.grip, solve: [false, false, true, true, true] });
     const { left } = d;
     if (d.kind === 'pistol') add('guard', 'gun', left, -1, this.left, { closed: POSES[left.pose ?? 'guard'], solve: [!left.pose, true, true, true, true] });
-    else { add('guard', left.on === 'pump' ? 'pump' : 'gun', left, -1, this.left, { closed: POSES.guard, solve: [false, true, true, true, true] }); anchors.pump = anchors.guard; }
+    else { add('guard', left.on === 'pump' ? 'pump' : 'gun', left, -1, this.left, { open: POSES.cradle, closed: POSES.guard, solve: [false, true, true, true, true] }); anchors.pump = anchors.guard; }
     anchors.support = anchors.guard;
     if (d.leftMag) add('mag', 'mag', d.leftMag, -1, this.left, { closed: POSES.mag, solve: all, which: 'magazine' });
     if (d.handle && d.kind !== 'marksman') {

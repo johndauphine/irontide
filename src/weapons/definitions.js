@@ -17,8 +17,11 @@ export const PENETRATION = {
 /** Fire modes and rounds per pull. */
 export const MODES = { auto: Infinity, burst: 3, semi: 1, pump: 1, bolt: 1 };
 
-/** The handguard rests in the hand: thumb along its left side, fingers under it and up the right side, where their tips show. */
-const RIFLE_GUARD_HAND = { fingers: [0.60, 0.02, -0.80], back: [-0.50, -0.82, -0.28] };
+/**
+ * The handguard lies on the palm and the hand crosses under it. Seen along the barrel, a hand that points forward hides
+ * its own fingers and thumb and looks like a stump, so it is turned across until the player sees thumb, web and wrist.
+ */
+const RIFLE_GUARD_HAND = { fingers: [0.92, 0.15, -0.36], back: [0, -0.98, -0.20] };
 
 export const WEAPONS = {
   carbine: {
@@ -38,7 +41,7 @@ export const WEAPONS = {
     sight: { y: 0.1275, z: -0.062, distance: 0.138, optic: [0, 0.0835, -0.062] },
     hip: { position: [0.100, -0.152, -0.300], rotation: [1.0, 3.4, -2.5] },
     right: { at: [0.0155, -0.004, 0.028], fingers: [-0.14, -0.32, -0.94], back: [0.97, 0.04, -0.16] },
-    left: { at: [-0.0100, 0.0230, -0.285], ...RIFLE_GUARD_HAND },
+    left: { at: [-0.0200, 0.0340, -0.240], ...RIFLE_GUARD_HAND },
     leftMag: { at: [-0.0125, -0.088, -0.118], fingers: [0.22, 0.30, -0.93], back: [-0.94, -0.16, -0.26] },
     release: [-0.018, 0.034, -0.083], handle: [0, 0.071, 0.040], trigger: [0, 0.012, -0.052],
     magDrop: [0, -1, 0.10],
@@ -60,7 +63,7 @@ export const WEAPONS = {
     sight: { y: 0.1555, z: -0.100, distance: 0.138, optic: [0, 0.1115, -0.100] },
     hip: { position: [0.104, -0.172, -0.305], rotation: [1.0, 3.6, -2.5] },
     right: { at: [0.0150, -0.007, 0.028], fingers: [-0.14, -0.32, -0.94], back: [0.97, 0.04, -0.16] },
-    left: { at: [-0.0195, 0.0330, -0.265], ...RIFLE_GUARD_HAND },
+    left: { at: [-0.0215, 0.0330, -0.235], ...RIFLE_GUARD_HAND },
     leftMag: { at: [-0.0135, -0.068, -0.160], fingers: [0.22, 0.24, -0.95], back: [-0.94, -0.16, -0.26] },
     release: [-0.022, 0.095, -0.270], handle: [-0.022, 0.095, -0.270], trigger: [0, -0.010, -0.052],
     magDrop: [0, -1, -0.30],
@@ -79,7 +82,7 @@ export const WEAPONS = {
     sight: { y: 0.1205, z: -0.060, distance: 0.138, optic: [0, 0.0765, -0.060] },
     hip: { position: [0.100, -0.143, -0.350], rotation: [1.0, 3.2, -2.5] },
     right: { at: [0.0150, -0.015, 0.092], fingers: [-0.14, -0.24, -0.96], back: [0.97, 0.04, -0.16] },
-    left: { at: [-0.0140, 0.0050, -0.350], ...RIFLE_GUARD_HAND, on: 'pump' },
+    left: { at: [-0.0190, 0.0050, -0.325], ...RIFLE_GUARD_HAND, on: 'pump' },
     port: [0, 0.004, -0.030], trigger: [0, -0.003, 0.0375],
   },
   marksman: {
@@ -96,7 +99,7 @@ export const WEAPONS = {
     sight: { y: 0.1000, z: -0.080, distance: 0.086, optic: [0, 0.0640, -0.180] },
     hip: { position: [0.100, -0.150, -0.320], rotation: [1.0, 3.0, -1.5] },
     right: { at: [0.0210, -0.018, 0.028], fingers: [-0.16, -0.36, -0.92], back: [0.96, 0.10, -0.20] },
-    left: { at: [-0.0180, 0.0030, -0.360], ...RIFLE_GUARD_HAND },
+    left: { at: [-0.0215, 0.0030, -0.315], ...RIFLE_GUARD_HAND },
     leftMag: { at: [-0.0120, -0.040, -0.185], fingers: [0.30, 0.34, -0.89], back: [-0.90, -0.32, -0.28] },
     release: [-0.022, 0.03, -0.1], handle: [0.052, -0.002, -0.094], trigger: [0, -0.024, -0.090],
     magDrop: [0, -1, 0],

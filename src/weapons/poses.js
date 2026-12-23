@@ -10,8 +10,12 @@ export const POSES = {
   gripOpen: pose([-14, 0, 0, 0, 0], [5, 5, 0, 0], [5, 5, 0, 0], [5, 5, 0, 0], [5, 5, 0, 0]),
   /** Firing hand: the thumb wraps over the left side and the index finger rests on the trigger. */
   grip: pose([20, 32, 0, 38, 30], [10, 46, 26, 2], [92, 100, 62, 0], [92, 100, 62, 0], [92, 100, 62, -2]),
-  /** Support hand around the handguard: the thumb lies forward along it, the fingers wrap under and up the far side. */
-  guard: pose([22, 8, 0, 14, 8], [66, 74, 44, 5], [72, 80, 48, 1], [76, 84, 50, -2], [80, 86, 52, -6]),
+  /**
+   * Support hand under the handguard, close to how the animator of the arms posed it: the palm carries the gun, the thumb
+   * lies up along the near side and the fingers curl up the far side. `cradle` is where closing starts.
+   */
+  guard: pose([-10, -15, 0, 15, 25], [60, 70, 50, -4], [70, 78, 56, -2], [78, 82, 56, 0], [82, 84, 56, 3]),
+  cradle: pose([-10, -15, 0, 15, 25], [12, 7, 20, -4], [16, 22, 30, -2], [22, 30, 30, 0], [30, 40, 20, 3]),
   /** Support hand on a pistol: like `guard`, with the thumb pointing forward along the frame. */
   clasp: pose([22, 26, 0, 12, 8], [80, 90, 60, 3], [80, 90, 60, 1], [82, 90, 60, -1], [84, 90, 60, -4]),
   mag: pose([34, -12, 6, 36, 30], [74, 86, 54, 2], [76, 88, 54, 0], [78, 88, 54, -2], [80, 88, 54, -4]),
