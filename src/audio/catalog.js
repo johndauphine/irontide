@@ -27,7 +27,7 @@ const MIX = {
   gear: { bus: 'foley', gain: 0.2, priority: 2, wet: 0.08, vary: 0.08, near: 1.5, far: 14, limit: 5 },
   prop: { bus: 'foley', gain: 0.6, priority: 5, wet: 0.35, vary: 0.1, near: 3, far: 55, slope: 0.9, limit: 6 },
   bounce: { bus: 'foley', gain: 0.6, priority: 7, wet: 0.35, vary: 0.06, near: 4, far: 50, slope: 0.8, limit: 3 },
-  shout: { bus: 'voices', gain: 0.62, priority: 7, wet: 0.36, vary: 0.02, near: 6, far: 70, slope: 0.85, limit: 3 },
+  shout: { bus: 'voices', gain: 0.92, priority: 7, wet: 0.36, vary: 0.02, near: 6, far: 70, slope: 0.85, limit: 3 },
   grunt: { bus: 'voices', gain: 0.5, priority: 6, wet: 0.28, vary: 0.03, near: 4, far: 45, limit: 3 },
   death: { bus: 'voices', gain: 0.55, priority: 7, wet: 0.36, vary: 0.04, near: 5, far: 60, slope: 0.9, limit: 3 },
   radio: { bus: 'voices', gain: 0.42, priority: 5, wet: 0.18, vary: 0.04, near: 3, far: 32, limit: 2 },

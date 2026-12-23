@@ -235,9 +235,10 @@ export default class AudioSystem {
     on('player:died', () => { this.stun = Math.max(this.stun, 0.7); });
     on('player:respawned', () => { this.stun = 0; this.lowHealth = 0; });
 
+    // The first click starts the mission before the browser has woken the context, so the state is kept either way.
+    let before = this.state;
+    events.on('mode:state', ({ state }) => { before = this.state; this.state = state; });
     on('mode:state', ({ state }) => {
-      const before = this.state;
-      this.state = state;
       if (state === 'dead') music.sting('dead');
       if (state === 'won') music.sting('won');
       if (state === 'menu' && before !== 'menu') voices.silence();
