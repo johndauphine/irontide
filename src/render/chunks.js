@@ -32,7 +32,7 @@ export const shared = {
   ironSun: { value: new Float32Array(4) }, // World direction to the sun, w: 1 when the maps are valid.
   ironProbeMin: { value: new Float32Array(4) }, // xyz: corner, w: 1 when the grid is valid.
   ironProbeSize: { value: new Float32Array(4) }, // xyz: extent, w: rows of the grid along y.
-  ironFog: { value: new Float32Array(4) }, // density, 1 / height, sun share, unused
+  ironFog: { value: new Float32Array(4) }, // density, 1 / height, unused, metres without haze in front of the eye
   ironFogColor: { value: new Float32Array(3) },
   ironFogSun: { value: new Float32Array(3) },
 };
@@ -60,7 +60,7 @@ vec4 ironHaze( vec3 camera, vec3 ray ) {
   float start = exp( - max( camera.y, 0.0 ) * k );
   // Integral of exp(-k y) along the ray, with a safe value for level rays.
   float mean = abs( rise ) > 1e-3 ? ( 1.0 - exp( - clamp( rise, -8.0, 30.0 ) ) ) / rise : 1.0;
-  float tau = ironFog.x * start * mean * range;
+  float tau = ironFog.x * start * mean * max( range - ironFog.w, 0.0 );
   float toward = max( dot( dir, ironSun.xyz ), 0.0 );
   float glow = 0.25 * toward * toward + 0.75 * pow( toward, 10.0 );
   return vec4( ironFogColor + ironFogSun * glow, 1.0 - exp( - tau ) );

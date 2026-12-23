@@ -16,21 +16,25 @@
  */
 import * as THREE from 'three';
 import { createLogger } from '../core/logger.js';
-import { SUN_COLOR, SUN_DIRECTION } from '../shared/constants.js';
+import { SUN_DIRECTION } from '../shared/constants.js';
 import { installChunks, shared } from './chunks.js';
-import { FOG, SKY_RADIANCE, SUN_INTENSITY, VIEW_DEPTH_RANGE } from './lighting.js';
+import { FOG, SKY_RADIANCE, SUN_GAIN, SUN_INTENSITY, SUN_TINT, VIEW_DEPTH_RANGE } from './lighting.js';
 import { LightPool } from './lights.js';
 import { PostChain } from './post.js';
+import { PresetChooser } from './preset.js';
 import { ProbeGrid } from './probes.js';
 import { Resolution } from './resolution.js';
 import { SunShadows } from './shadows.js';
 import { Sky } from './sky.js';
+import { Bench, gpuName, StatsPanel } from './stats.js';
 import { Timings } from './timings.js';
 
 const log = createLogger('render');
 const _quaternion = new THREE.Quaternion();
 const _matrix = new THREE.Matrix4();
 const noop = () => {};
+/** Lets the browser draw one frame. The timer is for hidden tabs, which get no frames. */
+const nextFrame = () => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 100); });
 
 export default class RenderSystem {
   constructor(ctx) {
@@ -84,22 +88,24 @@ export default class RenderSystem {
     scene.add(this.depthHook);
     this.post = new PostChain(renderer);
     await this.post.ready();
-    this.resolution = new Resolution(settings);
+    this.resolution = new Resolution(settings, !this.ctx.engine.harness);
+    this.gpu = gpuName(renderer.getContext());
+    this.chooser = new PresetChooser(this.ctx);
+    if (this.ctx.params.has('stats')) this.panel = new StatsPanel(this);
     this.timings = new Timings(renderer, this.ctx.params.has('profile'));
     this.applySettings();
     this.resize();
 
     events.on('settings:changed', ({ key }) => {
-      this.applySettings();
-      if (key === 'quality') { this.resolution.reset(); this.needsLevel = 'shadows'; }
+      if (key === 'quality') this.useQuality(); else this.applySettings();
     });
-    events.on('engine:ready', () => { this.needsLevel = 'all'; this.warmUp(scene); });
+    events.on('engine:ready', () => { if (this.ctx.params.has('bench')) { this.bench = new Bench(this); this.bench.start(); } });
     addEventListener('resize', () => { this.sizeDirty = true; });
     canvas.addEventListener('webglcontextrestored', () => this.#restore());
   }
 
   #sunLight() {
-    const light = new THREE.DirectionalLight(new THREE.Color(...SUN_COLOR), SUN_INTENSITY);
+    const light = new THREE.DirectionalLight(new THREE.Color(...SUN_TINT), SUN_INTENSITY * SUN_GAIN);
     light.castShadow = false;
     return light;
   }
@@ -131,8 +137,17 @@ export default class RenderSystem {
     const { settings } = this.ctx, { gfx } = settings;
     const pick = (name) => settings.get(name) ?? gfx[name];
     this.options = { ao: pick('ao'), bloom: pick('bloom'), motionBlur: pick('motionBlur'), volumetrics: pick('volumetrics'), smaa: gfx.shadowSize >= 2048 };
+    if (this.resolution.relief) Object.assign(this.options, { ao: false, volumetrics: false, motionBlur: false, smaa: false });
     if (this.shadowSize !== gfx.shadowSize) { this.shadowSize = gfx.shadowSize; this.shadows.configure(gfx, this.renderer.capabilities.maxTextureSize); }
     this.sizeDirty = true;
+  }
+
+  /** Take over a changed quality preset. */
+  useQuality() {
+    const { shadowSize } = this;
+    this.resolution.reset();
+    this.applySettings();
+    if (shadowSize !== this.shadowSize && this.prepared) this.needsLevel ||= 'shadows';
   }
 
   /** Fit the canvas and the targets to the window and to the current scale. */
@@ -171,9 +186,14 @@ export default class RenderSystem {
     } catch (error) { log.warn('shader warm-up failed', error); }
   }
 
-  /** Draw calls, triangles and target size of the last frame. With `?profile` also GPU milliseconds per pass. */
+  /**
+   * Numbers of the last frame alone, with shadow and screen passes. `calls` counts a multi-draw as one, as three does.
+   * `draws` counts its parts, which some drivers submit one by one. With `?profile` also GPU milliseconds per pass.
+   */
   info() {
-    return { calls: this.calls ?? 0, triangles: this.triangles ?? 0, width: this.post.width, height: this.post.height, scale: this.resolution.scale, frameMs: this.resolution.average, gpu: this.timings.results };
+    let draws = this.calls ?? 0;
+    this.ctx.scene.traverseVisible((o) => { if (o.isBatchedMesh) draws += Math.max(0, o._multiDrawCount - 1); });
+    return { draws, preset: this.ctx.settings.get('quality'), relief: this.resolution.relief, calls: this.calls ?? 0, triangles: this.triangles ?? 0, width: this.post.width, height: this.post.height, scale: this.resolution.scale, frameMs: this.resolution.average, gpu: this.timings.results };
   }
 
   #restore() {
@@ -183,18 +203,68 @@ export default class RenderSystem {
     this.needsLevel = 'all';
   }
 
-  /** Work that depends on the finished level: static shadows and the ambient probes. */
+  /**
+   * One-time work that depends on the finished level: static shadows, ambient probes, shaders, texture upload and,
+   * on the first start, the choice of a preset. The engine awaits it behind the loading screen. The static map and
+   * every probe direction draw the whole level, about 40 M triangles in total, so they are spread over many frames.
+   */
+  async prepare() {
+    const { scene } = this.ctx, started = performance.now();
+    scene.updateMatrixWorld();
+    this.shadows.reset(); this.shadows.scan(scene);
+    for (const progress of this.#levelSteps(true)) { this.ctx.events.emit('render:progress', { progress }); await nextFrame(); }
+    this.needsLevel = false; this.prepared = true;
+    await this.warmUp(scene);
+    if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext(), nextFrame);
+    else if (!this.ctx.engine.harness) { this.draw(0); await nextFrame(); } // Uploads the textures now.
+    log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);
+  }
+
+  *#levelSteps(probes) {
+    const { renderer, shadows } = this, { scene, camera } = this.ctx;
+    shadows.dirty = true;
+    shadows.updateStatic(renderer, scene, camera);
+    yield 0;
+    if (probes) yield* this.probes.build(renderer, scene, camera, shadows.bounds, this.toSun);
+  }
+
+  /** The same work in a single frame, after a lost graphics context or a change of preset. */
   #prepareLevel() {
-    const { scene, camera } = this.ctx;
-    if (this.needsLevel === 'all') { this.shadows.reset(); this.shadows.scan(scene); }
-    this.shadows.dirty = true;
-    this.shadows.updateStatic(this.renderer, scene, camera);
-    if (this.needsLevel === 'all') {
-      const started = performance.now();
-      this.probes.build(this.renderer, scene, camera, this.shadows.bounds, this.toSun);
-      log.info(`probe grid ${this.probes.count.join(' x ')} in ${Math.round(performance.now() - started)} ms`);
-    }
+    const all = this.needsLevel === 'all';
+    if (all) { this.shadows.reset(); this.shadows.scan(this.ctx.scene); }
+    for (const step of this.#levelSteps(all)) void step;
     this.needsLevel = false;
+  }
+
+  /** Real time between frames, for the readout and the benchmark tour. */
+  #watch() {
+    if (!this.panel && !this.bench) return;
+    const now = performance.now(), ms = now - (this.watched ?? now);
+    this.watched = now;
+    this.panel?.frame(ms, now); this.bench?.frame(ms, now);
+  }
+
+  /** Megabytes of texture memory, computed from formats and sizes, because WebGL does not report it. */
+  textureMemory() {
+    const seen = new Set(), sizes = { level: 0, other: 0, targets: 0 };
+    const bytes = (t) => {
+      const i = t.image;
+      if (t.mipmaps?.length && t.mipmaps[0].data) return t.mipmaps.reduce((sum, m) => sum + m.data.byteLength, 0);
+      if (!i?.width) return 0;
+      const texel = t.type === THREE.HalfFloatType ? 8 : t.format === THREE.RedFormat ? 1 : 4;
+      return i.width * i.height * (i.depth ?? 1) * texel * (t.generateMipmaps ? 1.333 : 1);
+    };
+    const add = (t) => { if (t?.isTexture && !t.isDepthTexture && !t.isRenderTargetTexture && !seen.has(t.source)) { seen.add(t.source); sizes[t.isCompressedArrayTexture ? 'level' : 'other'] += bytes(t); } };
+    for (const root of [this.ctx.scene, this.ctx.viewScene]) root.traverse((o) => {
+      for (const m of [o.material].flat()) if (m) {
+        for (const value of Object.values(m)) add(value);
+        for (const uniform of Object.values(this.renderer.properties.get(m).uniforms ?? {})) add(uniform?.value);
+      }
+    });
+    const target = (t) => { const texel = t.texture.type === THREE.HalfFloatType ? 8 : t.texture.format === THREE.RedFormat ? 1 : 4; const depth = t.depthTexture ? (t.depthTexture.type === THREE.UnsignedShortType ? 2 : 4) : 0; sizes.targets += t.width * t.height * (texel + depth); };
+    [...this.post.targets, this.shadows.staticTarget, this.shadows.movingTarget].forEach(target);
+    const mb = Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, Math.round(v / 1048576)]));
+    return { ...mb, total: mb.level + mb.other + mb.targets };
   }
 
   /**
@@ -213,19 +283,21 @@ export default class RenderSystem {
     if (!renderer || renderer.getContext().isContextLost()) return;
     const { scene, camera, viewScene, viewCamera } = this.ctx;
     this.time += dt;
-    if (this.resolution.measure()) this.sizeDirty = true;
+    if (this.resolution.measure()) { this.applySettings(); }
+    this.#watch();
     if (this.sizeDirty) this.resize();
     renderer.info.reset();
     this.timings.begin();
 
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
+    // These two move lights of the first-person scene, so they come before its matrices. Otherwise the gun is lit
+    // from last frame's places for one frame, and a light that has just been switched on sits inside the lens.
+    this.lights.update(dt, camera);
+    this.#followCamera(dt);
     viewScene.updateMatrixWorld();
     // The matrices are up to date. Switching this off saves one more walk over both graphs.
     scene.matrixWorldAutoUpdate = viewScene.matrixWorldAutoUpdate = false;
-
-    this.lights.update(dt, camera);
-    this.#followCamera(dt);
 
     if (this.needsLevel) this.#prepareLevel();
     else if ((this.shadows.scanIn -= 1) <= 0) { this.shadows.scanIn = 10; this.shadows.scan(scene); this.shadows.updateStatic(renderer, scene, camera); }
@@ -247,13 +319,16 @@ export default class RenderSystem {
       this.timings.mark('gun');
     }
     gl.depthRange(0, 1);
-    this.calls = renderer.info.render.calls; this.triangles = renderer.info.render.triangles;
 
     Object.assign(frame, { options, camera, viewCamera, dt, time: this.time, sunMap: this.shadows.staticTarget.depthTexture, mark: this.timings.mark });
     frame.openness = this.probes.openness(camera.position);
+    // Indoors the air near the eye is clear. The change is slow enough to pass unnoticed in a doorway.
+    const clear = FOG.indoors * (1 - THREE.MathUtils.smoothstep(frame.openness, 0.12, 0.45));
+    shared.ironFog.value[3] += (clear - shared.ironFog.value[3]) * (post.snap > 0 ? 1 : Math.min(1, dt * 2.5));
     this.#fadeEffects(dt);
     post.draw(frame);
     this.timings.end();
+    this.calls = renderer.info.render.calls; this.triangles = renderer.info.render.triangles;
     renderer.setRenderTarget(null);
     scene.matrixWorldAutoUpdate = viewScene.matrixWorldAutoUpdate = true;
   }

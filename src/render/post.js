@@ -13,8 +13,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass, colorTarget } from './fullscreen.js';
 import { shared } from './chunks.js';
 import { THIN } from './shadows.js';
-import { SKY_RADIANCE, SUN_INTENSITY, VIEW_DEPTH_RANGE } from './lighting.js';
-import { SUN_COLOR } from '../shared/constants.js';
+import { SUN_INTENSITY, SUN_TINT, VIEW_DEPTH_RANGE } from './lighting.js';
 
 const HDR = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type };
 const BLOOM_LEVELS = 6;
@@ -37,9 +36,11 @@ ${DEPTH}
 uniform vec2 texel; // of the full-size depth
 uniform mat4 viewToWorld, sunMatrix;
 uniform vec4 sun; // direction in view space, w: shafts on
+uniform vec2 gunTan; // tan(half fov) of the first-person camera, x times aspect
 uniform float strength, side;
 uniform sampler2DShadow sunMap;
-vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * lens.zw * z, - z ); }
+vec2 halfTan;
+vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * halfTan * z, - z ); }
 vec3 fetch( vec2 at ) { return place( at, metres( textureLod( depthMap, at, 0.0 ).x ) ); }
 /** Centre of the full-size texel at a place. Positions taken between texels tilt the normals and draw bands. */
 vec2 centre( vec2 at ) { return ( floor( at / texel ) + 0.5 ) * texel; }
@@ -47,49 +48,52 @@ void main() {
   vec2 here = centre( uv + 0.25 * texel );
   float depth = textureLod( depthMap, here, 0.0 ).x;
   float z = metres( depth );
+  bool gun = depth < GUN;
+  halfTan = gun ? gunTan : lens.zw;
   // Ordered 4 x 4 pattern. The blur pass averages exactly one tile, which removes it completely.
   ivec2 q = ivec2( gl_FragCoord.xy ) & 3;
   int b = ( ( q.x ^ q.y ) & 1 ) << 3 | ( q.y & 1 ) << 2 | ( ( ( q.x ^ q.y ) >> 1 ) & 1 ) << 1 | ( q.y >> 1 );
   float grain = ( float( b ) + 0.5 ) / 16.0;
   float open = 1.0;
   vec3 p = place( here, z );
-  if ( strength > 0.0 && depth >= GUN && depth < 1.0 && z < 70.0 ) {
+  if ( strength > 0.0 && depth < 1.0 && z < 70.0 ) {
     // Normal from the nearer neighbour on each axis, which keeps silhouettes clean.
     vec3 r = fetch( here + vec2( texel.x, 0.0 ) ) - p, l = p - fetch( here - vec2( texel.x, 0.0 ) );
     vec3 u = fetch( here + vec2( 0.0, texel.y ) ) - p, d = p - fetch( here - vec2( 0.0, texel.y ) );
     vec3 n = normalize( cross( abs( r.z ) < abs( l.z ) ? r : l, abs( u.z ) < abs( d.z ) ? u : d ) );
     p += n * z * 0.002;
-    float reach = 0.75;
-    vec2 size = clamp( reach / ( z * lens.zw * 2.0 ), vec2( 0.004 ), vec2( 0.16 ) );
+    // The gun and the hands get their own small radius, for the contact between fingers, grip and rails.
+    float reach = gun ? 0.055 : 0.75, bias = gun ? 0.0015 + 0.004 * z : 0.015 + 0.0015 * z;
+    vec2 size = clamp( reach / ( z * halfTan * 2.0 ), vec2( 0.004 ), vec2( 0.16 ) );
     float sum = 0.0;
-    for ( int i = 0; i < 10; i ++ ) {
-      float k = ( float( i ) + grain ) / 10.0;
+    for ( int i = 0; i < 8; i ++ ) {
+      float k = ( float( i ) + grain ) / 8.0;
       float a = float( i ) * 2.399963 + grain * 6.2831853;
       vec2 at = centre( here + vec2( cos( a ), sin( a ) ) * size * ( 0.04 + 0.96 * k * k ) );
       if ( at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0 ) continue; // Nothing is known outside the picture.
       float other = textureLod( depthMap, at, 0.0 ).x;
-      if ( other < GUN ) continue;
+      if ( ( other < GUN ) != gun ) continue;
       vec3 v = place( at, metres( other ) ) - p;
       float dd = dot( v, v );
-      sum += max( dot( v, n ) - 0.015 - 0.0015 * z, 0.0 ) / sqrt( dd + 1e-4 ) * clamp( 1.4 - 1.4 * dd / ( reach * reach ), 0.0, 1.0 ) * ( 0.7 + 0.6 * k );
+      sum += max( dot( v, n ) - bias, 0.0 ) / sqrt( dd + ( gun ? 1e-6 : 1e-4 ) ) * clamp( 1.4 - 1.4 * dd / ( reach * reach ), 0.0, 1.0 ) * ( 0.7 + 0.6 * k );
     }
-    open = clamp( 1.0 - sum * 0.1 * 2.6, 0.0, 1.0 );
+    open = clamp( 1.0 - sum * 0.125 * 2.7, 0.0, 1.0 );
     open = mix( 1.0, open * open * ( 1.5 - 0.5 * open ), strength * smoothstep( 70.0, 40.0, z ) );
   }
   float shaft = 0.0;
   if ( sun.w > 0.0 ) {
     float range = min( z, 34.0 );
-    vec3 ray = place( uv, 1.0 );
+    vec3 ray = vec3( ( uv * 2.0 - 1.0 ) * lens.zw, -1.0 );
     float len = length( ray );
     float toward = max( dot( ray / len, sun.xyz ), 0.0 );
     vec4 from = sunMatrix * vec4( viewToWorld[ 3 ].xyz, 1.0 );
     vec4 to = sunMatrix * ( viewToWorld * vec4( ray * range, 1.0 ) );
-    for ( int i = 0; i < 10; i ++ ) {
-      vec3 c = mix( from.xyz, to.xyz, ( float( i ) + grain ) * 0.1 );
+    for ( int i = 0; i < 7; i ++ ) {
+      vec3 c = mix( from.xyz, to.xyz, ( float( i ) + grain ) / 7.0 );
       shaft += texture( sunMap, c );
     }
     // Forward scattering lobe plus a constant part, times optical depth.
-    shaft *= 0.1 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( side + 0.9 * pow( toward, 6.0 ) );
+    shaft *= 0.142857 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( side + 0.9 * pow( toward, 6.0 ) );
   }
   color = vec4( open, shaft, z, 1.0 );
 }`;
@@ -188,16 +192,16 @@ vec3 curve( vec3 c ) {
 
 vec3 grade( vec3 c ) {
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c = mix( vec3( l ), c, 0.94 );
+  c = mix( vec3( l ), c, 0.98 );
   // Teal-grey shadows against warm highlights, then a small lift: haze never leaves true black.
   float dark = 1.0 - smoothstep( 0.0, 0.42, l );
   float light = smoothstep( 0.35, 0.95, l );
-  c *= mix( vec3( 1.0 ), vec3( 0.93, 1.01, 1.08 ), dark );
-  c *= mix( vec3( 1.0 ), vec3( 1.035, 1.0, 0.935 ), light );
+  c *= mix( vec3( 1.0 ), vec3( 0.95, 1.01, 1.05 ), dark );
+  c *= mix( vec3( 1.0 ), vec3( 1.03, 1.0, 0.94 ), light );
   // Contrast around middle grey, in display space.
   vec3 s = c * c * ( 3.0 - 2.0 * c );
-  c = mix( c, s, 0.22 );
-  return c * 0.975 + vec3( 0.014, 0.017, 0.020 );
+  c = mix( c, s, 0.34 );
+  return c * 0.985 + vec3( 0.007, 0.009, 0.011 );
 }
 
 void main() {
@@ -266,7 +270,7 @@ void main() {
     sum.xy /= sum.z;
     // Occlusion belongs to ambient light, so it fades on brightly lit surfaces.
     float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-    if ( ! gun ) c *= mix( sum.x, 1.0, 0.65 * smoothstep( 0.35, 1.8, l ) );
+    c *= mix( sum.x, 1.0, 0.6 * smoothstep( 0.5, 2.4, l ) );
     c += sunColor * sum.y;
   }
 
@@ -278,8 +282,8 @@ void main() {
     c = mix( c, glow, 0.035 ) + excess * ( 0.09 + 0.35 * textureLod( dirt, uv, 0.0 ).r );
   }
 
-  // White balance between the sun and the sky, so sunlight stays warm and shade turns cool.
-  c *= vec3( 0.955, 1.0, 1.085 ) * exposure * ( 1.0 + pulse.x * 3.0 );
+  // White balance slightly toward the sun: sunlight reads as amber and shade as cool, not blue.
+  c *= vec3( 1.0, 1.0, 1.03 ) * exposure * ( 1.0 + pulse.x * 3.0 );
   c = pow( curve( c ), vec3( 1.0 / 2.2 ) );
   c = grade( c );
   c = mix( c, vec3( 1.0, 0.97, 0.92 ), clamp( pulse.x * 0.75, 0.0, 1.0 ) );
@@ -368,7 +372,7 @@ export class PostChain {
     const white = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); white.needsUpdate = true;
     this.lens = new THREE.Vector4(); this.gunLens = new THREE.Vector2();
     const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens };
-    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, sunMap: null });
+    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, sunMap: null, gunTan: new THREE.Vector2() });
     this.occlusion.u.sunMatrix.value = shared.ironStaticMatrix.value;
     this.smooth = new Pass(SMOOTH, { map: null });
     this.down = new Pass(DOWN, { map: null, texel: new THREE.Vector2(), first: false });
@@ -376,7 +380,7 @@ export class PostChain {
     this.meter = new Pass(METER, { map: null, before: null, rate: 1, key: 1, bias: 0 });
     this.composite = new Pass(COMPOSITE, {
       ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
-      sunColor: new THREE.Vector3(...SUN_COLOR).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
+      sunColor: new THREE.Vector3(...SUN_TINT).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), focus: new THREE.Vector2(0, 20),
     }, { vertex: COMPOSITE_VERTEX });
     this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.12, fringe: 0.0018, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
@@ -452,6 +456,8 @@ export class PostChain {
       u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
       // Indoors the beams stand out against dark walls from every side. Outdoors that would only be a veil.
       u.side.value += (0.02 + 0.13 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
+      const gunTan = Math.tan(THREE.MathUtils.degToRad(viewCamera.fov) / 2) / viewCamera.zoom;
+      u.gunTan.value.set(gunTan * viewCamera.aspect, gunTan);
       u.sunMap.value = frame.sunMap; u.viewToWorld.value.copy(camera.matrixWorld);
       this.occlusion.render(renderer, this.extra[0]); mark('occlusion');
       this.smooth.u.map.value = this.extra[0].texture;
@@ -496,4 +502,3 @@ export class PostChain {
     this.finish.render(renderer, null); mark('finish');
   }
 }
-export { SKY_RADIANCE };

@@ -4,8 +4,7 @@
  */
 import * as THREE from 'three';
 import { HAZE_GLSL, shared } from './chunks.js';
-import { FOG, GROUND_ALBEDO, SKY_RADIANCE, SUN_INTENSITY } from './lighting.js';
-import { SUN_COLOR } from '../shared/constants.js';
+import { FOG, GROUND_ALBEDO, SKY_RADIANCE, SUN_GAIN, SUN_INTENSITY, SUN_TINT } from './lighting.js';
 
 const VERTEX = /* glsl */`
 varying vec3 ray;
@@ -31,6 +30,11 @@ void main() {
   code *= code;
   vec3 sky = code / max( 1.0 - code, 0.012 ) * radiance;
   float toward = dot( dir, ironSun.xyz );
+  // The photograph was taken earlier in the day. Late light is amber near the horizon, most of all below the
+  // sun, and deeper overhead.
+  float low = exp( - max( elevation, 0.0 ) * 0.055 );
+  vec3 late = mix( vec3( 0.66, 0.74, 0.84 ), mix( vec3( 1.06, 0.93, 0.78 ), vec3( 1.42, 0.98, 0.60 ), smoothstep( -0.3, 0.95, toward ) ), low );
+  sky *= forEnvironment ? mix( vec3( 0.92 ), late, 0.55 ) : late;
   if ( forEnvironment ) {
     // The lower half is lit ground. Reflections of the disc itself come from the directional light.
     sky = min( sky, vec3( 9.0 ) );
@@ -48,13 +52,13 @@ export class Sky {
   async load(assets, toSun) {
     const [map, info] = await Promise.all([assets.texture('sky/sky.webp'), assets.json('sky/sky.json')]);
     Object.assign(map, { wrapS: THREE.RepeatWrapping, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
-    const sunRadiance = SUN_COLOR.map((c) => c * SUN_INTENSITY / Math.PI);
+    const sunRadiance = SUN_TINT.map((c) => c * SUN_INTENSITY * SUN_GAIN / Math.PI);
     const up = info.irradianceUp.map((c) => c * SKY_RADIANCE);
     // Light that leaves open ground: sky plus sun at its real angle, times the albedo.
     const ground = GROUND_ALBEDO.map((a, i) => a * (up[i] + sunRadiance[i] * toSun.y) * 0.8);
     const uniforms = {
       map: { value: map }, unproject: { value: new THREE.Matrix4() }, below: { value: info.degreesBelow }, radiance: { value: SKY_RADIANCE },
-      sunColor: { value: new THREE.Color(...SUN_COLOR) }, ground: { value: new THREE.Color(...ground) }, forEnvironment: { value: false }, ...shared,
+      sunColor: { value: new THREE.Color(...SUN_TINT) }, ground: { value: new THREE.Color(...ground) }, forEnvironment: { value: false }, ...shared,
     };
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -69,9 +73,9 @@ export class Sky {
       this.material.uniformsNeedUpdate = true;
     };
     shared.ironSun.value.set([toSun.x, toSun.y, toSun.z, 0]);
-    const haze = info.horizonAway.map((c, i) => c * SKY_RADIANCE * [0.9, 0.95, 1.04][i]);
+    const haze = info.horizonAway.map((c, i) => c * SKY_RADIANCE * [0.98, 0.86, 0.74][i]);
     shared.ironFogColor.value.set(haze);
-    shared.ironFogSun.value.set(SUN_COLOR.map((c) => c * 1.5));
+    shared.ironFogSun.value.set(SUN_TINT.map((c) => c * 1.7));
     shared.ironFog.value.set([FOG.density, 1 / FOG.height, 0, 0]);
   }
 

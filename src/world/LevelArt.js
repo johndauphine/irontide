@@ -166,11 +166,10 @@ export class LevelArt {
   update(dt) {
     this.water.update(dt);
     this.frame += 1;
-    if (this.frame < 4) return; // The static shadow map is drawn first, with everything visible.
     const { props } = this, eye = this.ctx.camera.position, zoom = 80 / Math.max(this.ctx.camera.fov, 10);
     const jumped = this.eye.distanceToSquared(eye) > 9; // A respawn or a camera cut: choose all levels at once.
     this.eye.copy(eye);
-    const count = this.frame === 4 || jumped ? props.length : Math.ceil(props.length / SLICES);
+    const count = this.frame === 1 || jumped ? props.length : Math.ceil(props.length / SLICES);
     for (let n = 0; n < count; n += 1) {
       this.cursor = (this.cursor + 1) % props.length;
       const prop = props[this.cursor];

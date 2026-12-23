@@ -75,6 +75,8 @@ export class Engine {
         log.error(`system ${key} failed to start`, error);
       }
     }
+    // Heavy one-time drawing happens here, spread over frames, while the loading screen is still up.
+    try { await this.ctx.render?.prepare?.(); } catch (error) { log.error('render preparation failed', error); }
     this.#exposeHarness();
     this.events.emit('engine:ready');
     if (!this.harness) { this.last = performance.now(); requestAnimationFrame(this.#frame); }

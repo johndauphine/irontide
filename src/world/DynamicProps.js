@@ -75,7 +75,7 @@ export class DynamicProps {
     const distance = _center.distanceTo(player.eye);
     if (distance > BLAST.radius) return;
     const share = (1 - distance / BLAST.radius) * (physics?.blastExposure?.(_center, player.eye) ?? 1);
-    if (share > 0.02) player.damage?.(BLAST.playerDamage * share, _center.clone(), 'explosion');
+    if (share > 0.02) player.damage?.(BLAST.playerDamage * share, _center.clone(), 'barrel');
   }
 
   /** Bring exploded barrels back for a new run. Physics puts the other props back itself. */

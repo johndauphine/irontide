@@ -41,8 +41,11 @@ export class ProbeGrid {
     this.count = [0, 0, 0];
   }
 
-  /** Measure the level. Takes a fraction of a second on a GPU. */
-  build(renderer, scene, viewer, bounds, toSun) {
+  /**
+   * Measure the level. A generator that pauses after each direction, because each one draws the whole level:
+   * the loading screen spreads the steps over many frames.
+   */
+  *build(renderer, scene, viewer, bounds, toSun) {
     const box = bounds.clone();
     box.min.y = Math.max(box.min.y, -0.4); box.max.y = Math.min(box.max.y, 15);
     const size = box.getSize(new THREE.Vector3());
@@ -70,6 +73,7 @@ export class ProbeGrid {
       view.fitBox(bounds, direction);
       view.render(renderer, scene, viewer, LAYER_STATIC);
       pass.render(renderer, results);
+      yield i / DIRECTIONS;
     }
     this.#store(renderer, results, count, total);
     results.dispose(); depth.dispose(); pass.material.dispose();
