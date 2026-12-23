@@ -34,13 +34,11 @@ test('every action presses once and stays held', () => {
 
 test('the layout follows the defaults of Call of Duty', () => {
   const { B, Y, LT, L3, R3, LEFT, DOWN } = BUTTON;
-  const layout = [[A, 'jump'], [B, 'crouch'], [X, 'reload'], [Y, 'swap'], [LT, 'ads'], [RT, 'fire'], [RB, 'grenade'], [L3, 'sprint'], [R3, 'melee'], [LEFT, 'firemode'], [DOWN, 'view'], [MENU, 'pause']];
+  const layout = [[A, 'jump'], [B, 'crouch'], [X, 'reload'], [Y, 'swap'], [LT, 'ads'], [RT, 'fire'], [RB, 'grenade'], [LB, 'smoke'], [L3, 'sprint'], [R3, 'melee'], [LEFT, 'firemode'], [DOWN, 'view'], [MENU, 'pause']];
   for (const [button, action] of layout) {
     const pad = fakePad(); plugIn(pad); const reader = new GamepadReader();
     pad.push(button); reader.poll(STEP); assert.ok(reader.pressed.has(action), action);
   }
-  const pad = fakePad(); plugIn(pad); const reader = new GamepadReader();
-  pad.push(LB); reader.poll(STEP); assert.equal(reader.pressed.size, 0, 'LB is tactical equipment, so it must not throw a grenade');
 });
 
 test('a trigger near its threshold does not flicker', () => {

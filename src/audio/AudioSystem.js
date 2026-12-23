@@ -15,6 +15,7 @@ import { Acoustics } from './Acoustics.js';
 import { Ambience } from './Ambience.js';
 import { ALIAS, propGroup, stepGroup } from './catalog.js';
 import { Guns } from './Guns.js';
+import { createHiss } from './hiss.js';
 import { Mixer } from './Mixer.js';
 import { Music } from './Music.js';
 import { SoundBank } from './SoundBank.js';
@@ -24,6 +25,7 @@ const log = createLogger('audio');
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _forward = new THREE.Vector3(), _up = new THREE.Vector3(), _from = new THREE.Vector3();
 const LOW_HEALTH = 0.38;
+const HISS_SECONDS = 12; // As long as a smoke grenade burns, see SMOKE in weapons/definitions.js.
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 export default class AudioSystem {
@@ -39,6 +41,7 @@ export default class AudioSystem {
     const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     try { this.context = this.ctx.audioContext ?? new Context({ latencyHint: 'interactive' }); } catch (error) { log.warn('no audio on this device', error); return; }
     this.bank = new SoundBank(this.ctx.assets);
+    this.bank.addBuffer('hiss', createHiss(this.context, HISS_SECONDS));
     this.mixer = new Mixer(this.context);
     this.voices = new Voices(this.context, this.mixer, this.bank);
     this.acoustics = new Acoustics(this.ctx);
@@ -208,6 +211,7 @@ export default class AudioSystem {
     on('fx:casing', (e) => guns.casing(e));
     on('grenade:thrown', () => voices.play('throw'));
     on('grenade:bounce', ({ position, surface, speed = 4 }) => voices.play('bounce', { position, volume: Math.min(1, 0.35 + speed / 9), rate: surface === 'metal' ? 1.12 : surface === 'dirt' ? 0.8 : 1, travel: true }));
+    on('grenade:smoke', ({ position }) => voices.play('hiss', { position, travel: true }));
     on('explosion', (e) => this.#explosion(e));
     on('prop:impact', ({ position, surface, speed = 3, mass = 20 }) => voices.play(propGroup(surface), { position, volume: Math.min(1.1, speed / 7), rate: Math.max(0.7, Math.min(1.35, 1.25 - Math.log10(Math.max(1, mass)) * 0.24)), travel: true }));
 

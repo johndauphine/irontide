@@ -184,7 +184,7 @@ export function explosion(fx, position, radius = 6) {
   if (near > 0) fx.ctx.player?.addShake?.(near * near * 1.1, 0.35 + near * 0.6);
 }
 
-/** One puff of a smoke grenade or of a column. */
+/** One puff of a column of smoke. */
 export function smokePuff(fx, at, { size, life, rise, spread, color, opacity, gain = 1, ground = -1e6, delay = 0, drag = 0.55, drift = 0.5, start = 0.22 }) {
   const p = fx.pool.next('billow').at(at);
   const a = Math.random() * Math.PI * 2, out = Math.sqrt(Math.random()) * spread;
@@ -192,6 +192,26 @@ export function smokePuff(fx, at, { size, life, rise, spread, color, opacity, ga
   p.vx = Math.cos(a) * out + fx.wind.x * drift; p.vz = Math.sin(a) * out + fx.wind.z * drift; p.delay = delay; p.vy = rise * random(0.6, 1.3);
   p.color(color, gain * random(0.9, 1.08)); p.opacity = opacity * random(0.75, 1.1); p.drag = drag; p.size = size * start; p.grow = size * random(0.85, 1.2); p.ease = 0.55;
   p.life = life * random(0.8, 1.2); p.play = 0.9; p.spin = random(-0.22, 0.22); p.swirl = 0.10; p.fadeIn = 0.06; p.fadeOut = 0.45; p.soft = 0.8; p.ground = ground;
+  fx.pool.emit(p);
+}
+
+/**
+ * One puff of a smoke grenade. Puffs are born all over the dome instead of drifting there from the canister, and hardly
+ * follow the wind. So the cloud is as thick everywhere as the dome that hides the player from soldiers.
+ * @param {number} radius present size of the dome in metres
+ */
+export function smokeScreen(fx, at, ground, radius) {
+  const a = Math.random() * Math.PI * 2, out = Math.sqrt(Math.random()) * radius * 0.72;
+  const top = Math.sqrt(Math.max(0, 1 - (out / radius) ** 2)) * radius * 0.85;
+  const p = fx.pool.next('billow').at(at);
+  p.x += Math.cos(a) * out; p.z += Math.sin(a) * out; p.y = Math.max(ground, at.y - 0.1) + random(0.25, Math.max(0.5, top));
+  // Smoke fills a room, not the one behind the wall.
+  _q.copy(at).y += 0.4; _d.set(p.x, p.y, p.z).sub(_q);
+  const reach = _d.length(), wall = reach > 0.3 ? fx.ray(_q, _d.divideScalar(reach), reach) : null;
+  if (wall) { p.at(_q.addScaledVector(_d, Math.max(0, wall.distance - 0.4))); }
+  p.vx = Math.cos(a) * 0.35 + fx.wind.x * 0.12; p.vz = Math.sin(a) * 0.35 + fx.wind.z * 0.12; p.vy = random(0.05, 0.22); p.drag = 0.5;
+  p.color([0.47, 0.475, 0.48], random(0.88, 1.06)); p.opacity = 0.96; p.size = random(0.5, 0.7) * Math.min(1, radius); p.grow = random(1.5, 2.1); p.ease = 0.3;
+  p.life = random(3.6, 5.2); p.play = 0.55; p.spin = random(-0.16, 0.16); p.swirl = 0.08; p.fadeIn = 0.07; p.fadeOut = 0.5; p.soft = 0.7; p.ground = ground;
   fx.pool.emit(p);
 }
 

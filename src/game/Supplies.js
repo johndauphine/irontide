@@ -41,8 +41,8 @@ export class Supplies {
 
   /** True when nothing can be refilled. */
   #stocked() {
-    const { slots = [], grenades = 0 } = this.ctx.weapons ?? {};
-    return slots.length > 0 && grenades >= 2 && slots.every((s) => s && s.ammo >= s.magazine && s.reserve >= (s.definition?.reserve ?? Infinity));
+    const { slots = [], grenades = 0, smokes = 2 } = this.ctx.weapons ?? {};
+    return slots.length > 0 && grenades >= 2 && smokes >= 2 && slots.every((s) => s && s.ammo >= s.magazine && s.reserve >= (s.definition?.reserve ?? Infinity));
   }
 
   /** @returns {boolean} true when a supply prompt is showing, so that others leave the prompt alone. */

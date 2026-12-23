@@ -17,7 +17,8 @@ the supply crates or arm the relay charge. After the yard, a stocked operator ca
 | Fire, aim | Left button, right button | RT, LT |
 | Sprint, jump or climb, crouch or slide | Shift, Space, C | L3, A, B |
 | Reload, swap, select weapon | R, Q, 1 to 3 or mouse wheel | X, Y, D-pad right |
-| Grenade, melee, use | G, V, hold E or F | RB, R3, hold X |
+| Frag, smoke | G, H | RB, LB |
+| Melee, use | V, hold E or F | R3, hold X |
 | Fire mode, inspect, pause | B, T, P | D-pad left, D-pad up, Menu |
 | First or third person | Settings | D-pad down |
 

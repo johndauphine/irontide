@@ -66,13 +66,13 @@ export class AimAssist {
     _chest.y += (enemy.head ? enemy.head.y - enemy.position.y : 1.65) * ASSIST.chest;
   }
 
-  /** Never reveal a soldier behind a wall. The check is a raycast, so it runs a few times per second. */
+  /** Never reveal a soldier behind a wall or in smoke. The check is a raycast, so it runs a few times per second. */
   #sees(enemy, dt) {
     this.#sightAge += dt;
     if (enemy !== this.#target || this.#sightAge > ASSIST.sightEvery) {
       this.#target = enemy; this.#sightAge = 0;
       this.#chestOf(enemy);
-      this.#visible = this.ctx.world?.lineOfSight?.(this.player.eye, _chest) ?? true;
+      this.#visible = (this.ctx.world?.lineOfSight?.(this.player.eye, _chest) ?? true) && !this.ctx.weapons?.smokeBetween?.(this.player.eye, _chest);
     }
     return this.#visible;
   }

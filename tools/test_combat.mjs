@@ -13,8 +13,10 @@ import { TYPES } from '../src/enemies/types.js';
 import PhysicsSystem from '../src/physics/PhysicsSystem.js';
 import { GROUP } from '../src/shared/constants.js';
 import { Ballistics } from '../src/weapons/Ballistics.js';
-import { WEAPONS } from '../src/weapons/definitions.js';
+import { SMOKE, WEAPONS } from '../src/weapons/definitions.js';
+import { Grenades } from '../src/weapons/Grenades.js';
 import { Spring } from '../src/weapons/motion.js';
+import { SmokeScreens } from '../src/weapons/SmokeScreens.js';
 import { Viewmodel } from '../src/weapons/Viewmodel.js';
 import WeaponSystem from '../src/weapons/WeaponSystem.js';
 
@@ -239,4 +241,40 @@ test('every spring of the viewmodel comes to rest at low and high frame rates', 
     for (let t = 0; t < 2; t += 1 / rate) spring.update(1 / rate);
     assert.ok(Math.abs(spring.value) < 0.01, `${frequency} Hz at ${rate} fps ends at ${spring.value}`);
   }
+});
+
+test('a full smoke cloud blocks a look across it, not one beside it, over it or between neighbours inside', () => {
+  const smoke = new SmokeScreens(), look = (a, b) => smoke.blocks(new Vector3(...a), new Vector3(...b));
+  const across = [[-10, 1.6, 0], [10, 1.6, 0]];
+  smoke.add(new Vector3());
+  assert.equal(look(...across), false, 'the cloud needs time to fill');
+  smoke.update(SMOKE.fill);
+  assert.ok(look(...across));
+  assert.ok(look([0, 1.6, 0], [12, 1.6, 0]), 'someone in the middle is hidden');
+  assert.equal(look([-10, 1.6, 6], [10, 1.6, 6]), false);
+  assert.equal(look([-10, 9, 0], [10, 9, 0]), false);
+  assert.equal(look([-0.5, 1.6, 0], [0.7, 1.6, 0]), false, 'neighbours see each other');
+  assert.equal(look([-10, 1.6, 0], [-6, 1.6, 0]), false, 'both in front of the cloud');
+  smoke.update(SMOKE.seconds + SMOKE.linger); smoke.update(0.01);
+  assert.equal(look(...across), false); assert.equal(smoke.list.length, 0);
+});
+
+test('LB throws smoke only: it spends no frag, hurts nobody and hides the player from soldiers', () => {
+  const { ctx, gun, press, finish } = handling();
+  ctx.scene = new THREE.Scene();
+  const heard = []; for (const name of ['explosion', 'grenade:smoke']) ctx.events.on(name, () => heard.push(name));
+  const model = { geometry: new THREE.BufferGeometry(), material: new THREE.Material() };
+  gun.grenadesInFlight = new Grenades(ctx);
+  for (const kind of ['frag', 'smoke']) gun.grenadesInFlight.build(kind, model);
+  finish();
+  const { grenades, smokes } = gun;
+  press('smoke'); finish('pin', 'throw');
+  assert.equal(gun.smokes, smokes - 1); assert.equal(gun.grenades, grenades);
+  for (let t = 0; t < 6; t += step) gun.fixedUpdate(step);
+  assert.deepEqual(heard, ['grenade:smoke']);
+  const [cloud] = gun.grenadesInFlight.screens.list, eye = new Vector3(cloud.x - 9, 1.6, cloud.z), soldier = new Vector3(cloud.x + 9, 1.6, cloud.z);
+  const squad = new Squad({ ...ctx, weapons: gun });
+  assert.equal(squad.spots(soldier, eye), false); assert.equal(squad.sees(soldier, eye), true);
+  for (let t = 0; t < 20; t += step) gun.fixedUpdate(step);
+  assert.ok(squad.spots(soldier, eye)); assert.ok(gun.grenadesInFlight.list.every((g) => !g.active));
 });

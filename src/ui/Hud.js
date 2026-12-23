@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { GROUP } from '../shared/constants.js';
-import { ARC, BARREL, GRENADE, HITS, MODES, NOW, SKULL, gunImage } from './icons.js';
+import { ARC, BARREL, GRENADE, HITS, MODES, NOW, SKULL, SMOKE, gunImage } from './icons.js';
 import { Compass, Markers } from './Wayfinding.js';
 import { Minimap } from './Minimap.js';
 import { animate, clock, el, metrics, setClass, setOpacity, setText, setTransform, svg, thousands } from './dom.js';
@@ -64,6 +64,7 @@ export class Hud {
     w.alt = el('div', 'alt', foot); el('span', 'key', w.alt, '1'); w.altName = el('span', '', w.alt);
     w.mode = el('div', 'mode', foot); w.modeIcon = svg('0 0 32 16', MODES.auto, '', w.mode); w.modeName = el('span', '', w.mode);
     w.nades = el('div', 'nades', foot);
+    w.smokeNodes = [0, 1].map(() => svg('0 0 22 25', SMOKE, '', w.nades));
     w.nadeNodes = [0, 1, 2, 3].map(() => svg('0 0 22 25', GRENADE, '', w.nades));
     this.weapon = w;
   }
@@ -282,6 +283,7 @@ export class Hud {
     const nades = weapons.grenades ?? 0;
     w.nadeMax = Math.max(w.nadeMax ?? 2, nades);
     w.nadeNodes.forEach((node, i) => { setClass(node, 'off', i >= w.nadeMax); setOpacity(node, i < nades ? 1 : 0.22); });
+    w.smokeNodes.forEach((node, i) => setOpacity(node, i < (weapons.smokes ?? 0) ? 1 : 0.22));
     const slots = weapons.slots ?? [];
     const previous = weapons.lastSlot;
     const index = slots[previous] && previous !== weapons.index
@@ -335,7 +337,7 @@ export class Hud {
     let origin = camera.position, reach = 0;
     if (player?.thirdPerson) { origin = this.#eye; reach = player.aimLine(this.#eye, this.#direction); }
     const hit = this.source.physics?.raycast?.(origin, this.#direction, AIM_RANGE, { mask: GROUP.STATIC | GROUP.PROP | GROUP.ENEMY });
-    const hot = hit?.kind === 'enemy' && hit.ref?.alive !== false;
+    const hot = hit?.kind === 'enemy' && hit.ref?.alive !== false && !this.source.weapons?.smokeBetween?.(origin, hit.point);
     setClass(c.root, 'hot', hot);
     // From behind the shoulder the camera can see past a corner that the gun cannot shoot past. The mark turns into an X.
     setClass(c.root, 'blocked', !hot && !!hit && hit.distance < reach - 0.5);

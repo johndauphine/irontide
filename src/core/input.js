@@ -10,7 +10,7 @@ import { GamepadReader } from './gamepad.js';
 const BINDINGS = {
   KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right', Space: 'jump',
   ShiftLeft: 'sprint', KeyC: 'crouch', ControlLeft: 'crouch', KeyR: 'reload', KeyE: 'use', KeyF: 'use',
-  KeyG: 'grenade', KeyV: 'melee', Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', KeyQ: 'swap',
+  KeyG: 'grenade', KeyH: 'smoke', KeyV: 'melee', Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', KeyQ: 'swap',
   KeyT: 'inspect', KeyB: 'firemode', Tab: 'scoreboard', KeyP: 'pause', Mouse0: 'fire', Mouse2: 'ads', Mouse1: 'melee',
 };
 const RADIANS_PER_PIXEL = 0.0022;

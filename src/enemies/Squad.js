@@ -87,6 +87,9 @@ export class Squad {
     return this.ctx.world?.findPath?.(from, to) ?? [to.clone()];
   }
 
+  /** Can somebody at `a` make out the player at `b`? Smoke counts here. Cover and paths ask `sees`, about solid things only. */
+  spots(a, b) { return this.sees(a, b) && !this.ctx.weapons?.smokeBetween?.(a, b); }
+
   sees(a, b) { return this.ctx.world?.lineOfSight?.(a, b) ?? true; }
 
   /**

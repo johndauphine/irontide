@@ -19,6 +19,8 @@ import { impact, SURFACE_FX } from './impacts.js';
 import { ParticlePool } from './ParticlePool.js';
 
 const log = createLogger('fx');
+/** Size of the cloud of a smoke grenade in metres, and seconds until it is full. Matches SMOKE in weapons/definitions.js. */
+const SMOKE_RADIUS = 3.4, SMOKE_FILL = 2.2;
 const RAY = { mask: GROUP.STATIC | GROUP.PROP, exclude: null };
 const DOWN = new THREE.Vector3(0, -1, 0), FLAT = new THREE.Vector3();
 const _p = new THREE.Vector3(), _v = new THREE.Vector3();
@@ -52,6 +54,7 @@ export default class FxSystem {
     events.on('enemy:fired', ({ enemy, origin, direction, end }) => this.#enemyShot(enemy, origin, direction, end));
     events.on('enemy:hit', (hit) => this.blood(hit));
     events.on('explosion', ({ position, radius }) => this.explosion(position, radius));
+    events.on('grenade:smoke', ({ position, seconds }) => this.smoke(position, seconds));
     events.on('settings:changed', ({ key }) => { if (key === 'quality') this.density = settings.gfx.particles; });
     events.on('engine:ready', () => this.atmosphere.placeEmitters());
     log.info(`ready: ${Object.keys(atlas.books).length} flipbooks`);
@@ -167,10 +170,8 @@ export default class FxSystem {
       cloud.left -= dt; cloud.age += dt; cloud.due -= dt;
       if (cloud.left <= 0) { this.smokes.splice(i, 1); continue; }
       while (cloud.due <= 0) {
-        const filling = cloud.age < 2.2;
-        cloud.due += filling ? 0.055 : 0.17;
-        _p.copy(cloud.at); _p.y += filling ? 0.35 : 0.9;
-        effects.smokePuff(this, _p, { size: filling ? 2.0 : 2.6, life: 6.5, rise: filling ? 0.55 : 0.4, spread: filling ? 2.4 : 1.7, color: [0.44, 0.445, 0.45], opacity: 0.8, ground: cloud.ground });
+        cloud.due += cloud.age < SMOKE_FILL ? 0.032 : 0.075;
+        effects.smokeScreen(this, cloud.at, cloud.ground, SMOKE_RADIUS * Math.min(1, 0.2 + cloud.age / SMOKE_FILL));
       }
     }
   }

@@ -105,9 +105,9 @@ export class Brain {
     _a.subVectors(player.eye, _eye); const distance = _a.length(); _a.divideScalar(distance || 1);
     _b.set(-Math.sin(this.aimYaw), 0, -Math.cos(this.aimYaw));
     const cone = this.awareness >= 1 ? -0.2 : VIEW_COSINE;
-    let sees = distance < 75 && (_a.dot(_b) > cone || distance < 2.5) && squad.sees(_eye, player.eye);
+    let sees = distance < 75 && (_a.dot(_b) > cone || distance < 2.5) && squad.spots(_eye, player.eye);
     // The chest alone may be visible over low cover.
-    if (!sees && this.visible) sees = distance < 75 && squad.sees(_eye, _c.copy(player.eye).setY(player.eye.y - 0.45));
+    if (!sees && this.visible) sees = distance < 75 && squad.spots(_eye, _c.copy(player.eye).setY(player.eye.y - 0.45));
     if (sees) {
       const speed = (player.stance === 'crouch' ? 0.6 : 1) * (player.sprinting ? 1.5 : 1) * clamp(1.4 - distance / 60, 0.35, 1.3);
       const before = this.awareness;

@@ -14,12 +14,11 @@ export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW
 
 /**
  * Which buttons cause each action, after the default layout of Call of Duty. X reloads and interacts, see
- * `RELOAD_TAP`. LB stays free: there it throws tactical equipment, which this game does not have, and a player
- * who expects a flashbang must not get a live fragmentation grenade. D-pad up and right are pings and
- * scorestreaks there, so here they hold two actions that have no button of their own in that layout.
+ * `RELOAD_TAP`. LB throws tactical equipment, here smoke, and RB lethal equipment. D-pad up and right are pings
+ * and scorestreaks there, so here they hold two actions that have no button of their own in that layout.
  */
 const ACTIONS = Object.entries({
-  jump: [BUTTON.A], crouch: [BUTTON.B], use: [BUTTON.X], swap: [BUTTON.Y], grenade: [BUTTON.RB],
+  jump: [BUTTON.A], crouch: [BUTTON.B], use: [BUTTON.X], swap: [BUTTON.Y], grenade: [BUTTON.RB], smoke: [BUTTON.LB],
   ads: [BUTTON.LT], fire: [BUTTON.RT], scoreboard: [BUTTON.VIEW], pause: [BUTTON.MENU], sprint: [BUTTON.L3], melee: [BUTTON.R3],
   inspect: [BUTTON.UP], firemode: [BUTTON.LEFT], next: [BUTTON.RIGHT], view: [BUTTON.DOWN],
 });

@@ -59,6 +59,9 @@ export class SoundBank {
     }
   }
 
+  /** Add a sound that was made in code. */
+  addBuffer(group, buffer) { this.#groups.set(group, [{ name: group, buffer, start: 0, length: buffer.duration, loop: false }]); }
+
   has(group) { return this.#groups.has(group); }
 
   /** @returns {{name, buffer, start, length, loop} | null} a variation that differs from the previous one. */

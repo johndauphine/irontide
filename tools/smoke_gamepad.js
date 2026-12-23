@@ -48,6 +48,10 @@ values[RT] = 1; game.step(20); values[RT] = values[LT] = 0; game.step(20);
 check(weapons.current.ammo < ammo, 'RT fires'); check(Number.isFinite(weapons.view.current.parts.bolt.position.z), 'the bolt survives a shot'); check(rumble.includes('trigger-rumble'), 'a shot shakes the trigger');
 const { grenades } = weapons; push(RB, 40); game.step(120); check(weapons.grenades === grenades - 1, `one grenade per press, ${grenades} to ${weapons.grenades}`);
 
+let cloud = null; ctx.events.on('grenade:smoke', (event) => { cloud = event; });
+const { smokes } = weapons; push(4, 40); game.step(420);
+check(weapons.smokes === smokes - 1 && weapons.grenades === grenades - 1, 'LB throws smoke and no frag'); check(cloud, 'the canister makes a cloud');
+
 const saved = ctx.settings.get('cameraView');
 check(player.body.guns.size > 0, 'the operator is ready before the view changes');
 push(DOWN, 40); check(player.thirdPerson === (saved !== 'third'), 'D-pad down changes the view'); await picture('pad-view');
