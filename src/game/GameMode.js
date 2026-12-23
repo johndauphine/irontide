@@ -14,7 +14,7 @@ import { Supplies } from './Supplies.js';
 
 const log = createLogger('mode');
 const BRIEF_SECONDS = 7.5;
-const WAVE_PAUSE = 7;
+const WAVE_PAUSE = 10;
 const REVEAL_LAST = 2;
 const STRAGGLER_SECONDS = 70; // Hostiles that nobody finds for this long give up, so a stuck one never blocks the mission.
 const PLACE_HEIGHT = 1.7;
@@ -180,7 +180,8 @@ export default class GameMode {
     const at = killer?.position ?? (from?.isVector3 ? from : null);
     const foe = { rusher: 'raider' }[killer?.type] ?? killer?.type;
     const distance = at && this.ctx.player?.position ? Math.round(at.distanceTo(this.ctx.player.position)) : 0;
-    this.deathText = killer ? `Killed by a ${foe}${distance > 1 ? `, ${distance} m away` : ''}.` : source === 'grenade' || source === 'explosion' ? 'Killed by an explosion.' : 'Killed by the garrison.';
+    const other = { barrel: 'Killed by an exploding fuel barrel.', player: 'Killed by your own grenade.', grenade: 'Killed by a grenade.', explosion: 'Killed by an explosion.' };
+    this.deathText = killer ? `Killed by a ${foe}${distance > 1 ? `, ${distance} m away` : ''}.` : other[source] ?? 'Killed by the garrison.';
     this.#setState('dead');
   }
 

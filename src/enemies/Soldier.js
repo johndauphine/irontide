@@ -102,7 +102,7 @@ export class Soldier {
   // ---------------------------------------------------------------- damage
 
   /** Contract entry point. `damage` is before the multiplier for the body part. */
-  hit({ damage = 25, point = null, direction = null, bone = 'torso', source = null }) {
+  hit({ damage = 25, point = null, direction = null, bone = 'torso', source = null, weapon = null }) {
     if (!this.alive) return false;
     const { events } = this.ctx;
     const headshot = bone === 'head';
@@ -113,7 +113,7 @@ export class Soldier {
     this.rig.hit(_v, bone, strength);
     const at = point ? this.wound.point.copy(point) : this.wound.point.copy(this.position).setY(this.position.y + 1.2);
     this.wound.bone = bone;
-    const payload = { enemy: this, point: at.clone(), direction: _v.clone(), bone, headshot, damage: amount, source };
+    const payload = { enemy: this, point: at.clone(), direction: _v.clone(), bone, headshot, damage: amount, source, weapon };
     events.emit('enemy:hit', payload);
     if (this.health <= 0) this.#die(payload);
     else this.brain?.onHit(payload);

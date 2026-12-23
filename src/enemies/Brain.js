@@ -105,7 +105,7 @@ export class Brain {
     if (sees) {
       const speed = (player.stance === 'crouch' ? 0.6 : 1) * (player.sprinting ? 1.5 : 1) * clamp(1.4 - distance / 60, 0.35, 1.3);
       const before = this.awareness;
-      this.awareness = Math.min(1, this.awareness + interval * speed / this.reaction);
+      this.awareness = Math.min(1, this.awareness + interval * speed / (this.reaction * (soldier.ctx.mode?.difficulty?.reaction ?? 1)));
       if (this.awareness >= 1) {
         squad.report(player.eye);
         if (before < 1) squad.bark(this, 'contact');
@@ -392,6 +392,7 @@ export class Brain {
     const running = Math.hypot(player?.velocity?.x ?? 0, player?.velocity?.z ?? 0);
     spread *= 1 + running * 0.17 + Math.hypot(this.velocity.x, this.velocity.z) * 0.18 + (suppress ? 1.6 : 0);
     if (player?.stance === 'crouch') spread *= 1.12;
+    spread /= ctx.mode?.difficulty?.enemyAccuracy ?? 1;
     spread += AIM_WANDER / distance; // Up close nobody holds the barrel perfectly on a man either.
     const aimAt = _target.copy(suppress || !player ? squad.known : player.eye); aimAt.y -= 0.30;
     const from = _eye.copy(soldier.head).lerp(muzzle, 0.5);
@@ -423,7 +424,7 @@ export class Brain {
         if (gap < PLAYER_RADIUS && y > player.position.y && y < player.eye.y + 0.14) {
           struck = true; end.copy(from).addScaledVector(direction, t);
           const near = stats.pellets ? clamp(1.2 - distance / 16, 0.15, 1) : clamp(1.1 - distance / 120, 0.6, 1);
-          player.damage?.(stats.damage * near, soldier.position.clone(), soldier);
+          player.damage?.(stats.damage * near * (ctx.mode?.difficulty?.enemyDamage ?? 1), soldier.position.clone(), soldier);
         }
       }
     }

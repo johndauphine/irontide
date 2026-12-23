@@ -25,6 +25,8 @@ export const NEEDLE = `<path d="M0 0h14L7 9z" fill="${PAPER}"/>`;
 export const PLAYER = `<path d="M12 2.5 19.5 21 12 16.8 4.5 21z" fill="${PAPER}" stroke="${DARK}" stroke-width="1.5" stroke-linejoin="round"/>`;
 export const CONE = '<defs><linearGradient id="cone" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path d="M60 90 4 0h112z" fill="url(#cone)"/>';
 export const GRENADE = `<path d="M8.5 6.5V4H7V2h7l3 5.5-1.5 1-2-3v1c3 1.2 4.6 4 4.6 7.4C18.100 19 15 23 11 23s-7-4-7-9.100c0-3.400 1.700-6.200 4.500-7.400z" fill="${PAPER}"/>`;
+/** Fuel barrel with a flame, for kills by an exploding barrel. */
+export const BARREL = `<path d="M4 11h14v13H4zM3 9.500h16v1.500H3zM3 16.500h16v1.500H3zM11 0c.5 2.500 4 3.500 4 6.200 0 1.300-1 2.300-2 2.300H9c-1.100 0-2-1-2-2.300C7 4.500 8.500 4 9 2.500c.5.700.7 1.200.8 1.800C10.800 3 11 1.500 11 0z" fill="${PAPER}"/>`;
 export const SKULL = `<path d="M10 1.500c4.700 0 8 3.200 8 7.500 0 2.800-1.200 4.600-3 5.700V18H5v-3.300C3.200 13.600 2 11.800 2 9c0-4.300 3.300-7.500 8-7.500zM6.700 8.300a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800zm6.600 0a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800z" fill="${RED}"/>`;
 export const TICK = `<path d="M3 10.500 8 15.500 17 5" fill="none" stroke="${AMBER}" stroke-width="2.400"/>`;
 export const NOW = `<path d="M10 2 18 10 10 18 2 10Z" fill="${AMBER}"/>`;

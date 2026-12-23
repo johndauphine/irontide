@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { GROUP } from '../shared/constants.js';
-import { ARC, GRENADE, HITS, MODES, NOW, SKULL, gunImage } from './icons.js';
+import { ARC, BARREL, GRENADE, HITS, MODES, NOW, SKULL, gunImage } from './icons.js';
 import { Compass, Markers } from './Wayfinding.js';
 import { Minimap } from './Minimap.js';
 import { animate, clock, el, metrics, setClass, setOpacity, setText, setTransform, svg, thousands } from './dom.js';
@@ -169,6 +169,7 @@ export class Hud {
     const node = el('div', 'entry', this.feed);
     el('b', '', node, 'Tidewater 1');
     if (source === 'grenade' || source === 'explosion') svg('0 0 22 25', GRENADE, '', node);
+    else if (source === 'barrel') svg('0 0 22 25', BARREL, '', node);
     else el('i', 'gun', node).style.setProperty('--gun', gunImage(weaponId));
     if (headshot) svg('0 0 20 20', SKULL, '', node);
     el('b', 'foe', node, name);

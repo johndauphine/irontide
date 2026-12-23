@@ -121,7 +121,7 @@ export default class EnemySystem {
       const amount = damage * (1 - (distance / radius) ** 1.5) * open;
       if (amount < 3) continue;
       const direction = chest.clone().sub(position).normalize(); direction.y += 0.45; direction.normalize();
-      soldier.hit({ damage: amount, point: chest, direction, bone: 'torso', source: source ?? 'explosion' });
+      soldier.hit({ damage: amount, point: chest, direction, bone: 'torso', source: source ?? 'explosion', weapon: source === 'player' ? 'grenade' : null });
     }
   }
 

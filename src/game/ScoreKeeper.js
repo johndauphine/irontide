@@ -22,12 +22,12 @@ export class ScoreKeeper {
   restore(values) { Object.assign(this, values, { streak: 0, chain: 0, lastKill: -99 }); }
 
   /**
-   * How an enemy died: 'grenade', 'melee' or the source as given. Events carry `weapon` when the shooter knows it.
-   * Without it, blasts are known by their bone name and blows by a swing within the last moment.
+   * How an enemy died: 'grenade', 'melee', 'barrel' or the source as given. Events carry `weapon` when the shooter
+   * knows it. Without it, a blow is known by a swing within the last moment.
    */
-  cause({ source, weapon, bone, enemy }) {
+  cause({ source, weapon, enemy }) {
     if (source !== 'player') return source;
-    if (weapon === 'grenade' || bone === 'spine') return 'grenade';
+    if (weapon === 'grenade') return 'grenade';
     const near = enemy?.position && this.ctx.player?.position?.distanceTo(enemy.position) < 3;
     return weapon === 'melee' || (near && this.ctx.engine.time - this.swing < 0.5) ? 'melee' : source;
   }
@@ -50,9 +50,10 @@ export class ScoreKeeper {
     this.award(SCORE.kill + (enemy?.type === 'heavy' ? SCORE.heavy : 0) + (enemy?.type === 'marksman' ? SCORE.marksman : 0), 'Hostile down');
     if (headshot) { this.headshots += 1; this.award(SCORE.headshot, 'Headshot'); }
     if (source === 'grenade' || source === 'explosion') this.award(SCORE.grenade, 'Grenade');
+    if (source === 'barrel') this.award(SCORE.barrel, 'Barrel');
     if (source === 'melee') this.award(SCORE.melee, 'Melee');
     const from = this.ctx.player?.position; const at = enemy?.position ?? point;
-    if (from && at && source !== 'grenade' && from.distanceTo(at) > SCORE.longShotMetres) this.award(SCORE.longShot, 'Long shot');
+    if (from && at && !['grenade', 'explosion', 'barrel'].includes(source) && from.distanceTo(at) > SCORE.longShotMetres) this.award(SCORE.longShot, 'Long shot');
     const chain = CHAINS[Math.min(4, this.chain)];
     if (chain) this.award(chain[1], chain[0]);
     if (STREAKS[this.streak]) this.award(STREAKS[this.streak], `${this.streak} without dying`);

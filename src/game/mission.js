@@ -28,30 +28,30 @@ export const PHASES = [
     radio: [[CONTROL, 'Tidewater 1, you are inside the wire. Clear the yard before they know how few you are.']],
     waves: [
       { count: 5, mix: { rifleman: 1 }, title: 'Contact', text: 'Garrison patrol in the yard' },
-      { count: 7, mix: { rifleman: 3, rusher: 1 }, title: 'Second patrol', text: 'Raiders are closing in between the containers' },
-      { count: 7, mix: { rifleman: 2, rusher: 2 }, title: 'Third patrol', text: 'The street guard heard the shooting' },
+      { count: 8, mix: { rifleman: 3, rusher: 1 }, title: 'Second patrol', text: 'Raiders are closing in between the containers' },
+      { count: 9, mix: { rifleman: 2, rusher: 2 }, title: 'Third patrol', text: 'The street guard heard the shooting' },
     ],
     music: 0.5,
   },
   {
     id: 'office', kind: 'hold', title: 'Hold the harbour office', objective: 'Hold the harbour office', place: 'manifest', name: 'Harbour office', letter: 'A',
-    calm: 10, seconds: 65, flow: 3.4, opening: 4, mix: { rifleman: 3, rusher: 2 },
+    calm: 12, seconds: 90, flow: 3.4, opening: 4, mix: { rifleman: 3, rusher: 2 },
     radio: [[CONTROL, 'Their shipping records are in the harbour office. Stay close and I will pull them off the network.']],
     done: [[CONTROL, 'Records copied. The next shipment is guided by the crane, so that is where you go.']],
     music: 0.6,
   },
   {
     id: 'crane', kind: 'hold', title: 'Hold the crane controls', objective: 'Hold the crane controls', place: 'crane', name: 'Crane controls', letter: 'B',
-    calm: 14, seconds: 75, flow: 3, opening: 5, mix: { rifleman: 3, rusher: 2, marksman: 1 },
+    calm: 16, seconds: 100, flow: 3, opening: 5, mix: { rifleman: 3, rusher: 2, marksman: 1 },
     radio: [[CONTROL, 'Crane controls are in the factory hall. Watch the mezzanine, they have marksmen now.']],
     done: [[CONTROL, 'Crane is locked. They cannot unload a thing. One more job.']],
     music: 0.65,
   },
   {
     id: 'relay', kind: 'plant', title: 'Destroy the relay cabinet', objective: 'Plant the charge on the relay cabinet', defend: 'Defend the charge', place: 'comms', name: 'Relay cabinet', letter: 'C',
-    calm: 14, seconds: 70, plantSeconds: 4, flow: 2.7, opening: 5, mix: { rifleman: 3, rusher: 2, breacher: 1, marksman: 1, heavy: 0.6 },
+    calm: 16, seconds: 90, plantSeconds: 4, flow: 2.7, opening: 5, mix: { rifleman: 3, rusher: 2, breacher: 1, marksman: 1, heavy: 0.6 },
     radio: [[CONTROL, 'The relay cabinet links them to the mainland. Put a charge on it and keep them away until it blows.']],
-    armed: [[CONTROL, 'Charge is live. Seventy seconds. Nobody touches it.']],
+    armed: [[CONTROL, 'Charge is live. Ninety seconds. Nobody touches it.']],
     done: [[CONTROL, 'Relay is down. They are blind, and they are angry.']],
     music: 0.72,
   },
@@ -59,9 +59,9 @@ export const PHASES = [
     id: 'assault', kind: 'clear', title: 'Break the final assault', objective: 'Break the assault at the market', place: 'market', name: 'Market checkpoint', letter: 'D',
     calm: 18, radio: [[CONTROL, 'Everything they have left is heading for the market street. Fill your magazines and dig in.']],
     waves: [
-      { count: 10, mix: { rifleman: 3, rusher: 2 }, title: 'Final assault', text: 'First group from both ends of the street' },
-      { count: 12, mix: { rifleman: 2, rusher: 2, breacher: 1.5, marksman: 1 }, title: 'Second group', text: 'Breachers and marksmen' },
-      { count: 13, mix: { rifleman: 2, rusher: 1.5, breacher: 1, marksman: 1, heavy: 2 }, title: 'Last group', text: 'Heavies up front' },
+      { count: 11, mix: { rifleman: 3, rusher: 2 }, title: 'Final assault', text: 'First group from both ends of the street' },
+      { count: 13, mix: { rifleman: 2, rusher: 2, breacher: 1.5, marksman: 1 }, title: 'Second group', text: 'Breachers and marksmen' },
+      { count: 14, mix: { rifleman: 2, rusher: 1.5, breacher: 1, marksman: 1, heavy: 2 }, title: 'Last group', text: 'Heavies up front' },
     ],
     done: [[CONTROL, 'That broke them. The boat is two minutes out. Get to the quay.']],
     music: 0.88,
@@ -76,7 +76,7 @@ export const PHASES = [
 /** Where the boat lands, unless the level names its own objective `quay`. */
 export const QUAY = [-2, 0, 29.5];
 
-export const SCORE = { kill: 100, headshot: 50, heavy: 100, marksman: 50, longShot: 50, longShotMetres: 32, grenade: 50, melee: 75, wave: 250, objective: 750, noDeaths: 2000, parSeconds: 900, perSecond: 5 };
+export const SCORE = { kill: 100, headshot: 50, heavy: 100, marksman: 50, longShot: 50, longShotMetres: 32, grenade: 50, barrel: 50, melee: 75, wave: 250, objective: 750, noDeaths: 2000, parSeconds: 900, perSecond: 5 };
 
 /** Weapon offered at each supply point, once the first phase is done. `spare` is offered when it is already carried. */
 export const REQUISITION = {
