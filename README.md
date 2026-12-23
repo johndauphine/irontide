@@ -11,14 +11,17 @@ the supply crates or arm the relay charge. After the yard, a stocked operator ca
 
 ## Controls
 
-| Action | Key |
-| --- | --- |
-| Move, look | W A S D, mouse |
-| Fire, aim | Left button, right button |
-| Sprint, jump or climb, crouch or slide | Shift, Space, C |
-| Reload, swap, select weapon | R, Q, 1 to 3 or mouse wheel |
-| Grenade, melee, use | G, V, hold E or F |
-| Fire mode, inspect, pause | B, T, P |
+| Action | Keyboard and mouse | Xbox controller |
+| --- | --- | --- |
+| Move, look | W A S D, mouse | Left stick, right stick |
+| Fire, aim | Left button, right button | RT, LT |
+| Sprint, jump or climb, crouch or slide | Shift, Space, C | L3, A, B |
+| Reload, swap, select weapon | R, Q, 1 to 3 or mouse wheel | X, Y, D-pad right |
+| Grenade, melee, use | G, V, hold E or F | RB or LB, R3, hold X |
+| Fire mode, inspect, pause | B, T, P | D-pad left, D-pad up, Menu |
+
+Connect the controller by cable or Bluetooth and press any button, since browsers hide a controller until then. The
+menus work with it too. Stick sensitivity, dead zone, aim assist and vibration are under **Settings > Controller**.
 
 The game starts in first person. For an over-the-shoulder view, choose **Third person** under **Settings > Graphics >
 Camera view**, also in the middle of a mission. Aiming through a magnifying scope still goes to the eye. When the
@@ -33,7 +36,7 @@ npm ci
 npm run dev      # http://127.0.0.1:5173
 npm run build    # static site in dist/
 npm run preview  # local preview of dist/
-npm test         # movement, level traversal, combat, mission and rendering checks
+npm test         # movement, level traversal, combat, controller, mission and rendering checks
 ```
 
 Use `?view=third` or `?view=first` to choose the camera view, and `?lighting=dusk` or `?lighting=afternoon` to open a particular lighting setup. Other useful URL
@@ -44,6 +47,7 @@ For a browser progression test on a machine set up for the Python capture tool, 
 `python tools/capture.py --script tools/smoke_mission.js --params "menu=1&lighting=dusk"`.
 It runs all six phases, including the defense timers, extraction and replay. It teleports between objectives
 and applies damage automatically to test progression independently of aiming and difficulty.
+`--script tools/smoke_gamepad.js --params "menu=1"` plays with a simulated Xbox controller in the same way.
 
 ## How it is organised
 

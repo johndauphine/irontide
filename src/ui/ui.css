@@ -210,6 +210,8 @@
 .keys { position: absolute; left: 0; bottom: 0; display: flex; gap: 1.7rem; font: 500 1.08rem/1 'Barlow C'; color: rgb(var(--paper) / .86); align-items: center; }
 .keys span { display: flex; gap: .5rem; align-items: center; }
 .keys .key { height: 1.5rem; min-width: 1.5rem; font-size: .95rem; padding: 0 .38rem; }
+.keys .pad, .with-pad .keys .board { display: none; }
+.with-pad .keys .pad { display: inline-flex; border-radius: .75rem; }
 
 .boot .shade { background: rgb(6 9 11); }
 .boot .wordmark { position: absolute; left: 0; bottom: 5.4rem; }

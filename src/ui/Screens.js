@@ -9,14 +9,17 @@ import { clock, el, reducedMotion, setClass, setText, setTransform, svg, thousan
 
 const BINDS = [
   ['Move', [['Walk', 'W A S D', 'Left stick'], ['Sprint', 'Shift', 'L3'], ['Jump, mantle', 'Space', 'A'], ['Crouch, slide', 'C', 'B'], ['Look', 'Mouse', 'Right stick'], ['Pause', 'Esc or P', 'Menu']]],
-  ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Grenade', 'G', 'RB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', '']]],
-  ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', ''], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', '']]],
+  ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Grenade', 'G', 'RB or LB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', 'D-pad ←']]],
+  ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', 'D-pad →'], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', 'D-pad ↑']]],
 ];
 const DIFFICULTY_NOTES = {
   recruit: 'Hostiles aim slower and you take less damage.',
   regular: 'The intended balance.',
   veteran: 'Hostiles are quick and accurate. More of them come at once.',
 };
+
+/** The controller's name for each key in the hints at the bottom of a page. */
+const PAD_KEYS = { '↑ ↓': 'D-pad ↑ ↓', '← →': 'D-pad ← →', Enter: 'A', Esc: 'B', 'Q E': 'LB RB' };
 
 export class Screens {
   /** @param {object} actions callbacks: deploy, resume, checkpoint, restart, quit, reload */
@@ -71,9 +74,10 @@ export class Screens {
 
   #sound(name) { if (this.name && this.name !== 'boot') this.ctx.audio?.play?.(name, { volume: 0.5 }); }
 
+  /** Hints for both devices. The class `with-pad` on the interface root chooses which one shows. */
   #keys(frame, entries) {
     const bar = el('div', 'keys', frame);
-    for (const [key, text] of entries) { const span = el('span', '', bar); el('span', 'key', span, key); span.append(text); }
+    for (const [key, text] of entries) { const span = el('span', '', bar); el('span', 'key board', span, key); el('span', 'key pad', span, PAD_KEYS[key] ?? key); span.append(text); }
   }
 
   #wordmark(parent) {
@@ -348,7 +352,7 @@ export class Screens {
       const step = name === 'left' ? -1 : 1;
       if (document.activeElement?.$adjust) { document.activeElement.$adjust(step); this.#sound('ui.hover'); } else if (this.name === 'report') go(step);
     } else if (name === 'previous' || name === 'next') { if (page.open) page.open(page.tab + (name === 'next' ? 1 : -1)); }
-    else if (name === 'select') document.activeElement?.click?.();
+    else if (name === 'select') { if (index < 0) list[0]?.focus({ preventScroll: true }); else list[index].click(); }
     else if (name === 'back') { if (!this.goBack() && this.name === 'pause') this.actions.resume(); }
   }
 }
