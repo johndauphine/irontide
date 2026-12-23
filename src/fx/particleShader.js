@@ -179,18 +179,24 @@ uniform mat4 ironViewToWorld;
 uniform mat4 ironStaticMatrix;
 uniform highp sampler2DShadow ironStaticMap;
 
-/** Soft sun shadow of the level on a flat picture of a round cloud. */
+/**
+ * Soft sun shadow of the level on a flat picture of a round cloud. The taps spread through the volume, sideways as well
+ * as in depth, so the edge of a building's shadow does not cut the smoke like a sheet of paper.
+ */
 float cloudShadow( vec3 at, float size ) {
-  float noise = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5;
+  float turn = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
   vec3 world = ( ironViewToWorld * vec4( at, 1.0 ) ).xyz;
   vec3 eye = normalize( ironViewToWorld[ 3 ].xyz - world );
+  vec3 side = normalize( cross( eye, vec3( 0.0, 1.0, 0.001 ) ) ), top = cross( side, eye );
   float lit = 0.0;
-  for ( int i = 0; i < 3; i ++ ) {
-    vec3 c = ( ironStaticMatrix * vec4( world + eye * size * ( ( float( i ) + noise ) * 0.33 - 0.33 ), 1.0 ) ).xyz;
+  for ( int i = 0; i < 5; i ++ ) {
+    float k = ( float( i ) + 0.5 ) / 5.0, angle = turn + 2.4 * float( i );
+    vec3 offset = ( side * cos( angle ) + top * sin( angle ) ) * sqrt( k ) * 0.42 + eye * ( k * 0.8 - 0.4 );
+    vec3 c = ( ironStaticMatrix * vec4( world + offset * size, 1.0 ) ).xyz;
     bool inside = all( greaterThan( c, vec3( 0.0 ) ) ) && all( lessThan( c, vec3( 1.0 ) ) );
-    lit += inside ? texture( ironStaticMap, vec3( c.xy, c.z - 0.0006 ) ) : 1.0;
+    lit += inside ? textureLod( ironStaticMap, vec3( c.xy, c.z - 0.0006 ), 0.0 ) : 1.0;
   }
-  return lit / 3.0;
+  return lit / 5.0;
 }
 #endif
 

@@ -132,7 +132,7 @@ export function createRedDot() {
   front.position.set(0, 0.044, -0.0085); front.rotation.x = 0.06; front.renderOrder = 2;
   const back = lens([0.0172, 0.0140, 0.0040], WINDOW, { tint: { value: new THREE.Color(0.05, 0.13, 0.22) } });
   back.position.set(0, 0.044, 0.0078); back.renderOrder = 4;
-  const reticle = lens([0.0186, 0.0150, 0.0044], RED_DOT, { color: { value: new THREE.Color(1.0, 0.03, 0.015) }, dot0: { value: 0.0021 }, glow: { value: 10 }, pixel: { value: 0.0005 } });
+  const reticle = lens([0.0186, 0.0150, 0.0044], RED_DOT, { color: { value: new THREE.Color(1.0, 0.03, 0.015) }, dot0: { value: 0.0032 }, glow: { value: 14 }, pixel: { value: 0.0005 } });
   reticle.position.set(0, 0.044, -0.0070); reticle.renderOrder = 3;
   group.add(front, back, reticle);
   return { group, reticle, update() {} };
