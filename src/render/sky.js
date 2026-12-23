@@ -33,7 +33,9 @@ void main() {
   // The photograph was taken earlier in the day. Late light is amber near the horizon, most of all below the
   // sun, and deeper overhead.
   float low = exp( - max( elevation, 0.0 ) * 0.055 );
-  vec3 late = mix( vec3( 0.66, 0.74, 0.84 ), mix( vec3( 1.06, 0.93, 0.78 ), vec3( 1.42, 0.98, 0.60 ), smoothstep( -0.3, 0.95, toward ) ), low );
+  vec3 late = mix( vec3( 0.80, 0.80, 0.80 ), mix( vec3( 1.12, 0.93, 0.74 ), vec3( 1.55, 1.0, 0.56 ), smoothstep( -0.4, 0.95, toward ) ), low );
+  // Dust in the air takes the strongest blue out of the upper sky.
+  sky = mix( sky, vec3( dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.42 );
   sky *= forEnvironment ? mix( vec3( 0.92 ), late, 0.55 ) : late;
   if ( forEnvironment ) {
     // The lower half is lit ground. Reflections of the disc itself come from the directional light.

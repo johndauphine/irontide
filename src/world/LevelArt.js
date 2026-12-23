@@ -176,7 +176,7 @@ export class LevelArt {
       if (prop.gone) continue;
       const distance = eye.distanceTo(prop.position) / Math.max(prop.size, 0.35) / zoom;
       const level = Math.min(prop.lods.length - 1, distance < DETAIL[0] ? 0 : distance < DETAIL[1] ? 1 : 2);
-      const shown = distance < (prop.small ? 60 : 150);
+      const shown = distance < (prop.small ? 40 : 105);
       if (level !== prop.level) {
         prop.level = level;
         for (const { part, batch, id } of prop.parts) if (prop.lods[level][part] !== undefined) batch.mesh.setGeometryIdAt(id, batch.ids[prop.lods[level][part]]);

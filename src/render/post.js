@@ -37,7 +37,7 @@ uniform vec2 texel; // of the full-size depth
 uniform mat4 viewToWorld, sunMatrix;
 uniform vec4 sun; // direction in view space, w: shafts on
 uniform vec2 gunTan; // tan(half fov) of the first-person camera, x times aspect
-uniform float strength, side;
+uniform float strength, side, ahead;
 uniform sampler2DShadow sunMap;
 vec2 halfTan;
 vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * halfTan * z, - z ); }
@@ -93,7 +93,7 @@ void main() {
       shaft += texture( sunMap, c );
     }
     // Forward scattering lobe plus a constant part, times optical depth.
-    shaft *= 0.142857 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( side + 0.9 * pow( toward, 6.0 ) );
+    shaft *= 0.142857 * ( 1.0 - exp( - range * len * 0.018 ) ) * ( side + ahead * pow( toward, 6.0 ) );
   }
   color = vec4( open, shaft, z, 1.0 );
 }`;
@@ -201,7 +201,7 @@ vec3 grade( vec3 c ) {
   // Contrast around middle grey, in display space.
   vec3 s = c * c * ( 3.0 - 2.0 * c );
   c = mix( c, s, 0.34 );
-  return c * 0.985 + vec3( 0.007, 0.009, 0.011 );
+  return c * 0.985 + vec3( 0.009, 0.011, 0.013 );
 }
 
 void main() {
@@ -372,7 +372,7 @@ export class PostChain {
     const white = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); white.needsUpdate = true;
     this.lens = new THREE.Vector4(); this.gunLens = new THREE.Vector2();
     const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens };
-    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, sunMap: null, gunTan: new THREE.Vector2() });
+    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, ahead: 0.9, sunMap: null, gunTan: new THREE.Vector2() });
     this.occlusion.u.sunMatrix.value = shared.ironStaticMatrix.value;
     this.smooth = new Pass(SMOOTH, { map: null });
     this.down = new Pass(DOWN, { map: null, texel: new THREE.Vector2(), first: false });
@@ -455,7 +455,9 @@ export class PostChain {
       u.strength.value = options.ao ? 1 : 0;
       u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
       // Indoors the beams stand out against dark walls from every side. Outdoors that would only be a veil.
-      u.side.value += (0.02 + 0.13 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
+      u.side.value += (0.015 + 0.07 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));
+      // Toward the sun a hall would drown in its own beams, so they are weaker there.
+      u.ahead.value = THREE.MathUtils.lerp(0.9, 0.22, THREE.MathUtils.clamp((u.side.value - 0.015) / 0.07, 0, 1));
       const gunTan = Math.tan(THREE.MathUtils.degToRad(viewCamera.fov) / 2) / viewCamera.zoom;
       u.gunTan.value.set(gunTan * viewCamera.aspect, gunTan);
       u.sunMap.value = frame.sunMap; u.viewToWorld.value.copy(camera.matrixWorld);

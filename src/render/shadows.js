@@ -140,7 +140,7 @@ export class SunShadows {
   configure(gfx, maxTextureSize) {
     this.staticSize = Math.min(gfx.shadowSize * 3, 8192, maxTextureSize);
     this.tile = Math.min(gfx.shadowSize, 2048);
-    this.taps = gfx.shadowSize >= 4096 ? 12 : gfx.shadowSize >= 2048 ? 8 : 5;
+    this.taps = gfx.shadowSize >= 4096 ? 12 : gfx.shadowSize >= 2048 ? 6 : 4;
     this.movingTarget.setSize(this.tile * 2, this.tile);
     const extents = new THREE.Vector2(2, 1);
     this.world = new DepthView(this.movingTarget, new THREE.Vector4(0, 0, 1, 1), extents);

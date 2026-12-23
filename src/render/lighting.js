@@ -13,8 +13,8 @@ export const SUN_INTENSITY = 10;
  * What the picture shows, as opposed to what the light bake assumed. The sun is redder and stronger than in the
  * bake, and the ambient light a little weaker, which gives the late-afternoon mood without a new bake.
  */
-export const SUN_TINT = [1.0, 0.77, 0.50];
-export const SUN_GAIN = 1.3;
+export const SUN_TINT = [1.0, 0.74, 0.45];
+export const SUN_GAIN = 1.45;
 
 /** Mean reflectance of the level, used for light bounced off surfaces that the probes cannot see. */
 export const GROUND_ALBEDO = [0.30, 0.26, 0.21];

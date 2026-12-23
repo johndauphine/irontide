@@ -128,7 +128,7 @@ export class ProbeGrid {
       const i = at(x, y, z), a = (x + nx * (y + ny * 2 * z)) * 4, b = (x + nx * (y + ny + ny * 2 * z)) * 4;
       for (let k = 0; k < 4; k += 1) data[a + k] = h(fixed[i * 4 + k]);
       const closed = 0.35 + 0.65 * (1 - mean[i]);
-      for (let k = 0; k < 3; k += 1) data[b + k] = h(glow[i] * 1.6 * closed * GROUND_ALBEDO[k] * (0.6 + 0.4 * SUN_COLOR[k]) + 0.012);
+      for (let k = 0; k < 3; k += 1) data[b + k] = h(glow[i] * 1.6 * closed * GROUND_ALBEDO[k] * (0.6 + 0.4 * SUN_COLOR[k]) + 0.07);
       data[b + 3] = h(sun[i]);
     }
     this.texture.dispose();

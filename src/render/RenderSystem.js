@@ -25,6 +25,7 @@ import { PresetChooser } from './preset.js';
 import { ProbeGrid } from './probes.js';
 import { Resolution } from './resolution.js';
 import { SunShadows } from './shadows.js';
+import { shrinkTextures } from './shrink.js';
 import { Sky } from './sky.js';
 import { Bench, gpuName, StatsPanel } from './stats.js';
 import { Timings } from './timings.js';
@@ -63,7 +64,7 @@ export default class RenderSystem {
     renderer.info.autoReset = false;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.debug.checkShaderErrors = this.ctx.engine.harness || this.ctx.params.has('log');
-    assets.maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    assets.maxAnisotropy = Math.min(settings.get('quality') === 'ultra' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
 
     this.shadows = new SunShadows(this.toSun);
     this.probes = new ProbeGrid();
@@ -215,6 +216,8 @@ export default class RenderSystem {
     for (const progress of this.#levelSteps(true)) { this.ctx.events.emit('render:progress', { progress }); await nextFrame(); }
     this.needsLevel = false; this.prepared = true;
     await this.warmUp(scene);
+    const small = await shrinkTextures(this.renderer, this.ctx, this.ctx.settings.get('quality'));
+    log.info(`${small} textures reduced`);
     if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext(), nextFrame);
     else if (!this.ctx.engine.harness) { this.draw(0); await nextFrame(); } // Uploads the textures now.
     log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);
@@ -244,7 +247,7 @@ export default class RenderSystem {
     this.panel?.frame(ms, now); this.bench?.frame(ms, now);
   }
 
-  /** Megabytes of texture memory, computed from formats and sizes, because WebGL does not report it. */
+  /** Megabytes of texture memory in use, computed from formats and sizes, because WebGL does not report it. */
   textureMemory() {
     const seen = new Set(), sizes = { level: 0, other: 0, targets: 0 };
     const bytes = (t) => {
@@ -254,7 +257,7 @@ export default class RenderSystem {
       const texel = t.type === THREE.HalfFloatType ? 8 : t.format === THREE.RedFormat ? 1 : 4;
       return i.width * i.height * (i.depth ?? 1) * texel * (t.generateMipmaps ? 1.333 : 1);
     };
-    const add = (t) => { if (t?.isTexture && !t.isDepthTexture && !t.isRenderTargetTexture && !seen.has(t.source)) { seen.add(t.source); sizes[t.isCompressedArrayTexture ? 'level' : 'other'] += bytes(t); } };
+    const add = (t) => { if (t?.isTexture && !t.isDepthTexture && !t.isRenderTargetTexture && !seen.has(t.source) && this.renderer.properties.get(t).__webglTexture) { seen.add(t.source); sizes[t.isCompressedArrayTexture ? 'level' : 'other'] += bytes(t); } };
     for (const root of [this.ctx.scene, this.ctx.viewScene]) root.traverse((o) => {
       for (const m of [o.material].flat()) if (m) {
         for (const value of Object.values(m)) add(value);

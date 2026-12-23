@@ -17,7 +17,7 @@ export class FrameTimes {
   /** @returns {{ms: number, fps: number, low: number}} mean time, its rate, and the rate of the slowest 1 % of frames */
   summary() {
     const n = this.count;
-    if (!n) return { ms: 0, fps: 0, low: 0 };
+    if (n < 2) return { ms: 0, fps: 0, low: 0 };
     const part = this.sorted.subarray(0, n); part.set(this.data.subarray(0, n)); part.sort();
     let sum = 0, worst = 0; const tail = Math.max(1, Math.ceil(n / 100));
     for (let i = 0; i < n; i += 1) { sum += part[i]; if (i >= n - tail) worst += part[i]; }
@@ -46,7 +46,7 @@ export class StatsPanel {
 
   /** Call once per drawn frame with the real time since the last one. */
   frame(ms, now) {
-    if (ms < 1000) this.times.add(ms);
+    if (ms > 0 && ms < 1000) this.times.add(ms);
     if (now - this.shown < 500) return;
     this.shown = now;
     const s = this.times.summary(), i = this.render.info();

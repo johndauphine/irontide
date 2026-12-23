@@ -23,4 +23,13 @@ white is about 3, the sky about 0.6, so fire and flashes need 10 to 100.
 **New objects.** Call `await ctx.render.warmUp(object)` at load (`{ view: true }` for the first-person scene) so that the
 first appearance does not stall. Never add lights while playing. Use `ctx.render.addLight`.
 
+**Picture colours.** `SUN_TINT` and `SUN_GAIN` in `lighting.js` make the sun redder and stronger on screen than in the
+bake, so a change of mood needs no new bake.
+
+**Loading.** The engine awaits `render.prepare()` before `engine:ready`: static shadows and probes over many frames, shaders,
+textures (uncompressed ones over 1K are halved, see `shrink.js`), and on the first start a benchmark that picks the preset.
+
+**Measuring.** `?stats=1` shows a readout, `?bench=1` tours the views for 40 s per preset (`&seconds=` changes that) and
+shows a table. `info()` covers one frame with all passes; `draws` counts the parts of multi-draws.
+
 `?profile` in the URL fills `ctx.render.info().gpu` with GPU milliseconds per pass.
