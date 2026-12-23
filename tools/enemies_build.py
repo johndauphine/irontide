@@ -500,7 +500,8 @@ def levels_of(mesh: dict, shares: tuple) -> list[np.ndarray]:
     return [np.concatenate(level) for level in out]
 
 
-def write_binary(path: Path, mesh: dict, occlusion: np.ndarray, levels: list[np.ndarray], joints: dict, variants: tuple) -> None:
+def write_binary(path: Path, mesh: dict, occlusion: np.ndarray, levels: list[np.ndarray], joints: dict, variants: tuple,
+                 hand_frames: dict | None = None, cloth: list | None = None) -> None:
     """Little-endian file: uint32 header length, JSON header, then the arrays the header lists.
 
     Positions are uint16 inside a bounding box. All levels share one vertex buffer.
@@ -540,7 +541,9 @@ def write_binary(path: Path, mesh: dict, occlusion: np.ndarray, levels: list[np.
                     blob += part.tobytes(); blob += b"\0" * (-len(blob) % 4)
         header["levels"].append(runs)
     header["variants"] = [["", "all", *v] for v in variants]
-    header["hands"] = {side: (TO_GAME @ hands.rest_frame(joints, side)).round(6).ravel().tolist() for side in "LR"}
+    header["hands"] = {side: (hand_frames[side] if hand_frames else TO_GAME @ hands.rest_frame(joints, side)).round(6).ravel().tolist() for side in "LR"}
+    if cloth:  # Repeats of the cloth detail for the two materials, when the maps are not laid out like the painted ones.
+        header["cloth"] = np.round(cloth, 2).tolist()
     text = json.dumps(header, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     path.parent.mkdir(parents=True, exist_ok=True)

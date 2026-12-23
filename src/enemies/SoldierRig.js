@@ -215,17 +215,20 @@ export class SoldierRig {
     const s = this.speed;
     const walk = 1 - smoothstep(s, 1.6, 2.7), sprint = smoothstep(s, 3.4, 5.4), run = Math.max(0, 1 - walk - sprint);
     const slow = walk * (1 - smoothstep(s, 0.8, 1.3));
-    const natural = slow * clips.stroll.speed + (walk - slow) * clips.walk.speed + run * clips.run.speed + sprint * clips.sprint.speed;
-    const duration = slow * clips.stroll.duration + (walk - slow) * clips.walk.duration + run * clips.run.duration + sprint * clips.sprint.duration;
-    this.stride = clamp(Math.sqrt(s / natural), 0.55, 1.2) * lerp(1, 0.86, this.crouch);
+    const creep = clips.crouchwalk, c = this.crouch;
+    const natural = lerp(slow * clips.stroll.speed + (walk - slow) * clips.walk.speed, walk * creep.speed, c) + run * clips.run.speed + sprint * clips.sprint.speed;
+    const duration = lerp(slow * clips.stroll.duration + (walk - slow) * clips.walk.duration, walk * creep.duration, c) + run * clips.run.duration + sprint * clips.sprint.duration;
+    this.stride = clamp(Math.sqrt(s / natural), 0.55, 1.2) * lerp(1, lerp(0.86, 1, walk), c);
     this.strideLength = natural * duration * this.stride;
     this.phase += (this.backward ? -1 : 1) * s * dt / this.strideLength;
     this.phase -= Math.floor(this.phase);
     const m = this.moving, { motion, pose } = this;
     motion.begin(pose);
     motion.add(pose, clips.idle, this.time / clips.idle.duration, 1 - m);
-    motion.add(pose, clips.stroll, this.phase, m * slow);
-    motion.add(pose, clips.walk, this.phase, m * (walk - slow));
+    motion.add(pose, clips.stroll, this.phase, m * slow * (1 - this.crouch));
+    this.creep = this.crouch * walk; // Crouched steps have a cycle of their own.
+    motion.add(pose, clips.walk, this.phase, m * (walk - slow) * (1 - this.crouch));
+    motion.add(pose, clips.crouchwalk, this.phase, m * this.creep);
     motion.add(pose, clips.run, this.phase, m * run);
     motion.add(pose, clips.sprint, this.phase, m * sprint);
     motion.end(pose);
@@ -237,7 +240,8 @@ export class SoldierRig {
     const { pose, crouch, moving, aim } = this;
     const { rotation, position } = this.skeleton;
     const stand = pose.pelvis.y - (0.085 + this.style.bend - 0.045 * moving) * aim;
-    const height = lerp(stand, 0.62 + (pose.pelvis.y - 0.88) * 0.8, crouch * moving + crouch * (1 - moving) * smoothstep(moving, 0.05, 0.4));
+    const low = lerp(0.62 + (pose.pelvis.y - 0.88) * 0.8, Math.min(pose.pelvis.y, 0.72), this.creep);
+    const height = lerp(stand, low, crouch * moving + crouch * (1 - moving) * smoothstep(moving, 0.05, 0.4));
     // Weight over the front foot while aiming, over the planted knee while kneeling.
     const p = position[B.PELVIS].set(pose.pelvis.x + this.lean * 0.13, height, (-0.035 * aim * (1 - crouch)) * (1 - moving));
     this.kneel = crouch * (1 - moving);

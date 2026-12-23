@@ -1,6 +1,7 @@
 /**
  * Loads everything the soldiers share: geometry with three levels of detail, KTX2 materials, guns
- * and motion capture. See tools/enemies_build.py for the binary format.
+ * and motion capture. See tools/enemies_import.py for where the bodies come from
+ * and tools/enemies_build.py for the binary format.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -62,21 +63,20 @@ function clothTexture() {
   return texture;
 }
 let cloth = null;
-/** Repeats of the cloth tile over the body map and the gear atlas, for squares of about five millimetres. */
-const CLOTH_REPEAT = { 'soldier-body': 58, 'soldier-gear': 30 };
-
 /**
  * Cloth detail on rough surfaces, and a little more bounced light on the soldiers, strongest along their outline.
  * Real men in shade are hard to see against a dark wall, and a player who is shot by a shadow feels cheated. The
  * lift scales with the light of the place, and it looks like the fuzz of worn cotton.
+ * @param {number[]} tiles repeats of the cloth tile over the map in u and v, for squares of about five millimetres
  */
-function dressMaterial(material) {
+function dressMaterial(material, tiles) {
   cloth ??= clothTexture();
-  const repeat = { value: CLOTH_REPEAT[material.name] };
+  material.userData.cloth = tiles;
+  const repeat = { value: new THREE.Vector2(...tiles) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.clothMap = { value: cloth }; shader.uniforms.clothRepeat = repeat;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', 'uniform sampler2D clothMap;\nuniform float clothRepeat;\n#include <common>')
+      .replace('#include <common>', 'uniform sampler2D clothMap;\nuniform vec2 clothRepeat;\n#include <common>')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       vec3 clothTexel = texture2D( clothMap, vMapUv * clothRepeat ).xyz - 0.5;
       float clothAmount = smoothstep( 0.76, 0.84, roughnessFactor );
@@ -112,7 +112,7 @@ export class SoldierAssets {
       Promise.all(LOOKS.map((look) => model(`${look}_maps`))),
       Promise.all(GUNS.map((gun) => model(`gun_${gun}`))),
     ]);
-    LOOKS.forEach((look, i) => { this.looks[look].materials = this.#materials(maps[i].scene); });
+    LOOKS.forEach((look, i) => { this.looks[look].materials = this.#materials(maps[i].scene, this.looks[look].cloth); });
     GUNS.forEach((gun, i) => { this.guns[gun] = this.#gun(guns[i].scene); this.guns[gun].grips = this.#grips(GRIPS[gun]); });
     ktx2.dispose();
     this.#motion(motions);
@@ -120,8 +120,8 @@ export class SoldierAssets {
   }
 
   /** Two materials per look. Vertex colours carry the baked occlusion. */
-  #materials(scene) {
-    return ['body', 'gear'].map((name) => {
+  #materials(scene, cloth) {
+    return ['body', 'gear'].map((name, index) => {
       const source = scene.getObjectByName(name);
       const mesh = source.isMesh ? source : source.getObjectByProperty('isMesh', true);
       const { material } = mesh;
@@ -130,13 +130,13 @@ export class SoldierAssets {
       material.metalness = 1; material.roughness = 1;
       material.flatShading = false; // The loader sets it because the map container has no normals.
       material.normalScale.set(1, 1); // The loader flips Y for meshes without tangents. Ours have them.
-      material.side = THREE.FrontSide;
+      material.side = name === 'body' ? THREE.DoubleSide : THREE.FrontSide; // Straps and collars are single sheets.
       for (const map of [material.map, material.normalMap, material.roughnessMap, material.aoMap]) {
         map.anisotropy = 8;
         map.offset.set(0, 0); map.repeat.set(1, 1); // gltfpack adds a transform for its own quantised quads.
       }
       mesh.geometry.dispose();
-      return dressMaterial(material);
+      return dressMaterial(material, cloth[index]);
     });
   }
 
@@ -145,7 +145,7 @@ export class SoldierAssets {
     const entry = this.looks[look];
     entry.shades ??= new Map([[0xffffff, entry.materials]]);
     if (!entry.shades.has(colour)) {
-      entry.shades.set(colour, entry.materials.map((source) => { const copy = dressMaterial(source.clone()); copy.color.setHex(colour); return copy; }));
+      entry.shades.set(colour, entry.materials.map((source) => { const copy = dressMaterial(source.clone(), source.userData.cloth); copy.color.setHex(colour); return copy; }));
     }
     return entry.shades.get(colour);
   }
@@ -219,7 +219,7 @@ export class SoldierAssets {
       geometry.boundingSphere = sphere; geometry.boundingBox = box;
       return geometry;
     }));
-    return { variants, rest: new RestSkeleton(header.bones, header.hands), materials: null };
+    return { variants, rest: new RestSkeleton(header.bones, header.hands), cloth: header.cloth, materials: null };
   }
 
   #motion(buffer) {
