@@ -14,7 +14,7 @@ const PRESET_NOTES = {
   ultra: 'Ultra: drawn above screen resolution with the sharpest shadows. For a dedicated graphics card.',
 };
 /** The render system stores here who chose the preset: 'user', or the preset that its measurement picked. */
-const CHOSEN_BY = 'irontide.preset.v1';
+const CHOSEN_BY = 'irontide.preset.v2';
 const chosenBy = () => { try { return localStorage.getItem(CHOSEN_BY); } catch { return 'user'; } };
 let measuring = false;
 
