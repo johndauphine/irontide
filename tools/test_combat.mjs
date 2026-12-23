@@ -14,6 +14,7 @@ import PhysicsSystem from '../src/physics/PhysicsSystem.js';
 import { GROUP } from '../src/shared/constants.js';
 import { Ballistics } from '../src/weapons/Ballistics.js';
 import { WEAPONS } from '../src/weapons/definitions.js';
+import { Spring } from '../src/weapons/motion.js';
 import { Viewmodel } from '../src/weapons/Viewmodel.js';
 import WeaponSystem from '../src/weapons/WeaponSystem.js';
 
@@ -229,4 +230,13 @@ test('a screen-space scope reflection cannot enlarge a dropped rifle collider', 
     const { x, y, z } = body.collider(0).halfExtents();
     assert.ok(Math.abs(x - 0.04) < 1e-5 && Math.abs(y - 0.095) < 1e-5 && Math.abs(z - 0.52) < 1e-5);
   } finally { physics.queue.free(); physics.world.free(); }
+});
+
+test('every spring of the viewmodel comes to rest at low and high frame rates', () => {
+  // [hertz, damping]: the bolt, the rattle after a shot and the recoil, as in Viewmodel.js.
+  for (const [frequency, damping] of [[20, 1], [17, 0.32], [7.2, 0.52]]) for (const rate of [24, 60, 144]) {
+    const spring = new Spring(frequency, damping); spring.value = 1;
+    for (let t = 0; t < 2; t += 1 / rate) spring.update(1 / rate);
+    assert.ok(Math.abs(spring.value) < 0.01, `${frequency} Hz at ${rate} fps ends at ${spring.value}`);
+  }
 });

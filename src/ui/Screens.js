@@ -9,8 +9,8 @@ import { clock, el, reducedMotion, setClass, setText, setTransform, svg, thousan
 
 const BINDS = [
   ['Move', [['Walk', 'W A S D', 'Left stick'], ['Sprint', 'Shift', 'L3'], ['Jump, mantle', 'Space', 'A'], ['Crouch, slide', 'C', 'B'], ['Look', 'Mouse', 'Right stick'], ['Pause', 'Esc or P', 'Menu']]],
-  ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Grenade', 'G', 'RB or LB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', 'D-pad ←']]],
-  ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', 'D-pad →'], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', 'D-pad ↑']]],
+  ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Grenade', 'G', 'RB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', 'D-pad ←']]],
+  ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', 'D-pad →'], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', 'D-pad ↑'], ['First or third person', '', 'D-pad ↓']]],
 ];
 const DIFFICULTY_NOTES = {
   recruit: 'Hostiles aim slower and you take less damage.',
@@ -217,7 +217,7 @@ export class Screens {
       const col = el('div', '', cols); el('h3', '', col, title);
       for (const [action, key, pad] of rows) {
         const row = el('div', 'bind', col); el('span', '', row, action);
-        const keys = el('div', '', row); el('span', 'key', keys, key);
+        const keys = el('div', '', row); if (key) el('span', 'key', keys, key);
         if (pad) { const p = el('span', 'key', keys, pad); p.style.cssText = 'background:none;color:inherit;box-shadow:inset 0 0 0 1px rgb(236 238 234 / .5)'; }
       }
     }
