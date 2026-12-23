@@ -54,13 +54,19 @@ Order: ui, render, physics, world, player, weapons, enemies, fx, audio, mode.
 | `render` | `draw(dt)`, `sun` (DirectionalLight), `setAds(0..1, focusDistance)`, `pulse({flash, damage, blur, desaturate})`, `addLight(position, color, intensity, seconds)` for pooled short-lived lights, `particleDepth` (depth texture for soft particles), `info()` with draw calls and triangles |
 | `physics` | `raycast(origin, direction, maxDistance, {mask, exclude}) -> {point, normal, distance, surface, kind: 'static'/'prop'/'enemy', ref, bone} or null`; `addStatic(mesh, surface)`; `addProp(mesh, {shape, mass, surface}) -> body`; `explode(center, radius, impulse)`; `applyImpulse(hit, impulse)`; `RAPIER`, `world`; `createCharacter({radius, height, position, group}) -> {move(delta, step), position, grounded, setHeight(h)}` |
 | `world` | `views` (named free cameras), `spawns.player`, `spawns.enemy[]`, `cover[] {position, normal, high}`, `objectives[]`, `findPath(from, to) -> Vector3[]`, `lineOfSight(a, b)`, `playable(position)` |
-| `player` | `position` (feet), `eye`, `velocity`, `yaw`, `pitch`, `stance` ('stand','crouch','slide'), `sprinting`, `grounded`, `ads` (0..1, set by weapons), `health`, `maxHealth`, `alive`, `damage(amount, from, source)`, `addRecoil(pitch, yaw)`, `addShake(amplitude, seconds)`, `respawn()` |
+| `player` | `position` (feet), `eye`, `velocity`, `yaw`, `pitch`, `stance` ('stand','crouch','slide'), `sprinting`, `grounded`, `ads` (0..1, set by weapons), `health`, `maxHealth`, `alive`, `damage(amount, from, source)`, `addRecoil(pitch, yaw)`, `addShake(amplitude, seconds)`, `respawn()`, `thirdPerson` (the camera is behind the operator), `aimLine(origin, direction)` (a shot from the eye to what lies under the crosshair, in either view), `body` (the operator on screen) |
 | `weapons` | `current {id, name, ammo, reserve, magazine, mode, spread, reloading}`, `slots[]`, `grenades`, `give(id)`, `refill()`, `muzzleWorld(target)` |
 | `enemies` | `spawn(position, type) -> enemy`, `list` (living), `clear()`, enemy: `{position, head, alive, health, type, hit({damage, point, direction, bone, source})}` |
 | `fx` | `impact({point, normal, surface, direction})`, `muzzle({position, direction, view, scale})`, `tracer(from, to)`, `casing({position, velocity, view})`, `explosion(position, radius)`, `blood({point, direction})`, `smoke(position, seconds)` |
 | `audio` | `play(name, {position, volume, rate})`, `setMusic(intensity 0..1)`, `unlock()` |
 | `ui` | `notify(text)`, `setObjective(text, progress)`, `showScreen(name)`, `marker(id, position, label)` |
 | `mode` | `state` ('menu','playing','paused','dead','won'), `wave`, `score`, `kills`, `start()`, `restart()` |
+
+## Camera views
+
+The setting `cameraView` is `first` or `third`. Only the picture differs: the eye, `yaw`, `pitch`, movement, recoil, damage and
+what soldiers see are the same in both. So take the position of the player from `player.eye` or `player.position`, never from
+`camera.position`, and take the line of a shot from `player.aimLine` while `player.thirdPerson` is true.
 
 ## Events (`ctx.events`)
 

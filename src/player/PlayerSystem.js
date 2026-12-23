@@ -5,7 +5,8 @@
  * mantling, climbing, health, maxHealth, alive, motion (bob phase and so on, for the viewmodel).
  * Written by others: `ads` (0..1, weapons), `invulnerable`, `yaw`, `pitch`.
  * Methods: damage(amount, from, source), addRecoil(pitch, yaw) in radians, addShake(0..1, seconds),
- * respawn(), teleport(position, yaw, pitch), heal(amount).
+ * respawn(), teleport(position, yaw, pitch), heal(amount), aimLine(origin, direction).
+ * In the third-person view `thirdPerson` is true and `body` is the operator on screen (PlayerBody.js).
  *
  * Optional numbers on `ctx.weapons.current`: `zoom` (magnification when aimed, default 1.3) and
  * `mobility` (speed factor, default 1). Extra events: `player:mantle {height, duration, surface, vault}`,
@@ -17,6 +18,7 @@
 import * as THREE from 'three';
 import { FIXED_STEP } from '../shared/constants.js';
 import { CameraRig } from './CameraRig.js';
+import { PlayerBody } from './PlayerBody.js';
 import { PlayerMotor } from './PlayerMotor.js';
 import { CAMERA, HEALTH, MOVE } from './tuning.js';
 
@@ -46,11 +48,13 @@ export default class PlayerSystem {
     this.ads = 0;
     this.motor = new PlayerMotor(ctx, this);
     this.rig = new CameraRig(ctx, this.motor);
-    this.view = { feet: this.position, eye: this.eye, yaw: 0, pitch: 0, ads: 0, phase: 0, stepOffset: 0, alive: true };
+    this.body = new PlayerBody(ctx, this);
+    this.view = { feet: this.position, eye: this.eye, yaw: 0, pitch: 0, ads: 0, phase: 0, stepOffset: 0, alive: true, body: null };
   }
 
   init() {
     this.motor.init();
+    this.body.init();
     this.ctx.events.on('explosion', (event) => this.#feelExplosion(event));
     this.#place();
   }
@@ -66,6 +70,8 @@ export default class PlayerSystem {
   /** Horizontal speed in m/s. */
   get speed() { return this.motor.speed; }
   get motion() { return this.rig.motion; }
+  /** True while the camera is behind the operator, so the first-person gun is not drawn. */
+  get thirdPerson() { return this.rig.shoulder.shown; }
   /** Collider to exclude from raycasts. */
   get collider() { return this.motor.body?.collider; }
 
@@ -103,6 +109,9 @@ export default class PlayerSystem {
     this.#place();
     this.ctx.events.emit('player:respawned', { amount: 0, from: null, health: this.health });
   }
+
+  /** The line of a shot that lands under the crosshair, in either view. @returns {number} distance to what is there */
+  aimLine(origin, direction) { return this.rig.shoulder.aimLine(this.eye, origin, direction); }
 
   /** @param {THREE.Vector3} position feet @param {number} [yaw] @param {number} [pitch] */
   teleport(position, yaw = this.#baseYaw, pitch = 0) {
@@ -211,8 +220,11 @@ export default class PlayerSystem {
     view.pitch = this.pitch;
     view.ads = this.ads;
     view.alive = this.alive;
+    view.body = this.alive ? null : this.body.resting;
     this.rig.update(dt, view);
   }
+
+  lateUpdate(dt) { this.body.update(dt); }
 
   #feelExplosion({ position, radius = 6 }) {
     if (!position || this.ctx.fx?.explosion) return; // The effects system shakes the view itself.

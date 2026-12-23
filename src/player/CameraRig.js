@@ -2,9 +2,11 @@
  * First-person camera motion: stance height, bob, landing dip, tilt, recoil, shake, damage kick,
  * lean, field of view and the death camera. All springs have exact solutions, so the picture is
  * the same at every frame rate. Aim is only moved by recoil; every other effect is visual.
+ * The third-person view (ShoulderCamera.js) starts from the same place and angles.
  */
 import * as THREE from 'three';
 import { GROUP } from '../shared/constants.js';
+import { ShoulderCamera } from './ShoulderCamera.js';
 import { Spring } from './spring.js';
 import { CAMERA, MOVE } from './tuning.js';
 
@@ -40,6 +42,7 @@ export class CameraRig {
     this.deathSide = 1;
     this.leanGoal = { side: 0, up: 0, age: 0 };
     this.fov = 0;
+    this.shoulder = new ShoulderCamera(ctx);
     /** Values that the viewmodel can follow. See `player.motion`. */
     this.motion = { phase: 0, bob: 0, dip: 0, roll: 0, shake: 0, lean: 0 };
   }
@@ -52,6 +55,7 @@ export class CameraRig {
     for (const shake of this.shakes) shake.life = 0;
     this.leanGoal.side = this.leanGoal.up = 0;
     this.death = 0;
+    this.shoulder.reset();
   }
 
   // ---------------------------------------------------------------- impulses
@@ -148,7 +152,9 @@ export class CameraRig {
     const { motor, recoil } = this;
     const { settings, camera } = this.ctx;
     const { eye, yaw, ads } = view;
-    const comfort = THREE.MathUtils.clamp(settings.get('headBob') ?? 1, 0, 1.5);
+    this.shoulder.advance(dt, ads);
+    // Steps shake a head, not a camera that floats behind it.
+    const comfort = THREE.MathUtils.clamp(settings.get('headBob') ?? 1, 0, 1.5) * (1 - 0.75 * this.shoulder.amount);
     this.time += dt;
 
     // Recoil climbs fast. It settles slowly between shots of a burst and quickly after the last one.
@@ -206,7 +212,7 @@ export class CameraRig {
     camera.position.copy(eye);
     camera.position.y += this.dip.value * comfort + lift + wobble * range.move * noise(t, 4);
     camera.position.addScaledVector(right, sway + wobble * range.move * noise(t, 5));
-    if (!view.alive) {
+    if (!view.alive && !this.shoulder.shown) {
       // Fall to one side with the weight of a body, then lie still.
       this.death = Math.min(this.death + dt / 0.85, 1);
       const fall = this.death ** 2.2 * (1 + 0.12 * Math.sin(this.death * Math.PI));
@@ -216,6 +222,7 @@ export class CameraRig {
       pitch = THREE.MathUtils.lerp(pitch, 0.12, fall);
     }
     camera.rotation.set(THREE.MathUtils.clamp(pitch, -1.56, 1.56), turn, roll, 'YXZ');
+    this.shoulder.place(dt, camera, view);
     this.#updateFov(dt, ads);
     camera.updateMatrixWorld();
   }

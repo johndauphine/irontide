@@ -218,6 +218,7 @@ uniform vec2 size;
 uniform vec4 use; // occlusion or shafts, bloom, motion blur, depth of field
 uniform vec3 sunColor;
 uniform mat4 reproject;
+uniform float still; // metres from the camera within which nothing is blurred by motion
 uniform vec4 pulse; // flash, damage, blur, desaturate
 
 /** Fitted ACES curve (Stephen Hill), after the usual change of primaries. */
@@ -246,7 +247,7 @@ void main() {
   vec3 c = textureLod( scene, uv, 0.0 ).rgb;
     bool gun = depth < GUN;
 
-  if ( use.z > 0.0 && ! gun ) {
+  if ( use.z > 0.0 && ! gun && metres( depth ) > still ) {
     vec4 was = reproject * vec4( uv * 2.0 - 1.0, worldDepth( depth ) * 2.0 - 1.0, 1.0 );
     vec2 path = ( uv - ( was.xy / was.w * 0.5 + 0.5 ) ) * use.z;
     float pixels = length( path * size );
@@ -255,7 +256,8 @@ void main() {
       float weight = 1.0;
       for ( int i = 0; i < 7; i ++ ) {
         vec2 at = uv + path * ( ( float( i ) + noise( gl_FragCoord.xy ) ) / 7.0 - 0.5 );
-        if ( textureLod( depthMap, at, 0.0 ).x < GUN ) continue;
+        float there = textureLod( depthMap, at, 0.0 ).x;
+        if ( there < GUN || metres( there ) < still ) continue;
         c += textureLod( scene, at, 0.0 ).rgb; weight += 1.0;
       }
       c /= weight;
@@ -410,7 +412,7 @@ export class PostChain {
     this.meter = new Pass(METER, { map: null, before: null, rate: 1, key: 1, bias: 0 });
     this.composite = new Pass(COMPOSITE, {
       ...depth, scene: null, halfScene: null, bloom: null, extra: white, dirt: null, meter: null, size: new THREE.Vector2(), use: new THREE.Vector4(),
-      sunColor: new THREE.Vector3(...SUN_TINT).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), pulse: new THREE.Vector4(), near: null,
+      sunColor: new THREE.Vector3(...SUN_TINT).multiplyScalar(SUN_INTENSITY * 0.15), reproject: new THREE.Matrix4(), still: 0, pulse: new THREE.Vector4(), near: null,
     }, { vertex: COMPOSITE_VERTEX });
     this.finish = new Pass(FINISH, { map: null, texel: new THREE.Vector2(), screen: new THREE.Vector2(), time: 0, sharpness: 0.10, fringe: 0.0011, damage: 0, fxaa: false });
     this.smaa = new SMAAPass();
@@ -533,6 +535,7 @@ export class PostChain {
     u.meter.value = now.texture;
     u.use.value.set(extra ? 1 : 0, options.bloom ? 1 : 0, frame.blurAmount, aiming ? 1 : 0);
     u.reproject.value.copy(frame.reproject);
+    u.still.value = frame.still ?? 0;
     this.composite.render(renderer, this.display[0]); mark('composite');
 
     let result = this.display[0];

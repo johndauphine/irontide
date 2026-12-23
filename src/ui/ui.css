@@ -107,6 +107,8 @@
 .crosshair .v { width: .125rem; height: .62rem; margin: -.31rem 0 0 -.0625rem; }
 .crosshair .h { width: .62rem; height: .125rem; margin: -.0625rem 0 0 -.31rem; }
 .crosshair .dot { width: .14rem; height: .14rem; margin: -.07rem; }
+.crosshair.blocked { transform: rotate(45deg); }
+.crosshair.blocked i { background: rgb(236 84 60 / .8); }
 .crosshair.hot i { background: rgb(236 84 60); }
 .hit { position: absolute; width: 4rem; height: 4rem; margin: -2rem; opacity: 0; }
 .arc { position: absolute; width: 26rem; height: 26rem; margin: -13rem; opacity: 0; will-change: transform, opacity; }
