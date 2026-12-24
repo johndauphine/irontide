@@ -1,0 +1,14 @@
+/.godot/
+/.tools/
+/build/
+/build-next/
+/data/
+*.uid
+*.import
+/captures/
+*.log
+*.dmp
+*.exe
+*.pck
+*.lnk
+/settings.cfg
