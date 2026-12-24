@@ -13,9 +13,12 @@ var _cursors := PackedInt32Array()
 var _sun: DirectionalLight3D
 var _period := 48.0
 var _elapsed := 0.0
+var _power := 0.24
 
 func build(sun: DirectionalLight3D) -> void:
 	_sun = sun
+	var physical := RenderingServer.get_current_rendering_method() == "forward_plus"
+	if physical: _power = 1.0 / PI
 	var file := FileAccess.open(DATA, FileAccess.READ)
 	if not file:
 		push_warning("Run desktop/tools/air.mjs to generate atmospheric effects.")
@@ -55,6 +58,9 @@ func build(sun: DirectionalLight3D) -> void:
 		lamp.position = Vector3(source.position[0], source.position[1], source.position[2])
 		lamp.light_color = Color.hex((int(source.color) << 8) | 255)
 		lamp.omni_range = 3.6
+		if physical: # As the browser's lights.
+			lamp.omni_attenuation = 2.0
+			lamp.omni_range = 7.0
 		lamp.distance_fade_enabled = true
 		lamp.distance_fade_begin = 17.0
 		lamp.distance_fade_length = 5.0
@@ -95,7 +101,7 @@ func _batch(label: String, count: int, mat: ShaderMaterial) -> void:
 func set_quality(quality: int) -> void:
 	for i in _batches.size():
 		var batch := _batches[i]
-		var density: float = [0.4,0.7,1.0][quality]
+		var density: float = [0.4,0.7,1.0,1.0][quality]
 		if _materials[i].shader == SHADER:
 			# Preserve flame continuity even on the lightest preset.
 			if i == 1:
@@ -106,14 +112,21 @@ func set_quality(quality: int) -> void:
 	for lamp in _lights:
 		lamp.visible = quality > 0
 
-func set_dusk(dusk: bool) -> void:
-	var colour := _sun.light_color.srgb_to_linear()
-	var energy := Vector3(colour.r, colour.g, colour.b) * _sun.light_energy
+func set_dusk(dusk: bool, film: CompositorEffect) -> void:
 	for mat in _materials:
-		mat.set_shader_parameter("sun_dir", _sun.basis.z.normalized())
-		mat.set_shader_parameter("sun_light", energy)
-		if mat.shader == SHADER:
-			mat.set_shader_parameter("sky", 0.28 if dusk else 0.52)
+		light_smoke(mat, dusk, film)
+
+func light_smoke(mat: ShaderMaterial, dusk: bool, film: CompositorEffect) -> void:
+	var colour := _sun.light_color.srgb_to_linear()
+	mat.set_shader_parameter("sun_dir", _sun.basis.z.normalized())
+	mat.set_shader_parameter("sun_light", Vector3(colour.r, colour.g, colour.b) * _sun.light_energy)
+	if mat.shader == DUST:
+		return
+	mat.set_shader_parameter("sky", 0.28 if dusk else 0.52)
+	if film: # Forward+ works in the browser's units.
+		mat.set_shader_parameter("sky", 0.18 if dusk else 0.62)
+		for key in ["fog", "fog_colour", "fog_sun"]:
+			mat.set_shader_parameter(key, film.get(key))
 
 func _process(delta: float) -> void:
 	_elapsed += delta
@@ -131,4 +144,4 @@ func _process(delta: float) -> void:
 			cursor += 1
 		_cursors[i] = cursor
 		var lamp := _lights[i]
-		lamp.light_energy = lerpf(lamp.light_energy, pulses[cursor][1] * 0.24, 1.0-exp(-delta*18.0))
+		lamp.light_energy = lerpf(lamp.light_energy, pulses[cursor][1] * _power, 1.0-exp(-delta*18.0))

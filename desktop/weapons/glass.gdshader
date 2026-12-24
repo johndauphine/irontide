@@ -9,6 +9,7 @@ void vertex() {
 	clip.xy *= lens / abs(PROJECTION_MATRIX[1][1]);
 	clip.z = mix(clip.w,clip.z,0.05);
 	POSITION = clip;
+	if ((CAMERA_VISIBLE_LAYERS & (1u << 19u)) == 0u) POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	ray = VERTEX - inverse(MODELVIEW_MATRIX)[3].xyz;
 }
 

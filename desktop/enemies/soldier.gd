@@ -110,6 +110,9 @@ static func _dress(model: Node3D) -> void:
 		var material := held.get_active_material(0) as StandardMaterial3D
 		if not material or material.emission_enabled:
 			continue
+		if RenderingServer.get_current_rendering_method() == "forward_plus":
+			preload("res://world/saltworks.gd").dress(held)
+			continue
 		material.emission_enabled = true
 		material.emission_texture = material.albedo_texture
 		if RenderingServer.get_current_rendering_method() == "gl_compatibility":
@@ -409,7 +412,7 @@ func _shoot(target: Vector3, distance: float) -> void:
 	rig.fire(1.8 if stats.has("pellets") else (1.7 if stats.damage > 25 else 1.0))
 	_flash.global_position = muzzle
 	_flash.scale = Vector3.ONE * randf_range(0.11, 0.21)
-	_flash.show()
+	_flash.visible = squad.blasts == null
 	squad.fired.emit(kind, muzzle)
 	# Same settling, movement penalty, pellet spread and range falloff as Brain.js.
 	var pellets := int(stats.get("pellets", 1))
@@ -422,6 +425,7 @@ func _shoot(target: Vector3, distance: float) -> void:
 	var up := right.cross(forward)
 	var power := clampf(1.2 - distance / 16, 0.15, 1.0) if pellets > 1 else clampf(1.1 - distance / 120, 0.6, 1.0)
 	var damage := 0.0
+	if squad.blasts: squad.blasts.muzzle(muzzle, forward, 1.2 if pellets > 1 else 1.0)
 	for i in pellets:
 		var angle := randf() * TAU
 		var radius := spread * sqrt(-2.0 * log(1.0 - randf() * 0.95)) * 0.72
@@ -433,12 +437,15 @@ func _shoot(target: Vector3, distance: float) -> void:
 			end = result.position
 			if result.collider == _player:
 				damage += stats.damage * power
+			elif squad.blasts:
+				squad.blasts.impact(end, result.normal, direction, result.collider)
 		if i == 0 and muzzle.distance_squared_to(end) > 0.001:
 			var streak := minf(4.0, muzzle.distance_to(end))
 			_trace.global_position = muzzle + direction * streak * 0.5
 			_trace.look_at(end, Vector3.RIGHT if absf(direction.y) > 0.999 else Vector3.UP)
 			_trace.scale = Vector3(0.012, 0.012, streak)
-			_trace.show()
+			_trace.visible = squad.blasts == null
+			if squad.blasts: squad.blasts.tracer(muzzle, end)
 	if damage > 0:
 		_player.set("threat", {"kind": kind, "at": global_position})
 		_player.hurt(damage * squad.difficulty.get("enemyDamage", 1.0), global_position)

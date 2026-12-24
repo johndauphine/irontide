@@ -1,7 +1,7 @@
 extends Node3D
 
 const MODES := ["recruit","regular","veteran"]
-const PRESETS := ["Low","Medium","High"]
+const PRESETS := ["Low","Medium","High","Ultra"]
 ## Help for a preset whose browser text does not fit the desktop.
 const PRESET_NOTES := {
 	"high": "High: full resolution, long shadows, reflections and hazy sunlight. For a current laptop or desktop.",
@@ -11,7 +11,7 @@ const PRESET_NOTES := {
 const FALL_SECONDS := 0.6
 ## Time after which the falling camera lies still.
 const REST_SECONDS := 0.9
-const SCALES := [0.67,0.85,1.0]
+const SCALES := [0.67,0.85,1.0,1.0]
 var data: Dictionary
 var level: Dictionary
 var harbour := preload("res://world/saltworks.gd").new()
@@ -45,6 +45,7 @@ var subtitles := true
 var fps := false
 var testing := false
 var preferences := ConfigFile.new()
+var pace := preload("res://world/pace.gd").new()
 var _beat := 0.0
 var _damage_pulse := 0.0
 var _grey_pulse := 0.0
@@ -67,6 +68,7 @@ func _ready() -> void:
 	harbour.build(dusk,quality)
 	var kit: Node3D = load("res://data/equipment.glb").instantiate()
 	add_child(kit)
+	harbour.dress(kit)
 	add_child(player)
 	player.pad = pad
 	arsenal.pad = pad
@@ -77,6 +79,8 @@ func _ready() -> void:
 	arsenal.setup(player)
 	arsenal.squad = squad
 	arsenal.ordnance.props = harbour.props
+	arsenal.ordnance.blasts = harbour.blasts
+	squad.blasts = harbour.blasts
 	harbour.props.detonated.connect(arsenal.ordnance.blast)
 	add_child(shoulder)
 	shoulder.setup(player,arsenal)
@@ -130,6 +134,11 @@ func _ready() -> void:
 	mission.stats.scored.connect(hud.points)
 	mission.finished.connect(_won)
 	get_window().focus_exited.connect(_blur)
+	get_window().size_changed.connect(apply_settings.bind(false),CONNECT_DEFERRED)
+	if not testing or "--fit" in args:
+		_fit_window()
+	pace.mirror = harbour._mirror
+	add_child(pace)
 	apply_settings(false)
 	menu()
 	if DisplayServer.get_name() != "headless":
@@ -140,6 +149,18 @@ func _ready() -> void:
 		add_child(runner)
 		runner.call_deferred("run",self,args)
 
+## The window is measured in pixels. On a screen with enlarged text it would be too small for the menus.
+func _fit_window() -> void:
+	var window := get_window()
+	var grow := DisplayServer.screen_get_scale(window.current_screen)
+	var usual := Vector2i(1440,810)
+	if window.mode != Window.MODE_WINDOWED or window.size != usual or grow <= 1.0:
+		return
+	var room := DisplayServer.screen_get_usable_rect(window.current_screen)
+	var tall := minf(usual.y*grow,0.93*room.size.y)
+	window.size = Vector2i(roundi(minf(tall*usual.x/usual.y,0.9*room.size.x)),roundi(tall))
+	window.position = room.position+(room.size-window.size)/2
+
 func _first_frame() -> void:
 	print("Ready to play at ",Time.get_ticks_msec()," ms, preset ",hud.options.shown("quality"),
 		", renderer ",RenderingServer.get_current_rendering_method(),", driver ",RenderingServer.get_current_rendering_driver_name())
@@ -147,7 +168,8 @@ func _first_frame() -> void:
 func apply_settings(save_preferences := true) -> void:
 	harbour.set_quality(quality)
 	harbour.set_dusk(dusk)
-	picture.visible = quality > 0
+	picture.visible = quality > 0 or enhanced
+	finish.set_shader_parameter("film",enhanced)
 	finish.set_shader_parameter("sharpen",quality == 1)
 	finish.set_shader_parameter("dusk",dusk)
 	mission.quality = quality
@@ -157,8 +179,10 @@ func apply_settings(save_preferences := true) -> void:
 			player._process(0.0)
 			arsenal.view.visible = not shoulder.shown
 	var viewport := get_viewport()
-	viewport.scaling_3d_scale = SCALES[quality]
-	viewport.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][quality]
+	pace.start(SCALES[quality],enhanced and quality > 1 and (not testing or "--adapt" in OS.get_cmdline_user_args()))
+	# Above 1600 lines the pixels are so small that two samples give the same edges.
+	var fine: bool = enhanced and get_window().size.y*SCALES[quality] > 1600
+	viewport.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X,Viewport.MSAA_4X][mini(quality,1) if fine else quality]
 	audio.set_volumes(volume,effects_volume,music_volume)
 	if not pad.vibration:
 		pad.stop_vibration()

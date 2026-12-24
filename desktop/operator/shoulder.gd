@@ -273,6 +273,7 @@ func fire() -> void:
 		rig.wish_sprint = 0.0
 		rig.update(0.0)
 	rig.fire(0.7 + arsenal.definition.flash * 0.5)
+	if arsenal.ordnance.blasts: arsenal.ordnance.blasts.muzzle(muzzle(), -gun.global_basis.z, arsenal.definition.flash)
 	_spark.frame = randi_range(0, 7)
 	_spark.pixel_size = 0.29 * arsenal.definition.flash * 8.0 / _spark.texture.get_width()
 	_spark.global_position = muzzle()

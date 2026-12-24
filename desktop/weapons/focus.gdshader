@@ -9,6 +9,7 @@ uniform float aim = 0.0;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+	if ((CAMERA_VISIBLE_LAYERS & (1u << 19u)) == 0u) POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 }
 
 float defocus(vec2 uv, mat4 inverse_projection) {

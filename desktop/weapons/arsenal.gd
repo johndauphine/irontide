@@ -501,6 +501,7 @@ func _eject() -> void:
 func _fire() -> void:
 	var s: Dictionary = definition.spread
 	if native_player and player.third_person: player.shoulder.fire()
+	elif ordnance.blasts: ordnance.blasts.light(_aim() * Vector3(0.05, -0.05, -0.95), Color("ffa95c"), 26.0 * definition.flash * randf_range(0.65, 1.2), 0.055)
 	var landed := false
 	for i in int(definition.get("pellets", 1)):
 		var drift := Vector2.from_angle(randf() * TAU) * tan(spread) * sqrt(randf()) * randf_range(0.55,1.0)
@@ -554,14 +555,15 @@ func _trace(local_direction: Vector3, melee: bool) -> bool:
 	if result.collider.has_method("strike_prop"):
 		var force: float = data.melee.impulse if melee else definition.damage * _falloff(eye.origin.distance_to(result.position)) * 0.045
 		result.collider.strike_prop(result.position, direction * force, not melee, melee or definition.get("pellets", 1) == 1)
-		if not melee: ordnance.impact(result.position, result.normal)
+		if not melee: ordnance.impact(result.position, result.normal, direction, result.collider)
 		return melee
 	if not result.collider.has_method("hit"):
 		if not melee:
-			ordnance.impact(result.position, result.normal)
+			ordnance.impact(result.position, result.normal, direction, result.collider)
 			if definition.get("pellets", 1) == 1: sound.emit("impact", result.position)
 		return false
 	var damage: float = data.melee.damage if melee else definition.damage * _falloff(eye.origin.distance_to(result.position))
+	if ordnance.blasts and not melee: ordnance.blasts.blood(result.position, direction)
 	if squad: squad.set("cause", "melee" if melee else "")
 	if result.has("zone"):
 		result.collider.hit(damage, result.position, direction, {} if melee else definition, result.zone)

@@ -22,6 +22,7 @@ uniform float gain;
 
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 uniform sampler2D opaque_depth : hint_depth_texture, repeat_disable, filter_nearest;
+#include "res://world/haze.gdshaderinc"
 varying flat float softness;
 #endif
 
@@ -163,6 +164,8 @@ void fragment() {
 	float z = textureLod(opaque_depth, SCREEN_UV, 0.0).r;
 	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);
 	float behind = -scene.z / max(scene.w, 1e-6);
+	mat3 turn = mat3(INV_VIEW_MATRIX);
+	ALBEDO = own_haze(ALBEDO, 1.0, CAMERA_POSITION_WORLD, turn * VERTEX, z > 0.0, turn * scene.xyz / max(scene.w, 1e-6), sun_dir);
 	cover *= clamp((behind + VERTEX.z) / softness, 0.0, 1.0);
 #endif
 	ALPHA = clamp(cover, 0.0, 1.0);

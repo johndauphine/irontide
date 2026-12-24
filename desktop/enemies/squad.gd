@@ -15,6 +15,7 @@ var difficulty: Dictionary = {}
 var bone_damage: Dictionary
 var alive: Array[Soldier] = []
 var grid := Grid.new()
+var blasts # Set in Forward+.
 var _types: Dictionary
 var _models := {}
 var _camera: Camera3D
