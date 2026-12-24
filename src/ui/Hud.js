@@ -16,7 +16,7 @@ const MAX_TICKS = 60;
 const ARCS = 6;
 const AIM_RANGE = 90;
 /** Readable enemy names by type id. */
-const FOES = { rifleman: 'Rifleman', assault: 'Rifleman', rusher: 'Raider', flanker: 'Raider', smg: 'Raider', marksman: 'Marksman', sniper: 'Marksman', heavy: 'Heavy', gunner: 'Heavy', grenadier: 'Grenadier', breacher: 'Breacher' };
+export const FOES = { rifleman: 'Rifleman', assault: 'Rifleman', rusher: 'Raider', flanker: 'Raider', smg: 'Raider', marksman: 'Marksman', sniper: 'Marksman', heavy: 'Heavy', gunner: 'Heavy', grenadier: 'Grenadier', breacher: 'Breacher' };
 export const foeName = (type) => FOES[type] ?? (type ? type[0].toUpperCase() + type.slice(1) : 'Hostile');
 
 export class Hud {

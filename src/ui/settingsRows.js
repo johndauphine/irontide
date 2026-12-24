@@ -6,8 +6,8 @@ const percent = (v) => `${Math.round(v * 100)}%`;
 const times = (v) => v.toFixed(2);
 const ON_OFF = [[true, 'On'], [false, 'Off']];
 
-const PRESETS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
-const PRESET_NOTES = {
+export const PRESETS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
+export const PRESET_NOTES = {
   low: 'Low: soft picture, simple shadows, few particles. For older graphics chips.',
   medium: 'Medium: slightly soft picture, sharper shadows and contact shading. Suits most laptops.',
   high: 'High: full resolution, long shadows, hazy sunlight and motion blur. For a current laptop or desktop.',

@@ -54,7 +54,7 @@ export const HITS = {
 export const ARC = '<path d="M118 47.600A173 173 0 0 1 282 47.600 214 214 0 0 0 118 47.600Z" fill="rgb(12 4 3)" fill-opacity=".45"/><path d="M124 45.500A173 173 0 0 1 276 45.500 205 205 0 0 0 124 45.500Z" fill="rgb(212 48 30)"/><path d="M152 37.500A170 170 0 0 1 248 37.500 190 190 0 0 0 152 37.500Z" fill="rgb(255 132 104)"/>';
 
 /** Icons drawn from the real gun models by tools/ui_icons.py, and the weapon ids or names they fit. */
-const GUNS = [
+export const GUNS = [
   [/battle|dmr/i, 'battle_rifle'], [/lmg|machine.?gun|saw/i, 'lmg'], [/marksman/i, 'marksman'], [/sniper|bolt/i, 'sniper'], [/shot|breach|pump/i, 'pump_shotgun'],
   [/machine.?pistol/i, 'machine_pistol'], [/smg|sub/i, 'smg'], [/pist|side|hand|service/i, 'pistol'], [/carbine|m4|ar/i, 'carbine'], [/rifle|ak/i, 'rifle'],
 ];

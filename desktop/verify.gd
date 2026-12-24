@@ -14,6 +14,9 @@ func run(root, args: PackedStringArray) -> void:
 	if "--gamepad" in args:
 		var test := preload("res://controller_test.gd").new()
 		await test.run(self,"--screens" in args)
+	elif "--look" in args:
+		var look := preload("res://look.gd").new()
+		await look.run(self, args[-1] if not args[-1].begins_with("--") else "")
 	elif "--combat" in args:
 		await _combat()
 	elif "--death" in args:

@@ -35,7 +35,7 @@ func _ready() -> void:
 	enhanced = RenderingServer.get_current_rendering_method() == "forward_plus"
 	if enhanced and (RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU or "RTX" in RenderingServer.get_video_adapter_name()):
 		quality = 2
-	testing = "--gamepad" in args or "--combat" in args or "--death" in args or "--paired" in args or "--smoke" in args or "--capture" in args or "--benchmark" in args
+	testing = "--look" in args or "--gamepad" in args or "--combat" in args or "--death" in args or "--paired" in args or "--smoke" in args or "--capture" in args or "--benchmark" in args
 	if not testing and preferences.load("user://settings.cfg") == OK:
 		pad.read_settings(preferences)
 		quality = clampi(preferences.get_value("display","quality",quality),0,2)
