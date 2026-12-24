@@ -20,7 +20,9 @@ function Invoke-IrontideCommand {
     param([string]$Tool, [string[]]$Arguments)
     # Godot can report a script error and still return a zero exit code.
     $log = "$PSScriptRoot\.tools\last-command.log"
-    & $Tool @Arguments 2>&1 | Tee-Object -FilePath $log
+    # Windows PowerShell 5.1 turns a warning on stderr into a terminating error.
+    $ErrorActionPreference = 'Continue'
+    & $Tool @Arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "$Tool failed with exit code $LASTEXITCODE" }
     if (Select-String -Quiet -LiteralPath $log -Pattern '^(SCRIPT )?ERROR:|^FAIL ') {
         throw "Irontide build failed. See $log"
@@ -60,7 +62,7 @@ try {
         if (-not (Test-Path -LiteralPath '.tools\node_modules\playwright-core\index.mjs')) {
             throw 'Install playwright-core in desktop/.tools as described in desktop/README.md. It is used to bake the web artwork.'
         }
-        foreach ($step in @('game','interface','world','surfaces','enemies','weapons','operator','textures','details','air')) {
+        foreach ($step in @('game','interface','world','lighting','effects','surfaces','enemies','weapons','operator','textures','details','air')) {
             Invoke-IrontideCommand $Node @("tools/$step.mjs")
         }
     }

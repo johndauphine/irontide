@@ -27,5 +27,29 @@ textures/default_filters/anisotropic_filtering_level=3
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/16_bits=false
 environment/defaults/default_clear_color=Color(0.039,0.066,0.086,1)
+reflections/specular_occlusion/enabled=false
 textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=false
+
+[shader_globals]
+
+day_probes={
+"type": "sampler3D",
+"value": ""
+}
+day_lamps={
+"type": "sampler3D",
+"value": ""
+}
+day_corner={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+day_extent={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
+day_dusk={
+"type": "float",
+"value": 0.0
+}

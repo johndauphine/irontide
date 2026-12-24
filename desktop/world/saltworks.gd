@@ -12,6 +12,7 @@ const SHADERS := {
 }
 var _air := preload("res://world/air.gd").new()
 var props := preload("res://world/dynamic_props.gd").new()
+var blasts: Node3D
 var _materials: Dictionary = {}
 var _images: Dictionary = {}
 var _maps: Dictionary = {}
@@ -21,11 +22,22 @@ var _sky := ShaderMaterial.new()
 var _env := Environment.new()
 var _hdr := RenderingServer.get_current_rendering_method() == "forward_plus"
 var _sun := DirectionalLight3D.new()
+var _mirror_sun: DirectionalLight3D # The puddles' own, with one cheap shadow map.
 var _night := Node3D.new()
 var _direction: Vector3
 var _small: Array[GeometryInstance3D] = []
 var _groups: Array[GeometryInstance3D] = []
 var _lamps: Array[OmniLight3D] = []
+var _film: CompositorEffect
+var _mirror: SubViewport
+var _sea := ShaderMaterial.new()
+var _light: Dictionary
+var _open := PackedByteArray()
+var _indoors := 0.0
+var _eye := Vector3.INF
+var _quality := 1
+const MIRROR_LIGHT := 1 << 17
+static var _dressed := {}
 
 func build(dusk: bool, quality: int) -> void:
 	var index: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA + "world.json"))
@@ -43,16 +55,25 @@ func build(dusk: bool, quality: int) -> void:
 		if key == "noise":
 			image.generate_mipmaps()
 		_images[key] = ImageTexture.create_from_image(image)
+	if _hdr:
+		_load_light()
 	_prepare_materials(index)
 	_build_cells(file, index)
 	_build_collision(file, index)
 	_build_sky()
+	if _hdr:
+		_build_mirror()
 	_build_lamps(index.fixtures)
 	add_child(props)
+	if _hdr:
+		dress(self)
 	props.setup(index.get("dynamic", []), _groups, _build_contacts(index.contacts))
 	file.close()
 	add_child(_air)
 	_air.build(_sun)
+	if _hdr:
+		blasts = preload("res://weapons/blasts.gd").new()
+		add_child(blasts)
 	set_dusk(dusk)
 	set_quality(quality)
 
@@ -120,9 +141,10 @@ func _prepare_materials(index: Dictionary) -> void:
 	_materials.ground.set_shader_parameter("area", Vector4(rect[0], rect[2], 1.0 / (rect[1]-rect[0]), 1.0 / (rect[3]-rect[2])))
 	_materials.ground.set_shader_parameter("roads", Vector4(index.layers.find("asphalt"), index.layers.find("slab"),
 		index.layers.find("gravel"), index.layers.find("dirt")))
+	_materials.ground.set_shader_parameter("fine_page", float(index.layers.find("asphalt_fine")))
 	var glass := StandardMaterial3D.new()
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.albedo_color = Color(0.22, 0.26, 0.25, 0.38)
+	glass.albedo_color = Color(0.2235, 0.2627, 0.2471, 0.38)
 	glass.roughness = 0.18
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_materials.glass = glass
@@ -159,6 +181,8 @@ func _build_cells(file: FileAccess, index: Dictionary) -> void:
 		fixed.mesh = _surface(file, cell)
 		if cell.material in ["ground", "glass", "decal"]:
 			fixed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if cell.material == "ground":
+			fixed.layers = preload("res://world/mirror.gd").PAVING
 		add_child(fixed)
 	var library := {}
 	for key in index.meshes:
@@ -236,6 +260,11 @@ func _build_sky() -> void:
 	_env.fog_sun_scatter = 0.14
 	var atmosphere := WorldEnvironment.new()
 	atmosphere.environment = _env
+	if _hdr:
+		_film = preload("res://world/film.gd").new()
+		_film.sun = _direction
+		atmosphere.compositor = Compositor.new()
+		atmosphere.compositor.compositor_effects = [_film] as Array[CompositorEffect]
 	add_child(atmosphere)
 	add_child(_sun)
 	_sun.directional_shadow_pancake_size = 65.0
@@ -245,13 +274,13 @@ func _build_sky() -> void:
 	var water := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(600, 300)
-	var sea := ShaderMaterial.new()
-	sea.shader = preload("res://world/channel.gdshader")
-	sea.set_shader_parameter("grain", _images.noise)
-	plane.material = sea
+	_sea.shader = preload("res://world/channel.gdshader")
+	_sea.set_shader_parameter("grain", _images.noise)
+	plane.material = _sea
 	water.mesh = plane
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.position = Vector3(0,-2,194.9)
+	water.layers = preload("res://world/mirror.gd").PAVING
 	add_child(water)
 
 func _build_lamps(fixtures: Array) -> void:
@@ -325,25 +354,27 @@ func set_quality(quality: int) -> void:
 		file.close()
 		_bind_maps()
 	_air.set_quality(quality)
+	if blasts: blasts.set_quality(quality)
 	_sun.shadow_enabled = quality > 0
-	_sun.shadow_blur = 1.35 if quality == 2 else 1.0
-	_sun.directional_shadow_split_1 = 0.115 if quality == 2 else 0.33
+	_quality = quality
+	_sun.shadow_blur = 1.35 if quality >= 2 else 1.0
+	_sun.directional_shadow_split_1 = 0.115 if quality >= 2 else 0.33
 	_sun.directional_shadow_split_2 = 0.28
 	_sun.directional_shadow_split_3 = 0.58
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 65.0 if quality == 2 else 40.0
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = [40.0, 40.0, 65.0, 90.0][quality]
 	if _hdr:
 		_forward_light(quality)
 	for key in SHADERS:
 		_materials[key].set_shader_parameter("quality", quality)
 	for item in _groups:
-		item.lod_bias = [0.48, 1.0, 1.6][quality]
+		item.lod_bias = [0.48, 1.0, 1.6, 3.0][quality]
 	for item in _small:
-		item.visibility_range_end = [16.0, 30.0, 48.0][quality]
+		item.visibility_range_end = [16.0, 30.0, 48.0, 90.0][quality]
 		item.visibility_range_end_margin = 2.0
-		item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if quality == 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if quality >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for light in _lamps:
-		light.visible = quality > 0
+		light.visible = quality > 0 and not _hdr # Forward+ reads the browser's lamp field.
 
 func set_dusk(dusk: bool) -> void:
 	var direction := _direction
@@ -358,13 +389,30 @@ func set_dusk(dusk: bool) -> void:
 	_env.fog_density = 0.0069 if dusk else 0.0022
 	_env.fog_light_color = Color("52627c") if dusk else Color("bdc1c3")
 	if _hdr:
-		_sun.light_energy = 1.98 if dusk else 3.35
-		_sun.light_color = Color("ffae74") if dusk else Color("ffe2ba")
-		_env.ambient_light_color = Color("8eaed4") if dusk else Color("e0e7f3")
-		_env.ambient_light_energy = 0.48 if dusk else 0.40
-		_env.fog_density = 0.0035 if dusk else 0.00092
-		_sky.set_shader_parameter("linear_light",true)
-	_air.set_dusk(dusk)
+		# Radiance units of src/render/lighting.js. Godot leaves out the division by pi.
+		_sun.light_energy = (1.85 if dusk else 14.5) / PI
+		_sun.light_color = (Color(1.0, 0.48, 0.24) if dusk else Color(1.0, 0.76, 0.50)).linear_to_srgb()
+		_env.fog_enabled = false
+		var haze := Vector3(0.095, 0.145, 0.23) if dusk else _vec(_light.haze)
+		_film.fog_colour = haze
+		_film.fog_sun = Vector3(0.34, 0.165, 0.090) if dusk else Vector3(0.95, 0.74, 0.50)
+		_film.fog.x = 0.0102 if dusk else 0.0046
+		_film.key = 0.64 if dusk else 1.0
+		_film.sun = direction
+		_film.snap = 3
+		_sky.set_shader_parameter("linear_light", true)
+		for mat in [_sky, _sea]:
+			mat.set_shader_parameter("haze_colour", haze)
+		_sea.set_shader_parameter("dusk", dusk)
+		RenderingServer.global_shader_parameter_set("day_dusk", 1.0 if dusk else 0.0)
+	_air.set_dusk(dusk, _film)
+	if _mirror_sun:
+		_mirror_sun.basis = _sun.basis
+		_mirror_sun.light_color = _sun.light_color
+		_mirror_sun.light_energy = _sun.light_energy
+	if blasts:
+		blasts.set_sun(direction)
+		_air.light_smoke(blasts.material, dusk, _film)
 	_sky.set_shader_parameter("direction", direction)
 	_sky.set_shader_parameter("dusk", dusk)
 	_night.visible = dusk
@@ -372,36 +420,171 @@ func set_dusk(dusk: bool) -> void:
 		_materials[key].set_shader_parameter("dusk", dusk)
 		_materials[key].set_shader_parameter("sun_axis",direction)
 
-# The high-end renderer resolves in HDR. Set the indoor and outdoor
-# contrast in linear light before the final display-space grade.
+# The high-end renderer resolves in HDR. film.gd meters the light, then the browser's tone curve follows.
 func _forward_light(quality: int) -> void:
-	var high := quality == 2
+	var high := quality >= 2
+	var ultra := quality == 3
 	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		[RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_HIGH, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][quality])
+	RenderingServer.directional_shadow_atlas_set_size(8192 if ultra else 4096, false)
 	# Filter the cascade edges without stochastic PCSS grain around moving targets.
 	_sun.light_angular_distance = 0.0
-	_sun.shadow_blur = 1.34 if high else 0.95
+	_sun.shadow_blur = [0.95, 0.95, 1.34, 1.2][quality]
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.ambient_light_sky_contribution = 1.0
+	_env.ambient_light_energy = 1.0
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_white = 5.5
-	_env.tonemap_exposure = 1.05
+	# Godot's fitted curve multiplies by 1.8 first and scales by its white point. Undo both.
+	_env.tonemap_white = 200.0
+	_env.tonemap_exposure = 1.0 / 1.8
 	_env.ssao_enabled = quality > 0
-	_env.ssao_radius = 0.69
-	_env.ssao_intensity = 1.3
+	_env.ssao_radius = 0.75
+	_env.ssao_intensity = 1.6
 	_env.ssao_power = 1.45
 	_env.ssao_detail = 0.5
 	_env.ssao_light_affect = 0.16
 	_env.ssao_sharpness = 0.92
-	_env.ssil_enabled = high
-	_env.ssil_radius = 2.8
-	_env.ssil_intensity = 0.72
-	_env.ssil_normal_rejection = 1.0
-	_env.ssr_enabled = high
-	_env.ssr_max_steps = 64
+	_env.ssil_enabled = false # The probe grid and the lightmap already hold the bounced light.
+	_env.ssr_enabled = ultra
+	_env.ssr_max_steps = 96
 	_env.ssr_depth_tolerance = 0.15
-	_env.glow_enabled = quality > 0
+	_env.glow_enabled = true
 	_env.glow_normalized = true
 	_env.glow_intensity = 0.32
-	_env.glow_hdr_threshold = 1.15
+	_env.glow_hdr_threshold = 2.6
 	_env.glow_hdr_scale = 1.25
 	_env.glow_bloom = 0.0
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	_env.volumetric_fog_enabled = high
+	_env.volumetric_fog_albedo = Color.WHITE
+	_env.volumetric_fog_length = 34.0
+	_env.volumetric_fog_ambient_inject = 0.0
+	_env.volumetric_fog_gi_inject = 0.0
+	_env.volumetric_fog_density = 0.002
+	_env.volumetric_fog_sky_affect = 1.0
+	RenderingServer.environment_set_volumetric_fog_volume_size(128 if ultra else 96, 96 if ultra else 64)
+	_mirror.level = quality if high else 0
+	_mirror.share = 1.0 if ultra else 0.6
+	_film.snap = 3
+
+func _load_light() -> void:
+	_light = JSON.parse_string(FileAccess.get_file_as_string(DATA + "light.json"))
+	var file := FileAccess.open(DATA + "light.bin", FileAccess.READ)
+	var span := _vec(_light.size)
+	RenderingServer.global_shader_parameter_set("day_probes", _volume(file, span, Image.FORMAT_RGBAH, 8))
+	_open = file.get_buffer(int(span.x * span.y * span.z) * 2)
+	var shore := Image.create_from_data(int(_light.coastWidth), 1, false, Image.FORMAT_RG8, file.get_buffer(int(_light.coastWidth) * 2))
+	_images.coast = ImageTexture.create_from_image(shore)
+	RenderingServer.global_shader_parameter_set("day_lamps", _volume(file, _vec(_light.lampSize), Image.FORMAT_RGBA8, 4))
+	RenderingServer.global_shader_parameter_set("day_corner", _vec(_light.origin))
+	RenderingServer.global_shader_parameter_set("day_extent", _vec(_light.spacing) * Vector3(span.x, span.y * 0.5, span.z))
+
+static func _volume(file: FileAccess, span: Vector3, format: Image.Format, texel: int) -> ImageTexture3D:
+	var slices: Array[Image] = []
+	for i in int(span.z):
+		slices.append(Image.create_from_data(int(span.x), int(span.y), false, format, file.get_buffer(int(span.x * span.y) * texel)))
+	var result := ImageTexture3D.new()
+	result.create(format, int(span.x), int(span.y), int(span.z), false, slices)
+	_dressed[result] = result # Shader globals keep no reference of their own.
+	return result
+
+func _build_mirror() -> void:
+	_sky.set_shader_parameter("coast", _images.coast)
+	_sky.set_shader_parameter("ground", _vec(_light.ground))
+	_mirror = preload("res://world/mirror.gd").new()
+	add_child(_mirror)
+	_mirror.build(_env, [_materials.ground, _sea] as Array[ShaderMaterial])
+	# Each view draws the shadows of the lights it sees. The mirror does not see layer 20, other cameras leave out 18.
+	_mirror_sun = DirectionalLight3D.new()
+	_mirror_sun.layers = MIRROR_LIGHT
+	_sun.layers = 1 << 19
+	_mirror_sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	_mirror_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_mirror_sun.directional_shadow_max_distance = 60.0
+	_mirror_sun.directional_shadow_pancake_size = 65.0
+	_mirror_sun.shadow_bias = 0.05
+	_mirror_sun.shadow_normal_bias = 1.5
+	_mirror_sun.shadow_enabled = true
+	_mirror_sun.light_volumetric_fog_energy = 0.0
+	add_child(_mirror_sun)
+
+## Share of open sky around a point. Beams of light only stand out where it is low.
+func openness(at: Vector3) -> float:
+	var span := _vec(_light.size)
+	var cell := ((at - _vec(_light.origin)) / _vec(_light.spacing)).floor()
+	if cell.x < 0 or cell.y < 0 or cell.z < 0 or cell.x >= span.x or cell.y >= span.y * 0.5 or cell.z >= span.z:
+		return 1.0
+	return _open.decode_float(4 * int(cell.x + span.x * (cell.y + span.y * 0.5 * cell.z)))
+
+func _ready() -> void:
+	if _hdr: # Menus pause the game and still move the camera.
+		get_tree().process_frame.connect(func() -> void: follow(get_process_delta_time()))
+
+func _exit_tree() -> void:
+	_dressed.clear() # Static, so it would outlive the renderer.
+
+func follow(dt: float) -> void:
+	if _light.is_empty():
+		return
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	camera.cull_mask &= ~MIRROR_LIGHT
+	if camera.global_position.distance_squared_to(_eye) > 25.0:
+		_film.snap = 3 # A respawn or a new view, not a step: meter the light at once.
+	_eye = camera.global_position
+	var open := openness(_eye)
+	var closed := 1.0 - minf(1.0, open * 2.0)
+	var blend := 1.0 if _film.snap > 0 else minf(1.0, dt * 2.0)
+	_indoors = lerpf(_indoors, closed, blend)
+	_film.fog.z = lerpf(_film.fog.z, lerpf(30.0, 14.0, smoothstep(0.12, 0.45, open)), blend)
+	# The two phase functions and strengths of the shafts in src/render/post.js, fitted to Godot's fog.
+	_env.volumetric_fog_anisotropy = lerpf(0.64, 0.28, _indoors)
+	_sun.light_volumetric_fog_energy = lerpf(0.33, 2.2, _indoors)
+
+## Give imported surfaces the light of their place. Unlit, glowing and see-through ones stay as they are.
+static func dress(root: Node) -> void:
+	if RenderingServer.get_current_rendering_method() != "forward_plus":
+		return
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		if node.material_override is BaseMaterial3D:
+			node.material_override = _daylit(node.material_override)
+		if node.mesh and not node.material_override:
+			for i in node.mesh.get_surface_count():
+				var own: Material = node.get_active_material(i)
+				if own is BaseMaterial3D and _daylit(own) != own:
+					node.set_surface_override_material(i, _daylit(own))
+	for node in root.find_children("*", "MultiMeshInstance3D", true, false):
+		var mesh: Mesh = node.multimesh.mesh
+		if not node.material_override and mesh and mesh.get_surface_count() == 1 and mesh.surface_get_material(0) is BaseMaterial3D:
+			var own := _daylit(mesh.surface_get_material(0))
+			if own is ShaderMaterial:
+				node.material_override = own
+
+static func _daylit(source: BaseMaterial3D) -> Material:
+	if source.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or source.emission_enabled:
+		return source
+	var glass := source.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA
+	if source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and not glass:
+		return source
+	if _dressed.has(source):
+		return _dressed[source]
+	var key := "shader %s %d" % [glass, source.cull_mode]
+	if not _dressed.has(key):
+		var shader: Shader = preload("res://world/object.gdshader").duplicate()
+		var code := shader.code.replace("cull_back", ["cull_back", "cull_front", "cull_disabled"][source.cull_mode])
+		shader.code = code.replace("shader_type spatial;", "shader_type spatial;\n#define GLASS") if glass else code
+		_dressed[key] = shader
+	var mat := ShaderMaterial.new()
+	mat.shader = _dressed[key]
+	mat.set_shader_parameter("tint", source.albedo_color)
+	mat.set_shader_parameter("opacity", source.albedo_color.a)
+	mat.set_shader_parameter("coating", Vector2(source.roughness, source.metallic))
+	mat.set_shader_parameter("vertex_paint", (2 if source.vertex_color_is_srgb else 1) if source.vertex_color_use_as_albedo else 0)
+	for row in [["paint", source.albedo_texture], ["rough_map", source.roughness_texture], ["metal_map", source.metallic_texture],
+			["normals", source.normal_texture if source.normal_enabled else null], ["ao_map", source.ao_texture if source.ao_enabled else null]]:
+		if row[1]:
+			mat.set_shader_parameter(row[0], row[1])
+	_dressed[source] = mat
+	return mat

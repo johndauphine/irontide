@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, fog_disabled;
+#include "res://world/daylight.gdshaderinc"
 
 // Keep the web game's 54-degree viewmodel lens in the main pass. Reversed-Z
 // compression places the weapon in front of nearby walls without a second viewport.
@@ -22,6 +23,8 @@ void vertex() {
 	clip.xy *= lens / abs(PROJECTION_MATRIX[1][1]);
 	clip.z = mix(clip.w, clip.z, 0.05);
 	POSITION = clip;
+	// The puddle mirror has no layer 20. Leave the first-person model out of it.
+	if ((CAMERA_VISIBLE_LAYERS & (1u << 19u)) == 0u) POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 }
 
 // Project the receiver and handguard along the Saltworks sun. The view
@@ -48,9 +51,9 @@ void fragment() {
 			vec3(0.017,barrel.y,-0.064)));
 		light = 1.0 - shade * (OUTPUT_IS_SRGB ? 0.52 : 0.71);
 		float value = dot(color,vec3(0.299,0.587,0.114));
-		color = mix(color,vec3(value),0.32) * (OUTPUT_IS_SRGB ? vec3(1.67,1.66,1.78) : vec3(2.27,2.20,2.30) * mix(vec3(0.82,1.03,1.48), vec3(1.),1.-shade));
+		color = mix(color,vec3(value),OUTPUT_IS_SRGB ? 0.32 : 0.0) * (OUTPUT_IS_SRGB ? vec3(1.67,1.66,1.78) : vec3(1.0));
 	} else {
-		color *= OUTPUT_IS_SRGB ? vec3(1.20,1.01,0.87) : vec3(1.04,0.95,0.88);
+		if (OUTPUT_IS_SRGB) color *= vec3(1.20,1.01,0.87);
 	}
 	if (canister) {
 		color = COLOR.rgb;
@@ -75,5 +78,15 @@ void fragment() {
 	vec3 warm = vec3(1.0,0.83,0.70);
 	vec3 fill = OUTPUT_IS_SRGB ? color * 0.42 + vec3(0.022,0.007,0.001) + edge * 0.021
 		: color * 0.26 + vec3(0.019,0.016,0.014) + edge * 0.003;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	// GunModel.js: dark finishes keep their colour under a bright sky, so they take 85% of its light.
+	if (grain_repeat > 0.0) METALLIC = packed.b;
+	SPECULAR = 0.5;
+	mat3 turn = mat3(INV_VIEW_MATRIX);
+	vec3 bent = canister ? vec3(0.0, 0.0, 1.0) : vec3(NORMAL_MAP.xy * 2.0 - 1.0, 1.0);
+	vec3 up = turn * normalize(TANGENT * bent.x + BINORMAL * bent.y + NORMAL * sqrt(max(0.05, 1.0 - dot(bent.xy, bent.xy))));
+	daylight(CAMERA_POSITION_WORLD, up, up, turn * VIEW, ROUGHNESS, AO, 0.85, vec4(0.0), IRRADIANCE, RADIANCE);
+#else
 	EMISSION = (cloth ? color * 0.23 * light : fill * warm) * packed.r;
+#endif
 }

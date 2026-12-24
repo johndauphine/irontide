@@ -6,7 +6,8 @@
 
 After building from source (see [Rebuild](#rebuild)), double-click **Play.cmd** or **build\Irontide.exe**, choose Afternoon or Dusk, then **Deploy**. Keep the executable, matching `Irontide.pck` and `credits` together. The game remembers settings and best scores in Godot's per-user storage.
 
-- **High** uses Forward+ at full resolution, 4× MSAA, filtered sun shadows, ambient occlusion, indirect light, screen-space reflections and bloom. It is the first-run choice on dedicated GPUs and RTX devices. Press **F3** to check the renderer and FPS.
+- **Ultra** (Forward+ only) uses the largest shadow maps, reflections of everything in puddles, close-up relief in brick and concrete, and the densest effects. Automatic picks it on dedicated GPUs and RTX devices. **High** uses full resolution, filtered sun shadows, ambient occlusion, screen-space reflections and bloom. Both use 4× MSAA, or 2× above 1600 lines. Press **F3** to check the renderer and FPS.
+- On High and Ultra the 3D picture drops to as little as 60% of the window's resolution when needed to hold 60 frames a second, and is then sharpened. Menus and text always keep every pixel. `world/pace.gd` does this.
 - **Medium** uses 85% resolution, 2× MSAA, nearer shadows and fewer effects. **Low** uses 67% resolution, smaller texture mips and fewer particles. It disables shadow maps and the extra screen effects.
 - Run `build\Irontide.exe --rendering-method forward_plus --rendering-driver vulkan -- --quality-plus` to start in the highest preset even when a different preset is saved. Opening the game leaves saved preferences intact.
 - **Play-Compatibility.cmd** starts the same build with OpenGL 3.3 and S3TC instead of the default Vulkan path. Try this with Low on a lower-power GPU.
@@ -74,7 +75,7 @@ The build checks also run a combat regression. To repeat it in the exported game
 
 `Irontide.exe --resolution 1600x900 --fixed-fps 60 -- --look` photographs every menu page, the display in a fight and nine places into `desktop/captures/look`. Add `pages`, `play` or `places` for one set.
 
-`./desktop/Play.cmd --capture` records afternoon and dusk stills. Run `./desktop/build/Irontide.exe --resolution 1440x810 --disable-vsync --log-file desktop/captures/benchmark.log -- --benchmark` for short uncapped runs. Each pass warms up for 80 frames and times 360. Three passes use a fixed five-soldier scene, followed by Medium and High with active AI. The camera stays at the yard spawn.
+`./desktop/Play.cmd --capture` records afternoon and dusk stills. Run `./desktop/build/Irontide.exe --resolution 1440x810 --disable-vsync --log-file desktop/captures/benchmark.log -- --benchmark` for short uncapped runs. Each pass warms up for 80 frames and times 360. Benchmarks keep the resolution fixed. Add `--adapt` to let it follow the load as in play. Three passes use a fixed five-soldier scene, followed by Medium and High with active AI. The camera stays at the yard spawn.
 
 ## Differences to expect
 
