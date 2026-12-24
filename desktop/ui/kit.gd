@@ -24,6 +24,10 @@ const SHADOWS := {
 	"strong": [[0.9, 0.06], [0.5, 0.12], [0.2, 0.5]],
 	"soft": [[0.7, 0.05], [0.36, 0.08]],
 }
+## The fonts of the page have no arrows, so the browser borrows them from Times New
+## Roman. These are its directions and widths, and the space between two, in font sizes.
+const ARROWS := {"↑": [Vector2.UP, 0.5], "↓": [Vector2.DOWN, 0.5], "←": [Vector2.LEFT, 1.0], "→": [Vector2.RIGHT, 1.0]}
+const ARROW_SPACE := 0.2
 const LEFT := 0.0
 const MIDDLE := 0.5
 const RIGHT := 1.0
@@ -34,6 +38,8 @@ var size := Vector2(1600, 900)
 ## Canvas units per rem, and screen pixels per canvas unit.
 var rem := 13.33
 var density := 1.0
+## Screen pixels per pixel of the style sheet: 2.5 on a screen that Windows scales to 250%.
+var scale := 1.0
 ## Applies to everything drawn, for pages and marks that fade as one.
 var alpha := 1.0
 var base := Transform2D.IDENTITY
@@ -51,7 +57,6 @@ func _init() -> void:
 	for id in FACES:
 		var face := FontVariation.new()
 		face.base_font = load(DATA + "fonts/" + FACES[id] + ".woff2")
-		face.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
 		face.fallbacks = [fallback] as Array[Font]
 		fonts[id] = face
 	for pair in source.guns:
@@ -69,8 +74,9 @@ func _make_grain() -> void:
 	grain = ImageTexture.create_from_image(Image.create_from_data(128, 128, false, Image.FORMAT_RGBA8, pixels))
 
 ## Follow the window as UiSystem.#resize does, with the same smallest size in real pixels.
-func resize(canvas: Vector2, pixels: float, hud_scale: float) -> void:
-	var smallest := 11.8 * maxf(1.0, DisplayServer.screen_get_scale()) / maxf(0.01, pixels)
+func resize(canvas: Vector2, pixels: float, hud_scale: float, screen: float) -> void:
+	scale = maxf(1.0, screen)
+	var smallest := 11.8 * scale / maxf(0.01, pixels)
 	var next := maxf(smallest, 16.0 * minf(canvas.y / 1080.0, canvas.x / 1600.0)) * hud_scale
 	if not is_equal_approx(next * pixels, rem * density):
 		_icons.clear()
@@ -117,10 +123,19 @@ func rect(on: CanvasItem, box: Rect2, colour: Color) -> void:
 	on.draw_set_transform_matrix(base)
 	on.draw_rect(box, _fade(colour))
 
-## A line of at least one screen pixel, as `1px` is in the browser.
-func hair(on: CanvasItem, from: Vector2, length: float, colour: Color, thickness := 1.0) -> void:
+## The thickness of a border of so many style sheet pixels. Like the browser, it
+## grows with the screen scale and rounds down to whole screen pixels.
+func stroke(pixels := 1.0) -> float:
+	return maxf(1.0, floorf(pixels * scale)) / density
+
+## The height of the window in style sheet pixels, for the rules that depend on it.
+func window_height() -> float:
+	return size.y * density / scale
+
+## A line as thick as a `1px` border in the browser.
+func hair(on: CanvasItem, from: Vector2, length: float, colour: Color) -> void:
 	from = snap(from)
-	rect(on, Rect2(from, Vector2(length, maxf(1.0, thickness) / density)), colour)
+	rect(on, Rect2(from, Vector2(length, stroke())), colour)
 
 func texture(on: CanvasItem, picture: Texture2D, box: Rect2, colour := Color.WHITE, tile := false) -> void:
 	on.draw_set_transform_matrix(base)
@@ -236,7 +251,7 @@ func key(on: CanvasItem, at: Vector2, name: String, height := 1.75, rems := 1.05
 	var arrows := name.replace(" ", "")
 	var only_arrows := not arrows.is_empty() and arrows.lstrip("←→↑↓").is_empty()
 	if only_arrows:
-		cap = maxf(height, (arrows.length() * 1.05 - 0.2) * rems + padding * 2.0) * rem
+		cap = maxf(height, _arrows_width(arrows) * rems + padding * 2.0) * rem
 	var box := Rect2(at, Vector2(cap, height * rem))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color.TRANSPARENT if outlined else _fade(PAPER)
@@ -251,20 +266,30 @@ func key(on: CanvasItem, at: Vector2, name: String, height := 1.75, rems := 1.05
 	var kept := shadow
 	shadow = ""
 	if only_arrows:
-		for i in arrows.length():
-			_arrow(on, at + Vector2(cap * 0.5 + (i - (arrows.length() - 1) * 0.5) * rems * 1.05 * rem, height * 0.5 * rem), arrows[i], rems * 0.3 * rem, ink)
+		var x := cap * 0.5 - _arrows_width(arrows) * 0.5 * rems * rem
+		for arrow in arrows:
+			var wide: float = ARROWS[arrow][1] * rems * rem
+			_arrow(on, at + Vector2(x + wide * 0.5, (height * 0.5 + 0.155 * rems) * rem), ARROWS[arrow][0], rems * rem, ink)
+			x += wide + ARROW_SPACE * rems * rem
 	else:
 		text(on, at + Vector2(cap * 0.5, (height - rems) * 0.5 * rem), name, rems, "c600", ink, MIDDLE)
 	shadow = kept
 	return cap
 
-func _arrow(on: CanvasItem, at: Vector2, which: String, reach: float, colour: Color) -> void:
-	var d: Vector2 = {"↑": Vector2.UP, "↓": Vector2.DOWN, "←": Vector2.LEFT, "→": Vector2.RIGHT}[which]
+func _arrows_width(arrows: String) -> float:
+	var total := (arrows.length() - 1) * ARROW_SPACE
+	for arrow in arrows:
+		total += ARROWS[arrow][1]
+	return total
+
+## A thin arrow with an open head, `em` high or wide.
+func _arrow(on: CanvasItem, at: Vector2, d: Vector2, em: float, colour: Color) -> void:
 	var side := d.orthogonal()
-	var line := maxf(1.0, 0.09 * rem * density) / density
+	var line := maxf(1.0 / density, 0.075 * em)
+	var tip := at + d * em * 0.43
 	on.draw_set_transform_matrix(base)
-	on.draw_line(at - d * reach, at + d * reach, _fade(colour), line, true)
-	on.draw_colored_polygon(PackedVector2Array([at + d * reach * 1.15, at + d * reach * 0.25 + side * reach * 0.55, at + d * reach * 0.25 - side * reach * 0.55]), _fade(colour))
+	on.draw_line(at - d * em * 0.43, tip, _fade(colour), line, true)
+	on.draw_polyline(PackedVector2Array([tip + (side * 0.17 - d * 0.24) * em, tip + (side * 0.06 - d * 0.09) * em, tip, tip - (side * 0.06 + d * 0.09) * em, tip - (side * 0.17 + d * 0.24) * em]), _fade(colour), line, true)
 
 ## CSS gradients. `stops` is [[offset, colour], ...].
 static func gradient(stops: Array, radial := false, from := Vector2.ZERO, to := Vector2.RIGHT, pixels := Vector2i(256, 8)) -> GradientTexture2D:

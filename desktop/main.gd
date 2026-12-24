@@ -157,9 +157,12 @@ func _fit_window() -> void:
 	if window.mode != Window.MODE_WINDOWED or window.size != usual or grow <= 1.0:
 		return
 	var room := DisplayServer.screen_get_usable_rect(window.current_screen)
-	var tall := minf(usual.y*grow,0.93*room.size.y)
+	# The title bar and borders lie outside the window's own size and position.
+	var frame := window.get_size_with_decorations()-window.size
+	var inset := window.position-window.get_position_with_decorations()
+	var tall := minf(minf(usual.y*grow,0.93*room.size.y),room.size.y-frame.y)
 	window.size = Vector2i(roundi(minf(tall*usual.x/usual.y,0.9*room.size.x)),roundi(tall))
-	window.position = room.position+(room.size-window.size)/2
+	window.position = room.position+(room.size-window.size-frame)/2+inset
 
 func _first_frame() -> void:
 	print("Ready to play at ",Time.get_ticks_msec()," ms, preset ",hud.options.shown("quality"),

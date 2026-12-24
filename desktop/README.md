@@ -4,7 +4,7 @@
 
 ## Play
 
-After building from source (see [Rebuild](#rebuild)), double-click **Play.cmd** or **build\Irontide.exe**, choose Afternoon or Dusk, then **Deploy**. Keep the executable, matching `Irontide.pck` and `credits` together. The game remembers settings and best scores in Godot's per-user storage.
+After building from source (see [Rebuild](#rebuild)), double-click **Play.cmd** or **build\Irontide.exe**, choose Afternoon or Dusk, then **Deploy**. `Irontide.exe` holds the whole game. Pass `credits` along with every copy, because it holds the licences. The game remembers settings and best scores in Godot's per-user storage.
 
 - **Ultra** (Forward+ only) uses the largest shadow maps, reflections of everything in puddles, close-up relief in brick and concrete, and the densest effects. Automatic picks it on dedicated GPUs and RTX devices. **High** uses full resolution, filtered sun shadows, ambient occlusion, screen-space reflections and bloom. Both use 4× MSAA, or 2× above 1600 lines. Press **F3** to check the renderer and FPS.
 - On High and Ultra the 3D picture drops to as little as 60% of the window's resolution when needed to hold 60 frames a second, and is then sharpened. Menus and text always keep every pixel. `world/pace.gd` does this.
@@ -40,7 +40,7 @@ Hints follow the last device used. Unplugging the active controller pauses play.
 
 ## Rebuild
 
-Run `./desktop/Build.ps1 -Check` from the repository root in PowerShell 7 after the initial setup below. Use `-Stage` to export to `desktop/build-next` while a game from `build` is running. Use `-SkipBake` for Godot-only edits. No web build or system installation is needed to play.
+Run `./desktop/Build.ps1 -Check` from the repository root in PowerShell 7 after the initial setup below. Use `-Stage` to export to `desktop/build-next` while a game from `build` is running. Use `-SkipBake` for Godot-only edits. Add `-Share` to make the downloads `desktop/share/Irontide-Windows-ARM64.zip` and `Irontide-Windows-x64.zip`, the second for Intel and AMD computers. It needs `templates/windows_release_x86_64.exe` too, given with `-TemplateX64` or placed in `desktop/.tools`. No web build or system installation is needed to play.
 
 For a fresh checkout, install Node 24 and the project's existing dependencies at the repository root. The desktop bake uses a private Playwright Core install and local Microsoft Edge to draw the web game's painted hardware and signs. Download the [official Godot 4.8 Windows ARM64 editor and matching templates](https://godotengine.org/download/archive/4.8-stable/), then extract the editor and `templates/windows_release_arm64.exe`.
 

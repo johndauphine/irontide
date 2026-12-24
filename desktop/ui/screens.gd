@@ -15,6 +15,8 @@ const LABELS := {
 	"credits": "Credits", "quit": "Quit game", "resume": "Resume", "retry": "Restart from checkpoint", "menu": "Main menu",
 	"restart": "Restart mission", "again": "Play again",
 }
+## Rows with another name on one page.
+const LABELS_ON := {"pause": {"menu": "Abandon mission"}, "death": {"retry": "Redeploy from checkpoint"}}
 const HINTS := {
 	"title": [["↑ ↓", "Choose"], ["Enter", "Select"]], "death": [["↑ ↓", "Choose"], ["Enter", "Select"]],
 	"settings": [["Q E", "Change tab"], ["← →", "Adjust"], ["Esc", "Back"]], "controls": [["Esc", "Back"]],
@@ -166,7 +168,7 @@ func _item(at: Vector2, key: String, page: String, options_: Dictionary = {}) ->
 		kit.rect(self, Rect2(box.position, Vector2(box.size.x * slide, box.size.y)), Kit.PAPER)
 	var tint := Kit.INK if focused else kit.paper(options_.get("tint", 0.84))
 	var middle := box.position.y + (tall - rems) * 0.5 * rem
-	kit.text(self, Vector2(box.position.x + (1.1 + 0.35 * slide) * rem, middle), LABELS[key] if key != "menu" or page != "pause" else "Abandon mission", rems, face, tint)
+	kit.text(self, Vector2(box.position.x + (1.1 + 0.35 * slide) * rem, middle), LABELS_ON.get(page, {}).get(key, LABELS[key]), rems, face, tint)
 	if options_.has("value"):
 		var right := box.end.x - 1.1 * rem
 		var chevron := Vector2(0.8, 0.8 * kit.aspect("chevron_left")) * rem
@@ -203,35 +205,48 @@ func _hints(page: String, box: Rect2) -> void:
 
 # ---------- pages ----------
 
-## Where the title block starts, and how much of its spacing is left. On a short
-## window with a large screen scale the letters keep their size, so the space
-## between them gives way before the last row reaches the key hints.
-func _title_place() -> Array:
+## The sizes of the title block in rem. A window lower than 630 pixels gets smaller
+## ones, by the `max-height` rule of the style sheet.
+func _title_sizes() -> Dictionary:
+	if kit.window_height() > 630.0:
+		return {"name": 11.5, "place": 1.4, "above_place": 1.4, "above_menu": 3.4, "deploy": 4.3, "deploy_size": 2.5, "row": 3.35, "row_size": 1.75, "least": ROW_LEAST}
+	var em := minf(1.0, 0.0185 * size.y / kit.rem)
+	return {"name": 10.0 * em, "place": 1.4 * em, "above_place": 1.4 * em, "above_menu": 2.0 * em, "deploy": 4.255 * em, "deploy_size": 2.3 * em, "row": 3.182 * em, "row_size": 1.72 * em, "least": minf(ROW_LEAST, 2.6 * em)}
+
+## Where the title block starts, and how much of its spacing is left. The desktop
+## has one row more than the browser. When that row would reach the key hints, the
+## space between the letters gives way and the letters keep their size.
+func _title_place(sizes: Dictionary) -> Array:
 	var rem := kit.rem
 	var box := frame()
 	var rows: int = ui.rows_of("title").size()
 	# Letters that must stay, and spacing that may shrink, both in rem.
-	var fixed: float = 11.5 * 0.82 + 1.4 * 1.4 * 2.0 + 3.0 + ROW_LEAST * (rows - 1)
-	var spare: float = 1.4 + 3.4 + 1.3 + (3.35 - ROW_LEAST) * (rows - 1)
+	var fixed: float = sizes.name * 0.82 + sizes.place * 1.4 * _place_lines(sizes).size() + sizes.deploy * 0.7 + sizes.least * (rows - 1)
+	var spare: float = sizes.above_place + sizes.above_menu + sizes.deploy * 0.3 + (sizes.row - sizes.least) * (rows - 1)
 	var room := box.size.y / rem
+	# The block is centred, so it needs the room of the hints above it too.
 	if fixed + spare <= room - 2.0 * HINT_ROOM:
 		return [Vector2(box.position.x, box.position.y + (room - fixed - spare) * 0.5 * rem), 1.0]
 	var loose := clampf((room - HINT_ROOM - fixed) / spare, 0.0, 1.0)
 	return [Vector2(box.position.x, box.position.y + maxf(0.0, room - HINT_ROOM - fixed - spare * loose) * 0.5 * rem), loose]
 
+func _place_lines(sizes: Dictionary) -> PackedStringArray:
+	return _wrapped("Take the Saltworks depot, hold it against the Sable Group, and get out by sea.", sizes.place, "s500", 30.0 * kit.rem)
+
 func _title(box: Rect2) -> void:
 	var rem := kit.rem
-	var place := _title_place()
+	var sizes := _title_sizes()
+	var place := _title_place(sizes)
 	var at: Vector2 = place[0]
 	var loose: float = place[1]
-	var y := at.y + 11.5 * 0.82 * rem + 1.4 * loose * rem
-	y += kit.paragraph(self, Vector2(at.x, y), _wrapped("Take the Saltworks depot, hold it against the Sable Group, and get out by sea.", 1.4, "s500", 30.0 * rem), 1.4, "s500", kit.paper(0.86), Kit.LEFT, 1.4)
-	y += 3.4 * loose * rem
+	var y: float = at.y + (sizes.name * 0.82 + sizes.above_place * loose) * rem
+	y += kit.paragraph(self, Vector2(at.x, y), _place_lines(sizes), sizes.place, "s500", kit.paper(0.86), Kit.LEFT, 1.4)
+	y += sizes.above_menu * loose * rem
 	var row := Vector2(at.x - 1.1 * rem, y)
 	for key in ui.rows_of("title"):
-		var extra := {"height": lerpf(ROW_LEAST, 3.35, loose)}
+		var extra := {"height": lerpf(sizes.least, sizes.row, loose), "size": sizes.row_size}
 		match key:
-			"deploy": extra = {"height": lerpf(3.0, 4.3, loose), "size": 2.5, "face": "c700", "tint": 1.0}
+			"deploy": extra = {"height": sizes.deploy * lerpf(0.7, 1.0, loose), "size": sizes.deploy_size, "face": "c700", "tint": 1.0}
 			"difficulty": extra.value = _difficulty()
 			"light": extra.value = "Dusk" if game.dusk else "Afternoon"
 		row.y += _item(row, key, "title", extra).size.y
@@ -253,9 +268,10 @@ func _difficulty() -> String:
 ## The name is cut at the waterline. Its lower part sits slightly shifted, as if
 ## seen through water. Each half is a control that clips the same letters.
 func _place_waterline() -> void:
-	var em := 11.5 * kit.rem
-	var at: Vector2 = _title_place()[0]
-	var letters := kit.width("IRONTIDE", 11.5, "c700") + 0.012 * em * 7.0
+	var sizes := _title_sizes()
+	var em: float = sizes.name * kit.rem
+	var at: Vector2 = _title_place(sizes)[0]
+	var letters := kit.width("IRONTIDE", sizes.name, "c700") + 0.012 * em * 7.0
 	for part in 2:
 		var half := _halves[part]
 		var shift := at + Vector2(0.055, 0.035) * em * part
@@ -270,12 +286,13 @@ func _draw_half(part: int) -> void:
 	kit.alpha = shown.get("title", 0.0)
 	kit.base = Transform2D.IDENTITY
 	var x := 0.0
+	var rems: float = _title_sizes().name
 	var at: Vector2 = _halves[part].get_meta("at")
 	var tint := kit.paper(0.62 if part else 1.0)
 	# Letter spacing of .012em, so each letter is placed by itself.
 	for letter in "IRONTIDE":
-		kit.text(_halves[part], at + Vector2(x, 0), letter, 11.5, "c700", tint, Kit.LEFT, 0.82)
-		x += kit.width(letter, 11.5, "c700") + 0.012 * 11.5 * kit.rem
+		kit.text(_halves[part], at + Vector2(x, 0), letter, rems, "c700", tint, Kit.LEFT, 0.82)
+		x += kit.width(letter, rems, "c700") + 0.012 * rems * kit.rem
 	kit.alpha = 1.0
 
 func _settings(box: Rect2) -> void:
@@ -290,7 +307,7 @@ func _settings(box: Rect2) -> void:
 		kit.text(self, Vector2(x + rem, y + 0.6 * rem), name, 1.5, "c600", kit.paper(1.0 if on else 0.7))
 		var state: Array = _focus.get_or_add("tab:" + name, [0.0, 0.0])
 		state[1] = 1.0 if on else 0.0
-		kit.rect(self, Rect2(x + rem, y + 2.7 * rem - 3.0 / kit.density, (wide - 2.0 * rem) * _eased(state), 3.0 / kit.density), Kit.SIGNAL)
+		kit.rect(self, Rect2(x + rem, y + 2.7 * rem - kit.stroke(3.0), (wide - 2.0 * rem) * _eased(state), kit.stroke(3.0)), Kit.SIGNAL)
 		if _live("settings"):
 			tab_boxes.append(Rect2(x, y, wide, 2.7 * rem))
 		x += wide + 0.4 * rem
@@ -313,7 +330,7 @@ func _setting(box: Rect2, key: String) -> void:
 	if _live("settings"):
 		boxes.append(box)
 	kit.rect(self, box, Kit.PAPER if focused else Color(Kit.INK, 0.25))
-	kit.hair(self, Vector2(box.position.x, box.end.y - 1.0 / kit.density), box.size.x, kit.paper(0.13))
+	kit.hair(self, Vector2(box.position.x, box.end.y - kit.stroke()), box.size.x, kit.paper(0.13))
 	var tint := Kit.INK if focused else Kit.PAPER
 	var middle := box.position.y + (3.4 - 1.35) * 0.5 * rem
 	kit.text(self, Vector2(box.position.x + 1.1 * rem, middle), options.rows[key].label, 1.35, "s500", tint)
@@ -384,7 +401,7 @@ func _pause(box: Rect2) -> void:
 		kit.text(self, at + Vector2(2.3, 0.62) * rem, step.title, 1.22, "s500", tint, Kit.LEFT, 1.3)
 		if step.time > 0:
 			kit.text(self, at + Vector2(28.0, 0.62) * rem, Kit.clock(step.time), 1.22, "s500", tint, Kit.RIGHT, 1.3)
-		at.y += (1.24 + 1.22 * 1.3) * rem + 1.0 / kit.density
+		at.y += (1.24 + 1.22 * 1.3) * rem + kit.stroke()
 	if game.pad.lost:
 		kit.icon(self, "now", Rect2(at + Vector2(0, 1.6) * rem, Vector2(1.2, 1.2) * rem))
 		kit.text(self, at + Vector2(2.3, 1.42) * rem, "Controller disconnected", 1.22, "s500", Kit.PAPER, Kit.LEFT, 1.3)
@@ -433,10 +450,11 @@ func _stats(at: Vector2, wide: float, title: String, rows: Array) -> void:
 	at.y += 2.4 * rem
 	for row in rows:
 		kit.hair(self, at, wide, kit.paper(0.18))
+		at.y += kit.stroke()
 		# Both texts stand on one baseline.
-		kit.text(self, at + Vector2(0, 1.02 * rem), row[0], 1.25, "s500", kit.paper(0.84), Kit.LEFT)
-		kit.text(self, at + Vector2(wide, 0.68 * rem), row[1], 1.7, "c600", Kit.PAPER, Kit.RIGHT)
-		at.y += (1.36 + 1.72) * rem
+		kit.text(self, at + Vector2(0, 1.075 * rem), row[0], 1.25, "s500", kit.paper(0.84), Kit.LEFT)
+		kit.text(self, at + Vector2(wide, 0.67 * rem), row[1], 1.7, "c600", Kit.PAPER, Kit.RIGHT)
+		at.y += (1.36 + 1.82) * rem
 
 # ---------- credits ----------
 

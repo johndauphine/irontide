@@ -12,6 +12,9 @@ func run(runner, only: String) -> void:
 	RenderingServer.render_loop_enabled = false
 	game.quality = 3 if "--ultra" in OS.get_cmdline_user_args() else 2
 	game.dusk = only == "dusk"
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--screen="):
+			game.hud.screen_scale = argument.trim_prefix("--screen=").to_float()
 	game.apply_settings()
 	if only in ["", "places", "dusk"]:
 		await places("dusk-" if game.dusk else "raw-")

@@ -325,7 +325,7 @@ func _draw_compass(safe: Rect2) -> void:
 			continue
 		var major := d % 15 == 0
 		var at := kit.snap(Vector2(x, top + 0.1 * rem))
-		kit.rect(self, Rect2(at, Vector2(1.0 / kit.density, (0.75 if major else 0.45) * rem)), kit.paper((0.95 if major else 0.55) * edge))
+		kit.rect(self, Rect2(at, Vector2(kit.stroke(), (0.75 if major else 0.45) * rem)), kit.paper((0.95 if major else 0.55) * edge))
 		if major:
 			var value := posmod(d, 360)
 			if CARDINALS.has(value):
@@ -363,7 +363,7 @@ func _draw_map_frame(safe: Rect2) -> void:
 	_map.position = box.position
 	_map.size = box.size
 	kit.rect(self, box, Color(Kit.INK, 0.66))
-	var line := 1.0 / kit.density
+	var line := kit.stroke()
 	for side in [Rect2(box.position - Vector2(line, line), Vector2(box.size.x + 2 * line, line)), Rect2(box.position.x - line, box.end.y, box.size.x + 2 * line, line),
 		Rect2(box.position.x - line, box.position.y, line, box.size.y), Rect2(box.end.x, box.position.y, line, box.size.y)]:
 		kit.rect(self, side, kit.paper(0.28))
@@ -430,7 +430,7 @@ func _draw_objective(safe: Rect2) -> void:
 		_bar(Rect2(x, at.y, 14.0 * rem, 0.3 * rem), mission.fraction)
 
 func _bar(box: Rect2, share: float) -> void:
-	kit.rect(self, box.grow(1.0 / kit.density), Color(0, 0, 0, 0.25))
+	kit.rect(self, box.grow(kit.stroke()), Color(0, 0, 0, 0.25))
 	kit.rect(self, box, Color(Kit.INK, 0.6))
 	kit.rect(self, Rect2(box.position, Vector2(box.size.x * clampf(share, 0.0, 1.0), box.size.y)), Kit.SIGNAL)
 
@@ -503,13 +503,13 @@ func _draw_vitals(safe: Rect2) -> void:
 	kit.text(self, Vector2(left, foot - 2.94 * rem), NAME, 1.22, "c600")
 	kit.text(self, Vector2(left + wide, foot - 3.24 * rem), str(ceili(maxf(0.0, player.health))), 1.9, "c600", Kit.PAPER, Kit.RIGHT, 0.8)
 	var bar := Rect2(left, foot - 1.12 * rem, wide, 0.5 * rem)
-	kit.rect(self, bar.grow(1.0 / kit.density), Color(0, 0, 0, 0.3))
+	kit.rect(self, bar.grow(kit.stroke()), Color(0, 0, 0, 0.3))
 	kit.rect(self, bar, Color(Kit.INK, 0.62))
 	kit.rect(self, Rect2(bar.position, Vector2(wide * _ghost, bar.size.y)), Kit.DANGER)
 	kit.rect(self, Rect2(bar.position, Vector2(wide * _fill, bar.size.y)), Kit.LOW if player.health < 0.4 * player.tuning.HEALTH.max else Kit.PAPER)
 	for i in 21:
-		var tick := kit.snap(Vector2(left + (wide - 1.0 / kit.density) * i / 20.0, foot - 0.4 * rem))
-		kit.rect(self, Rect2(tick, Vector2(1.0 / kit.density, (0.4 if i % 2 == 0 else 0.22) * rem)), kit.paper(0.6))
+		var tick := kit.snap(Vector2(left + (wide - kit.stroke()) * i / 20.0, foot - 0.4 * rem))
+		kit.rect(self, Rect2(tick, Vector2(kit.stroke(), (0.4 if i % 2 == 0 else 0.22) * rem)), kit.paper(0.6))
 
 func _draw_feed(safe: Rect2) -> void:
 	var rem := kit.rem
@@ -586,7 +586,7 @@ func _draw_crosshair() -> void:
 	var kept := kit.base
 	if blocked:
 		kit.base = kit.base * Transform2D(PI * 0.25, Vector2.ZERO)
-	var line := 1.0 / kit.density
+	var line := kit.stroke()
 	var thick := maxf(line, 0.125 * rem)
 	var reach := 0.62 * rem
 	var bars := [Rect2(-thick * 0.5, -_gap - reach * 0.5, thick, reach), Rect2(-thick * 0.5, _gap - reach * 0.5, thick, reach),
@@ -653,7 +653,7 @@ func _draw_banner() -> void:
 	var fade := _keys(t, [[0, 0], [0.02, 1], [0.9, 1], [1, 0]])
 	var top := 0.12 * size.y
 	var middle := size.x * 0.5
-	var tall := (3.5 * 1.22 + 0.15 + 0.5 + 1.4 * 1.4) * rem + 2.0 / kit.density
+	var tall := (3.5 * 1.22 + 0.15 + 0.5 + 1.4 * 1.4) * rem + kit.stroke(2.0)
 	kit.texture(self, _glow, Rect2(middle - 30.0 * rem, top - rem, 60.0 * rem, tall + 2.0 * rem), Color(Color8(5, 9, 13), 0.56 * fade))
 	var kept := kit.shadow
 	kit.shadow = "strong"
@@ -661,9 +661,9 @@ func _draw_banner() -> void:
 	kit.text(self, Vector2(middle, top + rise * 0.6 * rem), _banner.big, 3.5, "c700", kit.paper(fade * (1.0 - rise)), Kit.MIDDLE, 1.22)
 	var y := top + (3.5 * 1.22 + 0.15) * rem
 	var wide := 22.0 * rem * Kit.ease_out(t / (early * 1.6))
-	kit.rect(self, Rect2(middle - wide * 0.5, y, wide, 2.0 / kit.density), Color(Kit.DANGER if _banner.danger else Kit.SIGNAL, fade))
+	kit.rect(self, Rect2(middle - wide * 0.5, y, wide, kit.stroke(2.0)), Color(Kit.DANGER if _banner.danger else Kit.SIGNAL, fade))
 	if weapon.ads <= 0.2:
-		kit.text(self, Vector2(middle, y + 0.5 * rem + 2.0 / kit.density), _banner.small, 1.4, "s500", kit.paper(0.92 * fade * clampf((t - early) / early, 0.0, 1.0)), Kit.MIDDLE, 1.4)
+		kit.text(self, Vector2(middle, y + 0.5 * rem + kit.stroke(2.0)), _banner.small, 1.4, "s500", kit.paper(0.92 * fade * clampf((t - early) / early, 0.0, 1.0)), Kit.MIDDLE, 1.4)
 	kit.shadow = kept
 
 func _draw_radio() -> void:

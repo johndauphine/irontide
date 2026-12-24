@@ -59,9 +59,12 @@ func setup(root) -> void:
 	screens.setup(self)
 	_resize()
 
+## Set by look.gd to draw the pages as on a screen with this scale.
+var screen_scale := 0.0
+
 func _resize() -> void:
 	var pixels := get_viewport().get_screen_transform().get_scale().x if is_inside_tree() else 1.0
-	kit.resize(size if size.x > 0 else Vector2(1600, 900), pixels, game.hud_scale)
+	kit.resize(size if size.x > 0 else Vector2(1600, 900), pixels, game.hud_scale, screen_scale if screen_scale > 0.0 else DisplayServer.screen_get_scale())
 
 # ---------- what the game reports ----------
 
