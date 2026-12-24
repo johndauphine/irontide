@@ -440,6 +440,7 @@ func _shoot(target: Vector3, distance: float) -> void:
 			_trace.scale = Vector3(0.012, 0.012, streak)
 			_trace.show()
 	if damage > 0:
+		_player.set("threat", {"kind": kind, "at": global_position})
 		_player.hurt(damage * squad.difficulty.get("enemyDamage", 1.0), global_position)
 
 func hit(damage: float, point: Vector3, direction: Vector3, weapon: Dictionary = {}, zone := "") -> void:
@@ -471,6 +472,7 @@ func hit(damage: float, point: Vector3, direction: Vector3, weapon: Dictionary =
 		_peeking = false
 		_peek_timer = randf_range(0.7, 1.6)
 	if health > 0:
+		squad.struck.emit(headshot)
 		return
 	remove_from_group("hostile")
 	collision_layer = 0

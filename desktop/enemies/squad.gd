@@ -3,6 +3,8 @@ extends Node3D
 
 signal killed(kind: String, pos: Vector3, headshot: bool)
 signal fired(kind: String, pos: Vector3)
+## The player hurt a soldier who still stands.
+signal struck(headshot: bool)
 
 const Soldier := preload("res://enemies/soldier.gd")
 const Hitboxes := preload("res://enemies/hitboxes.gd")
@@ -19,6 +21,8 @@ var _camera: Camera3D
 var _can_route := true
 var _cover: Array[Dictionary] = []
 var _fallen: Array[Soldier] = []
+## What is hurting soldiers right now: "melee", "grenade", "barrel" or "charge". Empty for a bullet.
+var cause := ""
 
 func setup(target: CharacterBody3D, level: Dictionary, types: Dictionary) -> void:
 	clear()

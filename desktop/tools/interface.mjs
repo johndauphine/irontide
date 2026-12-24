@@ -6,6 +6,8 @@
  *   minimap.png  the floor plan that the browser paints from the level
  *   blood.png    the low-health vignette
  *   fonts, guns  the same files that the page loads
+ * The music goes to desktop/data/audio as one WAV per layer. Only the browser's decoder
+ * knows where an MP3 really starts, and the layers must loop together to the sample.
  * Nothing here is drawn by hand for the desktop. Change src/ui, then bake again.
  */
 import { createServer } from 'vite';
@@ -47,6 +49,45 @@ function iconSet(icons) {
   };
 }
 
+/** 16-bit WAV from interleaved samples. A loop is marked, so that Godot imports it as one. */
+function wav(samples, rate, channels, loop) {
+  const tail = loop ? 68 : 0;
+  const file = Buffer.alloc(44 + samples.length + tail);
+  file.write('RIFF', 0); file.writeUInt32LE(file.length - 8, 4); file.write('WAVEfmt ', 8);
+  file.writeUInt32LE(16, 16); file.writeUInt16LE(1, 20); file.writeUInt16LE(channels, 22); file.writeUInt32LE(rate, 24);
+  file.writeUInt32LE(rate * channels * 2, 28); file.writeUInt16LE(channels * 2, 32); file.writeUInt16LE(16, 34);
+  file.write('data', 36); file.writeUInt32LE(samples.length, 40); samples.copy(file, 44);
+  if (loop) {
+    const at = 44 + samples.length;
+    file.write('smpl', at); file.writeUInt32LE(60, at + 4); file.writeUInt32LE(1, at + 36);
+    file.writeUInt32LE(samples.length / (channels * 2) - 1, at + 56);
+  }
+  return file;
+}
+
+/** Runs in the page: cut every music clip out of the bank, as base64 of 16-bit samples. */
+async function cutMusic() {
+  const { SoundBank } = await import('/src/audio/SoundBank.js');
+  const context = new OfflineAudioContext(2, 1, 44100), folder = 'assets/audio/';
+  const index = await (await fetch(folder + 'bank.json')).json();
+  // Only the music bank: the index is narrowed before the bank reads it.
+  const assets = { json: async () => ({ music: index.music }), buffer: async (path) => (await fetch(path)).arrayBuffer() };
+  const bank = new SoundBank(assets, folder);
+  await bank.load(context);
+  return bank.groups.map((name) => {
+    const { buffer, start, length, loop } = bank.pick(name), channels = buffer.numberOfChannels;
+    const from = Math.round(start * buffer.sampleRate), count = Math.round(length * buffer.sampleRate);
+    const samples = new Int16Array(count * channels);
+    for (let c = 0; c < channels; c += 1) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < count; i += 1) samples[i * channels + c] = Math.max(-1, Math.min(1, data[from + i] ?? 0)) * 32767;
+    }
+    const bytes = new Uint8Array(samples.buffer); let text = '';
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return { name, channels, loop, rate: buffer.sampleRate, data: btoa(text) };
+  });
+}
+
 const server = await createServer({ root, logLevel: 'error', cacheDir: join(root, 'desktop/.tools/vite-ui'), server: { host: '127.0.0.1', port: 5196, open: false } });
 let browser;
 try {
@@ -78,7 +119,13 @@ try {
     mkdirSync(join(target, dir), { recursive: true });
     for (const file of readdirSync(from).filter((name) => /\.(woff2|webp)$/.test(name))) copyFileSync(join(from, file), join(target, dir, file));
   }
-  console.log('Interface:', Object.keys(output.icons).length, 'icons,', output.credits.reduce((n, s) => n + s.entries.length, 0), 'credits,', drawn.width, 'px map');
+  const music = await page.evaluate(cutMusic);
+  if (music.length < 11) throw Error(`The browser decoded ${music.length} music clips`);
+  mkdirSync(join(root, 'desktop/data/audio'), { recursive: true });
+  for (const { name, channels, loop, rate, data } of music) {
+    writeFileSync(join(root, 'desktop/data/audio', `${name}.wav`), wav(Buffer.from(data, 'base64'), rate, channels, loop));
+  }
+  console.log('Interface:', music.length, 'music clips,', Object.keys(output.icons).length, 'icons,', output.credits.reduce((n, s) => n + s.entries.length, 0), 'credits,', drawn.width, 'px map');
 } finally {
   await browser?.close();
   await server.close();

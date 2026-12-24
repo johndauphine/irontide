@@ -60,7 +60,7 @@ try {
         if (-not (Test-Path -LiteralPath '.tools\node_modules\playwright-core\index.mjs')) {
             throw 'Install playwright-core in desktop/.tools as described in desktop/README.md. It is used to bake the web artwork.'
         }
-        foreach ($step in @('game','world','surfaces','enemies','weapons','operator','textures','details','air')) {
+        foreach ($step in @('game','interface','world','surfaces','enemies','weapons','operator','textures','details','air')) {
             Invoke-IrontideCommand $Node @("tools/$step.mjs")
         }
     }

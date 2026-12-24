@@ -63,7 +63,7 @@ func _capture() -> void:
 	game.player.invulnerable = true
 	await _frames(113)
 	await _shot("Yard")
-	game.hud.radio_time = 0
+	game.hud.clear()
 	game.squad.spawn("rifleman",Vector3(-5.5,0,12.3))
 	game.squad.spawn("rusher",Vector3(-1,0,14.7))
 	game.squad.spawn("heavy",Vector3(-3,0,11.0))
@@ -76,7 +76,7 @@ func _capture() -> void:
 	game.dusk = true
 	game.apply_settings()
 	game.player.respawn(Vector3(-11,0,-19),-1.42)
-	game.hud.radio_time = 0
+	game.hud.clear()
 	await _frames(18)
 	await _shot("Market")
 	game._state("paused")
@@ -252,7 +252,7 @@ func _benchmark() -> void:
 	game.player.invulnerable = true
 	game.mission.process_mode = Node.PROCESS_MODE_DISABLED
 	game.mission.detail = "Wave 1 / 3"
-	game.hud.radio_time = 0
+	game.hud.clear()
 	for pos in [Vector3(-5,0,12),Vector3(0,0,12),Vector3(5,0,14),Vector3(10,0,13),Vector3(14,0,13)]:
 		game.squad.spawn("rifleman",pos)
 	await _frames(60)

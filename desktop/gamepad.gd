@@ -286,6 +286,16 @@ func _physics_process(dt: float) -> void:
 			_pressed[action] = true
 	_queued.clear()
 	_held.clear()
+	if game.player.get("held_still"):
+		# The briefing plays. Only Menu is heard, and a held button waits for a new press.
+		_blocked = _raw.duplicate()
+		var menu := _pressed.has("pause")
+		_pressed.clear()
+		move = Vector2.ZERO
+		look = Vector2.ZERO
+		if menu:
+			game._state("paused")
+		return
 	for action in _raw:
 		if not _blocked.has(action):
 			_held[action] = true

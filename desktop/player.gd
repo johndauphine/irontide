@@ -20,6 +20,8 @@ var shoulder
 var motion: Dictionary
 var tuning: Dictionary
 var health: float
+## Who or what hurt the player last: {kind, at}. Whoever calls hurt() sets it first.
+var threat := {}
 var regen := 0.0
 var jump_queue := 0.0
 var air_time := 0.0
@@ -48,6 +50,8 @@ var climb_to := Vector3.ZERO
 var climb_exit := Vector3.ZERO
 var _climb_vault := false
 var invulnerable := false
+## True during the briefing, when no key moves the operator.
+var held_still := false
 var sprinting := false
 var tactical := false
 var stance := "stand"
@@ -121,6 +125,7 @@ func respawn(at: Vector3, heading: float) -> void:
 	body.position.y = capsule.height * 0.5 - FOOT_CLEARANCE
 	velocity = Vector3.ZERO
 	health = tuning.HEALTH.max
+	threat = {}
 	sprint_time = motion.tacticalTime
 	regen = 0
 	slide_time = 0
@@ -201,6 +206,8 @@ func _look(delta: Vector2, slowdown := 1.0, follow := 0.0) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if health <= 0:
 		return
+	if held_still:
+		return
 	if testing:
 		if not pad or not pad.simulated_capture(event): return
 	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -214,6 +221,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		jump_queue = motion.jumpBuffer
 
 func down(code: Key) -> bool:
+	if held_still:
+		return false
 	return code in test_keys if testing else Input.is_physical_key_pressed(code)
 
 func _movement(dt: float) -> Vector2:

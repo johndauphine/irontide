@@ -6,6 +6,9 @@ render_mode unshaded, blend_disabled;
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
 uniform bool sharpen;
 uniform bool dusk;
+// Beats of a badly hurt player, from 0 to 1. Both fade by themselves in main.gd.
+uniform float damage = 0.0;
+uniform float grey = 0.0;
 
 vec3 tap(vec2 uv) {
     return textureLod(scene, uv, 0.0).rgb;
@@ -24,7 +27,7 @@ void fragment() {
         c = clamp((c + (n+s+e+w)*a) / (1.0+4.0*a), low, high);
     }
     float l = dot(c, vec3(0.2126,0.7152,0.0722));
-    c = mix(vec3(l), c, 1.055);
+    c = mix(vec3(l), c, 1.055*(1.0-0.85*grey));
     float dark = 1.0 - smoothstep(0.0,0.42,l);
     float light = smoothstep(0.35,0.95,l);
     c *= mix(vec3(1.0), vec3(0.975,0.99,1.015),dark);
@@ -33,5 +36,11 @@ void fragment() {
     c = c * 0.979 + vec3(0.009,0.011,0.013);
     vec2 d = at-0.5;
     float ring = smoothstep(0.16,0.95,dot(d,d)*2.0);
-    COLOR = vec4(c*(1.0-0.16*ring),1.0);
+    c *= 1.0-0.16*ring;
+    if (damage > 0.0) {
+        float edge = smoothstep(0.16,0.95,dot(d,d)*2.0*(1.0+0.4*damage));
+        float luma = dot(c, vec3(0.2126,0.7152,0.0722));
+        c = mix(c, vec3(luma*0.55+0.05,0.012,0.010), edge*clamp(damage,0.0,1.0)*0.8);
+    }
+    COLOR = vec4(c,1.0);
 }

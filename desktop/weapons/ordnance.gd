@@ -170,6 +170,11 @@ func _smoke(at: Vector3) -> void:
 			cloud.set_meta("radius", 0.0)
 			cloud.add_to_group("smoke_cloud")
 
+## Smoke that marks a place. Nobody's sight stops at it.
+func signal_smoke(at: Vector3, seconds: float) -> void:
+	for offset in [Vector3(0, 1.0, 0), Vector3(0.9, 0.7, 0.6), Vector3(-0.9, 0.8, -0.6)]:
+		_effect("billow", at + offset, 0.01, seconds + screen.linger)
+
 func impact(at: Vector3, normal: Vector3) -> void:
 	if effects.size() < 18:
 		_effect("puff", at + normal * 0.12, 0.75, 0.32)
@@ -196,6 +201,8 @@ func blast(at: Vector3, barrel: Dictionary = {}) -> void:
 	if props: props.explode(at, spec.radius, spec.impulse)
 	var actors := get_tree().get_nodes_in_group("hostile")
 	actors.append(arsenal.player)
+	if arsenal.squad: arsenal.squad.set("cause", "grenade" if barrel.is_empty() else "barrel")
+	arsenal.player.set("threat", {"kind": "player" if barrel.is_empty() else "barrel", "at": at})
 	for actor in actors:
 		if not is_instance_valid(actor) or actor.is_queued_for_deletion():
 			continue
@@ -227,3 +234,4 @@ func blast(at: Vector3, barrel: Dictionary = {}) -> void:
 		else:
 			actor.hit(grenade.damage * power, center, at.direction_to(center))
 			arsenal.hit_confirmed.emit()
+	if arsenal.squad: arsenal.squad.set("cause", "")

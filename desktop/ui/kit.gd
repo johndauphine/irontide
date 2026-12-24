@@ -236,7 +236,7 @@ func key(on: CanvasItem, at: Vector2, name: String, height := 1.75, rems := 1.05
 	var arrows := name.replace(" ", "")
 	var only_arrows := not arrows.is_empty() and arrows.lstrip("←→↑↓").is_empty()
 	if only_arrows:
-		cap = maxf(height, arrows.length() * rems * 0.72 + padding * 2.0) * rem
+		cap = maxf(height, (arrows.length() * 1.05 - 0.2) * rems + padding * 2.0) * rem
 	var box := Rect2(at, Vector2(cap, height * rem))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color.TRANSPARENT if outlined else _fade(PAPER)
@@ -252,7 +252,7 @@ func key(on: CanvasItem, at: Vector2, name: String, height := 1.75, rems := 1.05
 	shadow = ""
 	if only_arrows:
 		for i in arrows.length():
-			_arrow(on, at + Vector2(cap * 0.5 + (i - (arrows.length() - 1) * 0.5) * rems * 0.72 * rem, height * 0.5 * rem), arrows[i], rems * 0.27 * rem, ink)
+			_arrow(on, at + Vector2(cap * 0.5 + (i - (arrows.length() - 1) * 0.5) * rems * 1.05 * rem, height * 0.5 * rem), arrows[i], rems * 0.3 * rem, ink)
 	else:
 		text(on, at + Vector2(cap * 0.5, (height - rems) * 0.5 * rem), name, rems, "c600", ink, MIDDLE)
 	shadow = kept
