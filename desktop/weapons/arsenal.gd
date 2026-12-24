@@ -3,10 +3,24 @@ extends Node3D
 signal sound(cue: String, at: Vector3)
 signal hit_confirmed
 signal recoil(up: float, right: float)
+signal feedback(event: String, strength: float)
 
 const View := preload("res://weapons/view.gd")
 const Ordnance := preload("res://weapons/ordnance.gd")
 const TRIGGER_BUFFER := 0.18
+# WeaponSystem.#control processes simultaneous presses in this order.
+const PAD_ACTIONS := ["fire", "reload", "melee", "grenade", "smoke", "inspect", "firemode", "swap", "next"]
+const KEY_ACTIONS := {KEY_R:"reload", KEY_Q:"swap", KEY_B:"firemode", KEY_T:"inspect",
+	KEY_V:"melee", KEY_G:"grenade", KEY_H:"smoke"}
+var pad
+var _pad_ads := false
+var _pad_tick := -1
+var _pad_queued := false
+var _pad_burst := false
+var _pad_stop_loading := false
+var _needs_release := false
+var _holding_grenade := false
+var _melee_contact := false
 var player
 var squad
 var native_player := false
@@ -66,6 +80,9 @@ func setup(body: CharacterBody3D) -> void:
 	reset()
 
 func reset(ids: Array = [], selected: int = 0) -> void:
+	clear_pad_input()
+	_needs_release = false
+	_holding_grenade = false
 	inventory.clear()
 	drawn.clear()
 	var clock := view.motion.clock
@@ -142,6 +159,7 @@ func _equip(index: int, first := false) -> void:
 	bloom = 0
 	shot_index = 0
 	queued_fire = 0
+	_pad_queued = false
 	ads = 0
 	previous_ads = 0.0
 	zoom = 1
@@ -163,6 +181,7 @@ func _play(clip: String) -> void:
 	event_index = 0
 	reloading = clip.begins_with("reload") or clip.begins_with("shell")
 	burst = 0
+	_pad_burst = false
 	view.play(clip)
 
 func reload() -> void:
@@ -171,43 +190,89 @@ func reload() -> void:
 		return
 	was_empty = ammo == 0
 	stop_loading = false
+	_pad_stop_loading = false
 	_play("shellStart" if weapon_id == "shotgun" else ("reloadEmpty" if was_empty else "reload"))
 
+func clear_pad_input() -> void:
+	# A disconnect during sprint-out or a shotgun reload must not fire later.
+	if _pad_queued: queued_fire = 0.0
+	if _pad_burst: burst = 0
+	if _pad_stop_loading: stop_loading = false
+	_pad_queued = false
+	_pad_burst = false
+	_pad_stop_loading = false
+	_pad_ads = false
+	_pad_tick = Engine.get_physics_frames()
+
+func aiming() -> bool:
+	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if not pad: return mouse
+	if not pad.toggle_ads: return mouse or pad.down("ads")
+	# The player motor can run before the arsenal. Read this tick's requested
+	# toggle without consuming it or applying a press twice.
+	if _pad_tick != Engine.get_physics_frames() and pad.pressed("ads"):
+		return not _pad_ads
+	return _pad_ads
+
+func _trigger_held() -> bool:
+	return (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)) or (pad and pad.down("fire"))
+
+func _poll_pad() -> void:
+	_pad_tick = Engine.get_physics_frames()
+	if not pad.toggle_ads: _pad_ads = false
+	elif pad.pressed("ads"): _pad_ads = not _pad_ads
+	for command in PAD_ACTIONS:
+		if pad.pressed(command): _press(command, true)
+
 func _input(event: InputEvent) -> void:
-	if not player or debug_spec or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or not event.is_pressed() or event.is_echo():
+	if not player or debug_spec or not event.is_pressed() or event.is_echo():
+		return
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not (pad and pad.simulated_capture(event)):
 		return
 	if event is InputEventMouseButton:
 		match event.button_index:
-			MOUSE_BUTTON_LEFT:
-				queued_fire = TRIGGER_BUFFER + sprint_lock
-				cooldown = maxf(0.0, cooldown)
-				if reloading and weapon_id == "shotgun":
-					stop_loading = true
-				if action == "inspect":
-					_play("")
+			MOUSE_BUTTON_LEFT: _press("fire")
+			MOUSE_BUTTON_RIGHT:
+				if pad and pad.toggle_ads: _pad_ads = not _pad_ads
 			MOUSE_BUTTON_WHEEL_UP: select(posmod(slot - 1, slots.size()))
-			MOUSE_BUTTON_WHEEL_DOWN: select((slot + 1) % slots.size())
-	if event is InputEventKey:
-		match event.physical_keycode:
-			KEY_R: reload()
-			KEY_1, KEY_2, KEY_3: select(event.physical_keycode - KEY_1)
-			KEY_Q: select(previous if previous != slot else (slot+1)%slots.size())
-			KEY_B:
-				if action: return
-				var modes: Array = definition.modes
-				mode = modes[(modes.find(mode) + 1) % modes.size()]
-				burst = 0
-			KEY_T:
-				if action == "": _play("inspect")
-			KEY_V:
-				if action in ["", "inspect", "cycle"] or reloading: _play("melee")
-			KEY_G, KEY_H:
-				var use_smoke: bool = event.physical_keycode == KEY_H
-				if (smokes if use_smoke else frags) > 0 and (action in ["", "inspect"] or reloading):
-					smoke = use_smoke
-					view.smoke = smoke
-					fuse = 0
-					_play("grenade")
+			MOUSE_BUTTON_WHEEL_DOWN: _press("next")
+	elif event is InputEventKey:
+		if event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+			select(event.physical_keycode - KEY_1)
+		elif KEY_ACTIONS.has(event.physical_keycode):
+			_press(KEY_ACTIONS[event.physical_keycode])
+
+func _press(command: String, from_pad := false) -> void:
+	match command:
+		"fire":
+			queued_fire = TRIGGER_BUFFER + sprint_lock
+			_pad_queued = from_pad
+			cooldown = maxf(0.0, cooldown)
+			_needs_release = false
+			if reloading and weapon_id == "shotgun":
+				stop_loading = true
+				_pad_stop_loading = from_pad
+			if action == "inspect": _play("")
+		"reload": reload()
+		"swap": select(previous if previous != slot and previous < slots.size() else (slot+1)%slots.size())
+		"next": select((slot+1)%slots.size())
+		"firemode":
+			if action or definition.modes.size() < 2: return
+			var modes: Array = definition.modes
+			mode = modes[(modes.find(mode) + 1) % modes.size()]
+			burst = 0
+		"inspect":
+			if action == "": _play("inspect")
+		"melee":
+			if action in ["", "inspect", "cycle"] or reloading: _play("melee")
+		"grenade", "smoke":
+			var use_smoke := command == "smoke"
+			if (smokes if use_smoke else frags) > 0 and (action in ["", "inspect"] or reloading):
+				smoke = use_smoke
+				view.smoke = smoke
+				_holding_grenade = true
+				fuse = 0
+				_play("grenade")
 
 func _on_event(event: String) -> void:
 	var cue := ""
@@ -231,13 +296,14 @@ func _on_event(event: String) -> void:
 			_eject()
 		"strike":
 			sound.emit("melee", global_position)
-			var struck := false
+			_melee_contact = false
 			for offset in [Vector2.ZERO, Vector2(0.14,0), Vector2(-0.14,0), Vector2(0,-0.2), Vector2(0.26,-0.05), Vector2(-0.26,-0.05)]:
 				if _trace(Vector3(offset.x, offset.y, -1), true):
-					struck = true
-					view.motion.springs.kickMove.velocity.z += 1.6
 					break
-			if native_player: player.add_shake(0.16 if struck else 0.05, 0.16)
+			if _melee_contact:
+				view.motion.springs.kickMove.velocity.z += 1.6
+				feedback.emit("melee", 1.0)
+			if native_player: player.add_shake(0.16 if _melee_contact else 0.05, 0.16)
 		"pin":
 			fuse = data.smoke.fuse if smoke else data.grenade.fuse
 			sound.emit("grenade", global_position)
@@ -258,8 +324,10 @@ func _advance(dt: float) -> void:
 				_play("")
 				ordnance.blast(_aim().origin)
 				return
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_physical_key_pressed(KEY_H if smoke else KEY_G) and event_index < 2:
-			elapsed = minf(elapsed, clip.seconds * clip.hold)
+		if _holding_grenade and event_index < 2:
+			var key_held := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_physical_key_pressed(KEY_H if smoke else KEY_G)
+			_holding_grenade = key_held or (pad and pad.down("smoke" if smoke else "grenade"))
+			if _holding_grenade: elapsed = minf(elapsed, clip.seconds * clip.hold)
 	while event_index < clip.events.size() and elapsed >= clip.events[event_index][0] * clip.seconds:
 		_on_event(clip.events[event_index][1])
 		event_index += 1
@@ -276,6 +344,9 @@ func _advance(dt: float) -> void:
 			if reloading: view.motion.bolt_held = 0.0
 			if action.begins_with("shellEnd") and stop_loading:
 				queued_fire = TRIGGER_BUFFER
+				_pad_queued = _pad_stop_loading
+				stop_loading = false
+				_pad_stop_loading = false
 			_play("")
 
 func _aim() -> Transform3D:
@@ -294,7 +365,7 @@ func _state(weight: float) -> Dictionary:
 		state.tactical = state.sprint and player.tactical
 		state.phase = PI * player.visual_phase
 		state.headBob = player.head_bob
-	state.trigger = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not action
+	state.trigger = _trigger_held() and not action
 	return state
 
 ## Comparison hook matching WeaponSystem.debugPose. Empty spec releases the pose.
@@ -361,16 +432,17 @@ func _process(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	if not player or debug_spec: return
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	var held := captured and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var aim_button := captured and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if pad: _poll_pad()
+	var held := _trigger_held()
+	if not held: _needs_release = false
+	var aim_button := aiming()
 	var climbing: bool = native_player and player.climbing
 	var sprinting: bool = native_player and player.sprinting
 	if action != "": _advance(dt)
-	var aiming := aim_button and action in ["","cycle"] and not climbing
+	var wants_ads := aim_button and action in ["","cycle"] and not climbing
 	if action == "inspect" and aim_button: _play("")
 	previous_ads = ads
-	ads = move_toward(ads, 1.0 if aiming else 0.0, dt / (definition.timing.ads * (1.0 if aiming else 0.85)))
+	ads = move_toward(ads, 1.0 if wants_ads else 0.0, dt / (definition.timing.ads * (1.0 if wants_ads else 0.85)))
 	zoom = lerpf(1.0, definition.zoom, smoothstep(0, 1, ads))
 	scoped = definition.get("scoped", false) and ads > 0.9
 	if sprinting and queued_fire <= 0 and not held:
@@ -381,15 +453,22 @@ func _physics_process(dt: float) -> void:
 	since_shot += dt
 	if climbing:
 		burst = 0
-	elif action == "" and cooldown <= 0 and sprint_lock <= 0.000001 and (queued_fire > 0 or burst > 0 or (held and mode == "auto")):
+	elif action == "" and sprint_lock <= 0.000001 and (queued_fire > 0 or burst > 0 or (held and mode == "auto")):
 		if ammo <= 0:
 			burst = 0
-			reload()
-		else:
+			if not _needs_release:
+				_needs_release = true
+				feedback.emit("empty", 1.0)
+				reload()
+			queued_fire = 0.0
+		elif cooldown <= 0:
 			if cooldown <= -dt: cooldown = 0.0
+			if burst == 0: _pad_burst = mode == "burst" and _pad_queued
 			_fire()
-		queued_fire = 0.0
+			queued_fire = 0.0
 	queued_fire = maxf(0.0, queued_fire - dt)
+	if queued_fire == 0: _pad_queued = false
+	if burst == 0: _pad_burst = false
 	_recover(dt)
 
 func _recover(dt: float) -> void:
@@ -408,7 +487,7 @@ func _recover(dt: float) -> void:
 	spread = lerpf(hip, aimed, clampf(ads*1.15-0.15,0,1)) + bloom
 
 func explosion(at: Vector3) -> void:
-	ordnance.explosion(at)
+	ordnance.explosion(at, 7.0)
 	if ordnance.props: ordnance.props.explode(at, 7.0, 14.0)
 
 func _eject() -> void:
@@ -444,6 +523,7 @@ func _fire() -> void:
 	if mode in ["bolt", "pump"] and ammo > 0:
 		_play("cycle")
 	sound.emit(weapon_id, global_position)
+	feedback.emit("shot", definition.flash)
 	if ammo == 0:
 		burst = 0
 		if definition.get("locksOpen", false): view.motion.bolt_held = 0.88
@@ -466,6 +546,7 @@ func _trace(local_direction: Vector3, melee: bool) -> bool:
 		if not target.is_empty(): result = target
 	if result.is_empty():
 		return false
+	if melee: _melee_contact = true
 	if result.collider.has_method("strike_prop"):
 		var force: float = data.melee.impulse if melee else definition.damage * _falloff(eye.origin.distance_to(result.position)) * 0.045
 		result.collider.strike_prop(result.position, direction * force, not melee, melee or definition.get("pellets", 1) == 1)

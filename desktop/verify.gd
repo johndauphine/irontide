@@ -11,7 +11,10 @@ func run(root, args: PackedStringArray) -> void:
 	path = OS.get_executable_path().get_base_dir().path_join("../captures") if OS.has_feature("template") else ProjectSettings.globalize_path("res://captures")
 	DirAccess.make_dir_recursive_absolute(path)
 	AudioServer.set_bus_mute(0,true)
-	if "--combat" in args:
+	if "--gamepad" in args:
+		var test := preload("res://controller_test.gd").new()
+		await test.run(self,"--screens" in args)
+	elif "--combat" in args:
 		await _combat()
 	elif "--death" in args:
 		await _death()

@@ -10,6 +10,7 @@ var shoulder := preload("res://operator/shoulder.gd").new()
 var third := false
 var fall_time := 0.0
 var player := preload("res://player.gd").new()
+var pad := preload("res://gamepad.gd").new()
 var squad := preload("res://enemies/squad.gd").new()
 var arsenal := preload("res://weapons/arsenal.gd").new()
 var mission := preload("res://mission.gd").new()
@@ -34,8 +35,9 @@ func _ready() -> void:
 	enhanced = RenderingServer.get_current_rendering_method() == "forward_plus"
 	if enhanced and (RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU or "RTX" in RenderingServer.get_video_adapter_name()):
 		quality = 2
-	testing = "--combat" in args or "--death" in args or "--paired" in args or "--smoke" in args or "--capture" in args or "--benchmark" in args
+	testing = "--gamepad" in args or "--combat" in args or "--death" in args or "--paired" in args or "--smoke" in args or "--capture" in args or "--benchmark" in args
 	if not testing and preferences.load("user://settings.cfg") == OK:
+		pad.read_settings(preferences)
 		quality = clampi(preferences.get_value("display","quality",quality),0,2)
 		dusk = preferences.get_value("display","dusk",false)
 		difficulty = clampi(preferences.get_value("game","difficulty",1),0,2)
@@ -57,6 +59,8 @@ func _ready() -> void:
 	var kit: Node3D = load("res://data/equipment.glb").instantiate()
 	add_child(kit)
 	add_child(player)
+	player.pad = pad
+	arsenal.pad = pad
 	player.testing = testing
 	player.setup(data,level)
 	player.arsenal = arsenal
@@ -91,6 +95,11 @@ func _ready() -> void:
 	add_child(layer)
 	layer.add_child(hud)
 	hud.setup(self)
+	add_child(pad)
+	pad.setup(self)
+	arsenal.feedback.connect(pad.feedback)
+	player.impact.connect(func(amount, _from): pad.feedback("hurt",amount))
+	player.landed.connect(func(speed): pad.feedback("land",speed))
 	arsenal.sound.connect(audio.effect)
 	arsenal.recoil.connect(player.recoil)
 	arsenal.hit_confirmed.connect(hud.hit)
@@ -135,7 +144,10 @@ func apply_settings(save_preferences := true) -> void:
 	viewport.scaling_3d_scale = SCALES[quality]
 	viewport.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][quality]
 	AudioServer.set_bus_volume_db(0,linear_to_db(float(volume)/10.0))
+	if not pad.vibration:
+		pad.stop_vibration()
 	if save_preferences and not testing:
+		pad.write_settings(preferences)
 		preferences.set_value("display","quality",quality)
 		preferences.set_value("display","dusk",dusk)
 		preferences.set_value("display","fps",fps)
@@ -148,6 +160,9 @@ func apply_settings(save_preferences := true) -> void:
 		preferences.save("user://settings.cfg")
 
 func _state(next: String) -> void:
+	pad.block_held()
+	if next not in ["playing","falling","dead"]:
+		pad.stop_vibration()
 	state = next
 	get_tree().paused = state not in ["playing","falling"]
 	Engine.time_scale = 0.35 if state == "falling" else 1.0
@@ -194,6 +209,7 @@ func _blur() -> void:
 		_state("paused")
 
 func _died() -> void:
+	pad.feedback("died")
 	mission.deaths += 1
 	arsenal.view.hide()
 	fall_time = 0.0

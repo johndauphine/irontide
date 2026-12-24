@@ -174,8 +174,11 @@ func impact(at: Vector3, normal: Vector3) -> void:
 	if effects.size() < 18:
 		_effect("puff", at + normal * 0.12, 0.75, 0.32)
 
-func explosion(at: Vector3) -> void:
+func explosion(at: Vector3, radius := 6.0) -> void:
 	arsenal.sound.emit("blast", at)
+	var eye: Vector3 = arsenal.player.eye if "eye" in arsenal.player else arsenal.global_position
+	var near := 1.0 - eye.distance_to(at) / (radius * 4.5)
+	if near > 0.0: arsenal.feedback.emit("blast", near)
 	_effect("explosion", at + Vector3.UP * 2.5, 5.8, 1.4)
 	var light := OmniLight3D.new()
 	add_child(light)
@@ -188,8 +191,8 @@ func explosion(at: Vector3) -> void:
 	tween.tween_callback(light.queue_free)
 
 func blast(at: Vector3, barrel: Dictionary = {}) -> void:
-	explosion(at)
 	var spec := grenade if barrel.is_empty() else barrel
+	explosion(at, spec.radius)
 	if props: props.explode(at, spec.radius, spec.impulse)
 	var actors := get_tree().get_nodes_in_group("hostile")
 	actors.append(arsenal.player)

@@ -15,6 +15,27 @@ After building from source (see [Rebuild](#rebuild)), double-click **Play.cmd** 
 - Fire and aim with the mouse buttons. R reloads. Q or the wheel swaps weapons. 1–3 select slots. B changes fire mode and T inspects.
 - G throws a frag, H throws smoke, V strikes. Hold E or F at a crate or the relay. A stocked player can requisition a third gun after the yard.
 
+## Xbox controller
+
+Connect a controller recognized by Windows, then use the left stick or D-pad to move through menus. Press **A** to choose, **B** to go back, and **Menu** to pause or resume. **LB** and **RB** switch tabs in Settings and Controls. Holding a direction repeats after 0.4 seconds.
+
+| Control | Action |
+| --- | --- |
+| Left stick / right stick | Move at analog speed / look |
+| Click left stick (L3) | Sprint while moving forward. Double-click for tactical sprint |
+| A / B | Jump, mantle or leave a ladder / crouch or slide |
+| LT / RT | Aim down sights / fire |
+| X | Reload straight away, or tap to reload and hold to interact at a crate or relay |
+| Y / D-pad right | Swap to the last weapon / cycle all slots |
+| LB / RB | Throw smoke / throw a frag. Hold to prime, release to throw |
+| Click right stick (R3) | Melee |
+| D-pad up / left / down | Inspect / change fire mode / switch first and third person |
+| View | Hold for mission stats |
+
+In **Settings → Controller**, adjust stick sensitivity, the radial dead zone (12% by default), aiming sensitivity, vertical inversion, hold or toggle for aiming and crouch, aim assist and vibration. Aim assist slows the stick near a visible target and follows part of its lateral movement while you move or aim. Mouse aim receives no assist. Vibration uses the two grip motors when supported by the device and driver. Godot 4.8 has no separate trigger motor control.
+
+Hints follow the last device used. Unplugging the active controller pauses play. Reconnect and press **A** to resume, or continue with keyboard and mouse. Release any buttons held across the menu before using them again.
+
 ## Rebuild
 
 Run `./desktop/Build.ps1 -Check` from the repository root in PowerShell 7 after the initial setup below. Use `-Stage` to export to `desktop/build-next` while a game from `build` is running. Use `-SkipBake` for Godot-only edits. No web build or system installation is needed to play.
@@ -32,6 +53,8 @@ The optional `-Node` switch selects a portable Node executable. The build reads 
 ## Verify
 
 `-Check` compares the camera, hand and weapon transforms, soldier poses, hit capsules and directional falls against the JavaScript reference. It tests props and smoke, checks camera transitions, and runs the mission with accelerated travel between objectives. `./desktop/Play.cmd --check` repeats the mission test on the exported game. See `desktop/captures/Launch.log`.
+
+The same checks compare controller readings, vibration requests and aim assist against the web modules. Run `./desktop/build/Irontide.exe --fixed-fps 60 -- --gamepad` for a separate controller test in the exported game. It injects Godot input events, uses simulated connections and skips travel between mission objectives. It leaves preferences and physical motors alone. Add `--screens` after `--gamepad` to save controller UI examples under `desktop/captures`.
 
 To compare the running web and native games, use the repository root. Each diagnostic exits automatically. Start one at a time.
 
@@ -52,4 +75,4 @@ The build checks also run a combat regression. To repeat it in the exported game
 
 ## Differences to expect
 
-The web version retains gamepad support. AI decisions, incidental particles, the sound mix and surface shading can differ. Native falls blend into 280 trajectories sampled from the browser's Rapier simulation. Steep ground, obstructions and unsupported velocities use Godot joints, so the landing pose can differ. Props wake on hits and blasts. Ambient emission patterns repeat every 48 seconds. Screen-space lighting and reflections depend on what is visible to the camera. The desktop copy uses existing effects and ambience without music.
+AI decisions, incidental particles, the sound mix and surface shading can differ. Native falls blend into 280 trajectories sampled from the browser's Rapier simulation. Steep ground, obstructions and unsupported velocities use Godot joints, so the landing pose can differ. Props wake on hits and blasts. Ambient emission patterns repeat every 48 seconds. Screen-space lighting and reflections depend on what is visible to the camera. The desktop copy uses existing effects and ambience without music.

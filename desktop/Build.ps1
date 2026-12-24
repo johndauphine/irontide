@@ -66,15 +66,16 @@ try {
     }
     if ($Check) {
         Invoke-IrontideCommand $Node @('tools/camera-reference.mjs')
+        Invoke-IrontideCommand $Node @('tools/gamepad-reference.mjs')
         Invoke-IrontideCommand $Node @('tools/weapons.mjs','--motion-only','--reference-motion')
     }
     $baseArgs = @('--headless','--audio-driver','Dummy','--path',$PSScriptRoot,'--log-file',"$PSScriptRoot\.tools\build-engine.log")
     Invoke-IrontideCommand $Godot ($baseArgs + @('--import'))
     if ($Check) {
-        foreach ($test in @('world/check.gd','tools/check-air.gd','enemies/check.gd','enemies/deaths.gd','weapons/test.gd','weapons/test_props.gd','weapons/parity.gd','tools/check-camera.gd','operator/check.gd','operator/presentation.gd')) {
+        foreach ($test in @('world/check.gd','tools/check-air.gd','enemies/check.gd','enemies/deaths.gd','weapons/test.gd','weapons/test_props.gd','weapons/parity.gd','tools/check-camera.gd','tools/check-gamepad.gd','operator/check.gd','operator/presentation.gd')) {
             Invoke-IrontideCommand $Godot ($baseArgs + @('--fixed-fps','60','--quit-after','3600','--script',"res://$test"))
         }
-        foreach ($scenario in @('--smoke','--combat')) {
+        foreach ($scenario in @('--smoke','--combat','--gamepad')) {
             Invoke-IrontideCommand $Godot ($baseArgs + @('--fixed-fps','60','--quit-after','30000','--',$scenario))
             if (-not (Select-String -Quiet -LiteralPath '.tools\last-command.log' -SimpleMatch 'IRONTIDE CHECK PASSED')) {
                 throw "Irontide scenario $scenario did not complete."

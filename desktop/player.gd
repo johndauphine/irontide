@@ -14,6 +14,8 @@ var body := CollisionShape3D.new()
 var capsule := CapsuleShape3D.new()
 var rig := preload("res://camera_motion.gd").new()
 var arsenal
+var pad
+var assist := preload("res://aim_assist.gd").new()
 var shoulder
 var motion: Dictionary
 var tuning: Dictionary
@@ -44,6 +46,7 @@ var climb_length := 0.0
 var climb_from := Vector3.ZERO
 var climb_to := Vector3.ZERO
 var climb_exit := Vector3.ZERO
+var _climb_vault := false
 var invulnerable := false
 var sprinting := false
 var tactical := false
@@ -57,6 +60,7 @@ var _last_phase := 0.0
 var _previous_phase := 0.0
 var _previous_step := 0.0
 var _used_crouch := false
+var _crouch_pressed := false
 var _crouch := false
 var _held := 0.0
 var _tap := 1.0
@@ -137,16 +141,28 @@ func respawn(at: Vector3, heading: float) -> void:
 	tactical = false
 	stance = "stand"
 	on_ground = true
-	_used_shift = false
-	_used_crouch = false
-	_sprint_toggle = false
-	_tactical_wanted = false
+	clear_pad_input()
 	_crouch = false
-	_tap = 1
-	_held = 0
 	if shoulder:
 		shoulder.reset()
 	reset_physics_interpolation()
+
+func clear_pad_input() -> void:
+	# Cancel buffered actions and the sprint latch on pause or disconnect.
+	# A deliberately toggled crouch remains in effect when play resumes.
+	jump_queue = 0
+	_used_shift = false
+	_used_crouch = false
+	_crouch_pressed = false
+	if pad and not pad.toggle_crouch:
+		_crouch = false
+	_sprint_toggle = false
+	_tactical_wanted = false
+	sprinting = false
+	tactical = false
+	_tap = 1
+	_held = 0
+	assist.reset()
 
 func aim_transform() -> Transform3D:
 	if third_person:
@@ -165,6 +181,7 @@ func hurt(amount: float, source: Vector3) -> void:
 		rig.death = 0.0001
 		rig.death_side = [-1,1].pick_random()
 		arsenal.ads = 0
+		clear_pad_input()
 		died.emit()
 
 func recoil(up: float, right: float) -> void:
@@ -174,19 +191,44 @@ func recoil(up: float, right: float) -> void:
 func add_shake(amplitude: float, seconds := 0.35) -> void:
 	rig.impulse(amplitude,seconds)
 
+func _look(delta: Vector2, slowdown := 1.0, follow := 0.0) -> void:
+	var ads_scale: float = pad.ads_sensitivity if pad else tuning.defaults.adsSensitivity
+	var zoom: float = arsenal.definition.get("zoom", 1.3)
+	var weight := lerpf(1.0, ads_scale / sqrt(zoom), arsenal.ads) * slowdown
+	_base_yaw += rig.absorb(1, delta.x * weight) + follow
+	_base_pitch = clampf(_base_pitch + rig.absorb(0, delta.y * weight), -tuning.CAMERA.maxPitch, tuning.CAMERA.maxPitch)
+
 func _unhandled_input(event: InputEvent) -> void:
-	if testing or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or health <= 0:
+	if health <= 0:
+		return
+	if testing:
+		if not pad or not pad.simulated_capture(event): return
+	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if event is InputEventMouseMotion:
-		var slow := lerpf(1.0,tuning.defaults.adsSensitivity/sqrt(arsenal.definition.get("zoom",1.3)),arsenal.ads)
-		var delta: Vector2 = event.screen_relative * 0.0022 * sensitivity * slow
-		_base_yaw += rig.absorb(1,-delta.x)
-		_base_pitch = clampf(_base_pitch+rig.absorb(0,-delta.y),-tuning.CAMERA.maxPitch,tuning.CAMERA.maxPitch)
+		var delta: Vector2 = -event.screen_relative * 0.0022 * sensitivity
+		if pad and pad.invert_y:
+			delta.y = -delta.y
+		_look(delta)
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
 		jump_queue = motion.jumpBuffer
 
 func down(code: Key) -> bool:
 	return code in test_keys if testing else Input.is_physical_key_pressed(code)
+
+func _movement(dt: float) -> Vector2:
+	var keys := Vector2(float(down(KEY_D)) - float(down(KEY_A)), float(down(KEY_S)) - float(down(KEY_W)))
+	if pad:
+		# The controller reports forward as +Y. Godot's forward is -Z.
+		# Add the keyboard before capping length to keep partial stick travel.
+		keys += Vector2(pad.move.x, -pad.move.y)
+		if pad.pressed("jump"):
+			jump_queue = motion.jumpBuffer
+		assist.update(dt, self, arsenal.squad if "squad" in arsenal else null, keys != Vector2.ZERO)
+		# The pad reader already shaped this tick's stick motion and inverted Y.
+		if pad.look != Vector2.ZERO or assist.yaw != 0:
+			_look(pad.look, assist.slow, assist.yaw)
+	return keys.limit_length()
 
 func _height(name_: String) -> bool:
 	var h: float = motion.height[name_]
@@ -256,6 +298,9 @@ func _try_mantle() -> bool:
 func _begin_climb(to: Vector3,rise: float,vault: bool) -> void:
 	climb_from = position
 	climb_to = to
+	_climb_vault = vault
+	if stance == "slide":
+		slide_cooldown = motion.slide.cooldown
 	var running: bool = _sprint_toggle or speed > motion.speed.walk
 	climb_length = (0.2 + rise * 0.2) * (0.85 if running else 1.0)
 	climb_time = climb_length
@@ -276,6 +321,7 @@ func _climb(dt: float) -> void:
 	velocity = (position-_previous)/dt
 	if climb_time <= 0:
 		velocity = climb_exit
+		on_ground = not _climb_vault
 		air_time = 0
 		_crouch = not _height("stand")
 		stance = "crouch" if _crouch else "stand"
@@ -287,7 +333,8 @@ func _ladder(dt: float, wish: Vector3, forward: float) -> bool:
 		for pair in ladders:
 			if position.y < pair[0].y-0.5 or position.y > pair[1].y-0.1:
 				continue
-			var off: Vector3 = (position-pair[0]).slide(Vector3.UP)
+			var part: float = (position.y - pair[0].y) / maxf(0.1, pair[1].y - pair[0].y)
+			var off: Vector3 = (position - pair[0].lerp(pair[1], part)).slide(Vector3.UP)
 			if off.length() < 0.6 and (wish.dot(pair[2]) < -0.4 or (not on_ground and off.length() < 0.5 and velocity.y < 0)):
 				ladder = pair
 				velocity = Vector3.ZERO
@@ -303,11 +350,14 @@ func _ladder(dt: float, wish: Vector3, forward: float) -> bool:
 	if jump_queue > 0:
 		jump_queue = 0
 		velocity = normal*3.4+Vector3.UP*2.5
+		on_ground = false
 		ladder = []
 		ladder_cooldown = 0.4
 		return false
 	var rate := move_toward(velocity.y,forward*(-1 if pitch < -0.75 else 1)*motion.ladderSpeed,dt*22)
-	var side: Vector3 = (ladder[0]+normal*(motion.radius+0.1)-position).slide(Vector3.UP)
+	var along := clampf((position.y - ladder[0].y) / maxf(0.1, ladder[1].y - ladder[0].y), 0, 1)
+	var center: Vector3 = ladder[0].lerp(ladder[1], along)
+	var side: Vector3 = (center + normal * (motion.radius + 0.1) - position).slide(Vector3.UP)
 	velocity = side*(1-exp(-12*dt))/dt + Vector3.UP*rate
 	move_and_slide()
 	velocity = Vector3.UP*rate
@@ -326,31 +376,39 @@ func _ladder(dt: float, wish: Vector3, forward: float) -> bool:
 		ladder_cooldown = 0.3
 	return true
 
-func _intent(keys: Vector2,dt: float) -> void:
+func _sample_buttons(keys: Vector2, dt: float) -> void:
 	var shift := down(KEY_SHIFT)
 	var duck := down(KEY_C) or down(KEY_CTRL)
-	var pressed := duck and not _used_crouch
+	var sprint_held: bool = shift or (pad and pad.down("sprint"))
+	var pressed: bool = (duck and not _used_crouch) or (pad and pad.pressed("crouch"))
 	_tap += dt
-	if shift and not _used_shift:
+	if (shift and not _used_shift) or (pad and pad.pressed("sprint")):
 		if _tap < 0.35:
 			_tactical_wanted = sprint_time > 0.5
 		_tap = 0
 		_held = 0
 		_sprint_toggle = true
-	if shift:
+	if sprint_held:
 		_held += dt
-	elif _held > 0.24:
+	elif _held > 0.24 and not (pad and pad.using_pad):
 		_sprint_toggle = false
 	if -keys.y < 0.4:
-		_sprint_toggle = shift
+		_sprint_toggle = sprint_held
 		_tactical_wanted = false
 	if not _sprint_toggle:
 		_tactical_wanted = false
 	_used_shift = shift
 	_used_crouch = duck
 	if pressed:
+		_crouch_pressed = true
+	var toggle: bool = pad.toggle_crouch if pad else tuning.defaults.get("toggleCrouch", true)
+	if not toggle:
+		_crouch = duck or (pad and pad.down("crouch"))
+	elif pressed:
 		_crouch = not _crouch
-	if pressed and stance != "slide" and sprinting and speed > motion.slide.minSpeed and slide_cooldown <= 0 and (on_ground or air_time < 0.12):
+
+func _intent(keys: Vector2,dt: float) -> void:
+	if _crouch_pressed and stance != "slide" and sprinting and speed > motion.slide.minSpeed and slide_cooldown <= 0 and (on_ground or air_time < 0.12):
 		stance = "slide"
 		_height("slide")
 		slide_time = 0
@@ -358,8 +416,12 @@ func _intent(keys: Vector2,dt: float) -> void:
 		velocity = velocity.slide(Vector3.UP).normalized()*start+Vector3.UP*velocity.y
 		boost_cooldown = motion.slide.boostCooldown
 		movement_cue.emit("slide")
-	var firing := not testing and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var ready: bool = keys.y < -0.4 and absf(keys.x) <= -keys.y*1.05 and arsenal.ads < 0.3 and not firing and stance != "slide"
+	_crouch_pressed = false
+	var firing: bool = (not testing and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)) or (pad and pad.down("fire"))
+	# The arsenal advances ADS after this physics step. Respect a new LT
+	# request immediately, and keep the movement penalty as the sights lower.
+	var aiming: bool = arsenal.ads >= 0.3 or (pad and pad.using_pad and arsenal.aiming())
+	var ready: bool = keys.y < -0.4 and absf(keys.x) <= -keys.y*1.05 and not aiming and not firing and stance != "slide"
 	if stance != "slide":
 		if _sprint_toggle and ready:
 			_crouch = false
@@ -387,7 +449,7 @@ func _velocity(keys: Vector2,wish: Vector3,dt: float) -> Vector3:
 			_height(stance)
 		return flat
 	if not on_ground:
-		return (flat + wish*motion.airAccelerate*dt).limit_length(maxf(speed,motion.speed.walk*0.8)) if not wish.is_zero_approx() else flat
+		return (flat + wish*motion.airAccelerate*dt).limit_length(maxf(speed,motion.speed.walk*0.8)) if wish.length_squared() >= 0.0001 else flat
 	var target: float = motion.speed.crouch if stance == "crouch" else motion.speed.walk
 	if sprinting:
 		target = motion.speed.tactical if tactical else motion.speed.sprint
@@ -395,11 +457,12 @@ func _velocity(keys: Vector2,wish: Vector3,dt: float) -> Vector3:
 		var ratio := absf(keys.x)/(absf(keys.x)+absf(keys.y)+0.000001)
 		target *= lerpf(motion.backward if keys.y > 0 else 1.0,motion.strafe,ratio)
 	target *= lerpf(1.0,motion.ads,arsenal.ads)*arsenal.definition.get("mobility",1.0)*(1-minf(0.4,land_slow))
-	var rate: float = motion.brake if wish.is_zero_approx() else motion.accelerate
+	var moving := wish.length_squared() > 0.0001
+	var rate: float = motion.accelerate if moving else motion.brake
 	var along := flat.dot(wish)/(speed*wish.length()+0.000001)
-	if target > motion.speed.walk and speed > motion.speed.walk-0.4 and along > 0.85:
+	if moving and target > motion.speed.walk and speed > motion.speed.walk-0.4 and along > 0.85:
 		rate = motion.sprintAccelerate
-	elif speed > target+0.3 and along > 0.5:
+	elif moving and speed > target+0.3 and along > 0.5:
 		rate = 26
 	return flat.move_toward(wish*target,dt*rate)
 
@@ -432,10 +495,11 @@ func _physics_process(dt: float) -> void:
 	regen -= dt
 	if regen <= 0:
 		health = minf(tuning.HEALTH.max,health + dt * tuning.HEALTH.regenRate)
-	var keys := Vector2(float(down(KEY_D))-float(down(KEY_A)),float(down(KEY_S))-float(down(KEY_W))).limit_length()
+	var keys := _movement(dt)
+	_sample_buttons(keys, dt)
 	rotation.y = yaw
 	var wish := basis * Vector3(keys.x,0,keys.y)
-	jump_queue -= dt
+	jump_queue = maxf(0.0, jump_queue - dt)
 	ladder_cooldown -= dt
 	slide_cooldown -= dt
 	boost_cooldown -= dt
@@ -446,9 +510,12 @@ func _physics_process(dt: float) -> void:
 	if _ladder(dt,wish,-keys.y):
 		return
 	_intent(keys,dt)
-	if keys.y < -0.3 and (jump_queue > 0 or (down(KEY_SPACE) and not on_ground)) and _try_mantle():
+	var jump_held: bool = down(KEY_SPACE) or (pad and pad.down("jump"))
+	if keys.y < -0.3 and (jump_queue > 0 or (jump_held and not on_ground)) and _try_mantle():
 		return
 	if jump_queue > 0 and (on_ground or air_time < motion.coyote) and velocity.y <= 1 and _height("stand"):
+		if stance == "slide":
+			slide_cooldown = motion.slide.cooldown
 		stance = "stand"
 		_crouch = false
 		velocity.y = sqrt(-2.0*tuning.GRAVITY*motion.jumpHeight)

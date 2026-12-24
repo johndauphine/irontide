@@ -43,6 +43,7 @@ var objective := ""
 var detail := ""
 var fraction := -1.0
 var prompt := ""
+var offered := false
 var use_fraction := 0.0
 var use_lock := false
 var last_crate := ""
@@ -125,6 +126,7 @@ func _enter(i: int) -> void:
 	fraction = -1
 	use_fraction = 0
 	prompt = ""
+	offered = false
 	objective = phase.objective
 	detail = "Stand by" if i == 0 else "Move to the marked position"
 	var site: Dictionary = sites.get(phase.get("place",""),level.spawn)
@@ -220,10 +222,15 @@ func _inside(pos: Vector3, distance: float) -> bool:
 	return absf(d.y) < 2.4 and Vector2(d.x,d.z).length() < distance
 
 func _using() -> bool:
-	return use_test or (not player.testing and (Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_F)))
+	return use_test or player.pad.down("use") or (not player.testing and (Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_F)))
+
+func _offer(text: String) -> void:
+	offered = true
+	prompt = ("Hold X" if player.pad.using_pad else "Hold E") + "  /  " + text
 
 func _supplies(dt: float) -> void:
 	prompt = ""
+	offered = false
 	var near := ""
 	for id in crates:
 		equipment.get_node(id).visible = elapsed >= crates[id]
@@ -240,9 +247,9 @@ func _supplies(dt: float) -> void:
 	if offer.id in arsenal.slots:
 		offer = data.REQUISITION.spare
 	if refill:
-		prompt = "Hold E  /  Resupply"
+		_offer("Resupply")
 	elif index >= data.REQUISITION.fromPhase and offer.id not in arsenal.slots:
-		prompt = "Hold E  /  Take " + offer.name
+		_offer("Take " + offer.name)
 	else:
 		prompt = "Fully stocked" if arsenal.is_stocked() else "Crate refills in %d s" % ceili(crates[near]-elapsed)
 		return
@@ -299,7 +306,7 @@ func _defend(dt: float) -> void:
 		var close := _inside(player.position,2.35)
 		detail = "Approach the green cabinet"
 		if close:
-			prompt = "Hold E  /  Arm relay charge"
+			_offer("Arm relay charge")
 			arming = clampf(arming + dt * (1 if _using() else -3),0,phase.plantSeconds)
 			use_fraction = arming / phase.plantSeconds
 		else:
