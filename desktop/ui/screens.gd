@@ -6,6 +6,9 @@ extends Control
 
 const Kit := preload("res://ui/kit.gd")
 const PAD_KEYS := {"↑ ↓": "D-pad ↑ ↓", "← →": "D-pad ← →", "Enter": "A", "Esc": "B", "Q E": "LB RB"}
+## The least height of a title row and the room of the key hints, in rem.
+const ROW_LEAST := 2.55
+const HINT_ROOM := 2.4
 const TITLES := {"settings": "Settings", "controls": "Controls", "credits": "Credits", "pause": "Paused"}
 const LABELS := {
 	"deploy": "Deploy", "difficulty": "Difficulty", "light": "Time of day", "settings": "Settings", "controls": "Controls",
@@ -200,27 +203,37 @@ func _hints(page: String, box: Rect2) -> void:
 
 # ---------- pages ----------
 
+## Where the title block starts, and how much of its spacing is left. On a short
+## window with a large screen scale the letters keep their size, so the space
+## between them gives way before the last row reaches the key hints.
 func _title_place() -> Array:
-	# The browser shrinks the title for short windows. The same block, in em of the smaller unit.
 	var rem := kit.rem
-	var rows: int = ui.rows_of("title").size()
-	var tall: float = (11.5 * 0.82 + 1.4 + 1.4 * 1.4 * 2.0 + 3.4 + 4.3 + 3.35 * (rows - 1)) * rem
 	var box := frame()
-	return [Vector2(box.position.x, box.position.y + (box.size.y - tall) * 0.5), box]
+	var rows: int = ui.rows_of("title").size()
+	# Letters that must stay, and spacing that may shrink, both in rem.
+	var fixed: float = 11.5 * 0.82 + 1.4 * 1.4 * 2.0 + 3.0 + ROW_LEAST * (rows - 1)
+	var spare: float = 1.4 + 3.4 + 1.3 + (3.35 - ROW_LEAST) * (rows - 1)
+	var room := box.size.y / rem
+	if fixed + spare <= room - 2.0 * HINT_ROOM:
+		return [Vector2(box.position.x, box.position.y + (room - fixed - spare) * 0.5 * rem), 1.0]
+	var loose := clampf((room - HINT_ROOM - fixed) / spare, 0.0, 1.0)
+	return [Vector2(box.position.x, box.position.y + maxf(0.0, room - HINT_ROOM - fixed - spare * loose) * 0.5 * rem), loose]
 
 func _title(box: Rect2) -> void:
 	var rem := kit.rem
-	var at: Vector2 = _title_place()[0]
-	var y := at.y + 11.5 * 0.82 * rem + 1.4 * rem
+	var place := _title_place()
+	var at: Vector2 = place[0]
+	var loose: float = place[1]
+	var y := at.y + 11.5 * 0.82 * rem + 1.4 * loose * rem
 	y += kit.paragraph(self, Vector2(at.x, y), _wrapped("Take the Saltworks depot, hold it against the Sable Group, and get out by sea.", 1.4, "s500", 30.0 * rem), 1.4, "s500", kit.paper(0.86), Kit.LEFT, 1.4)
-	y += 3.4 * rem
+	y += 3.4 * loose * rem
 	var row := Vector2(at.x - 1.1 * rem, y)
 	for key in ui.rows_of("title"):
-		var extra := {}
+		var extra := {"height": lerpf(ROW_LEAST, 3.35, loose)}
 		match key:
-			"deploy": extra = {"height": 4.3, "size": 2.5, "face": "c700", "tint": 1.0}
-			"difficulty": extra = {"value": _difficulty()}
-			"light": extra = {"value": "Dusk" if game.dusk else "Afternoon"}
+			"deploy": extra = {"height": lerpf(3.0, 4.3, loose), "size": 2.5, "face": "c700", "tint": 1.0}
+			"difficulty": extra.value = _difficulty()
+			"light": extra.value = "Dusk" if game.dusk else "Afternoon"
 		row.y += _item(row, key, "title", extra).size.y
 	var id: String = game.MODES[game.difficulty]
 	var note: String = kit.source.difficulty_notes[id]
