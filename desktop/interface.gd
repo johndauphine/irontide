@@ -303,7 +303,7 @@ func _process(dt: float) -> void:
 		_black = move_toward(_black, 0.0, real / FADE_SECONDS)
 	veil.color.a = _black
 	veil.visible = _black > 0.0
-	display.advance(real if game.state != "paused" else 0.0, game.state in ["playing", "falling"])
+	display.advance(real if game.state != "paused" else 0.0, real, game.state in ["playing", "falling"])
 	screens.advance(real, current())
 
 ## Slow moves over the level behind the title. Each view dips to black at its ends.

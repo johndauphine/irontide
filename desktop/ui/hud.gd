@@ -165,12 +165,13 @@ func _push(list: Array, item: Dictionary, most: int) -> void:
 
 # ---------- per frame ----------
 
-func advance(dt: float, visible_now: bool) -> void:
+## `dt` stands still on the pause page, `real` never does: the display still fades away there.
+func advance(dt: float, real: float, visible_now: bool) -> void:
 	now += dt
 	if brief_time >= 0.0:
 		brief_time += dt
 	_brief_level = move_toward(_brief_level, 1.0 if brief_time >= 0.0 else 0.0, dt / 0.5)
-	level = move_toward(level, 1.0 if visible_now and brief_time < 0.0 else 0.0, dt / 0.35)
+	level = move_toward(level, 1.0 if visible_now and brief_time < 0.0 else 0.0, real / 0.35)
 	_frames += 1
 	_frame_time += dt / maxf(0.01, Engine.time_scale)
 	if _frame_time >= 0.5:
