@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { QUALITY } from '../src/core/settings.js';
 import RenderSystem from '../src/render/RenderSystem.js';
+import { Resolution } from '../src/render/resolution.js';
 import { SunShadows } from '../src/render/shadows.js';
 import { FixtureField } from '../src/render/FixtureField.js';
 import { WetReflections, reflectCamera } from '../src/render/WetReflections.js';
@@ -17,6 +18,94 @@ import { PostChain } from '../src/render/post.js';
 import { WorkLights } from '../src/world/WorkLights.js';
 import { ContactShadows } from '../src/world/ContactShadows.js';
 import { createMaterials } from '../src/world/shaders.js';
+
+test('High uses the actual 4K drawing buffer once and restores its normal targets across resizes and presets', t => {
+  const settings = { quality: 'high', get(key) { return this[key]; }, get gfx() { return QUALITY[this.quality]; } };
+  const camera = new THREE.PerspectiveCamera(), viewCamera = new THREE.PerspectiveCamera();
+  const render = new RenderSystem({ settings, camera, viewCamera });
+  const gl = {}, detail = shared.ironDetail.value.slice();
+  const saved = ['innerWidth', 'innerHeight', 'devicePixelRatio'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  t.after(() => {
+    shared.ironDetail.value.set(detail);
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+  });
+  let output, scene, maxWidth = Infinity;
+  render.renderer = {
+    capabilities: { maxTextureSize: 8192 }, getContext: () => gl,
+    setPixelRatio(ratio) { assert.equal(ratio, 1); },
+    setSize(w, h, css) {
+      assert.equal(css, false);
+      output = [w, h]; gl.drawingBufferWidth = Math.min(maxWidth, w); gl.drawingBufferHeight = h;
+    },
+  };
+  render.shadows = new SunShadows(render.toSun);
+  render.post = { setSize(w, h, samples) { scene = [w, h, samples]; } };
+  render.resolution = new Resolution(settings, false);
+  render.applySettings();
+  function check(w, h, ratio, buffer, target, scale = 1) {
+    Object.assign(globalThis, { innerWidth: w, innerHeight: h, devicePixelRatio: ratio });
+    render.resize();
+    assert.deepEqual(output, buffer);
+    assert.deepEqual(scene, target);
+    assert.equal(render.options.samples, target[2]);
+    assert.equal(render.resolution.scale, scale);
+    assert.equal(render.sizeDirty, false);
+    assert.equal(camera.aspect, w / h);
+    assert.equal(viewCamera.aspect, w / h);
+  }
+  const uhd = [3840, 2160], high = [3072, 1728, 0];
+  for (const [w, h, ratio] of [[3840, 2160, 1], [3072, 1728, 1.25], [2560, 1440, 1.5], [2560, 1440, 2]]) {
+    check(w, h, ratio, uhd, high, 0.8);
+    assert.deepEqual(render.options, { ao: true, bloom: true, motionBlur: true, volumetrics: true, smaa: true, samples: 0 });
+  }
+  check(2160, 3840, 1, [2160, 3840], [1728, 3072, 0], 0.8);
+  check(4096, 2160, 1, [4096, 2160], [3277, 1728, 0], 0.8);
+  for (const [w, h] of [[3840, 2159], [3839, 2160], [5120, 1440], [1920, 1080]]) check(w, h, 1, [w, h], [w, h, 2]);
+  check(1920, 1080, 2, [2880, 1620], [1920, 1080, 2]);
+  maxWidth = 3800; // The driver may allocate less than the requested canvas.
+  check(2560, 1440, 1.5, uhd, [2560, 1440, 2]);
+  maxWidth = Infinity;
+  check(2560, 1440, 1.5, uhd, high, 0.8);
+  for (const [quality, target] of [['ultra', [3200, 1800, 4]], ['low', [1792, 1008, 0]], ['medium', [2176, 1224, 0]], ['high', high]]) {
+    settings.quality = quality;
+    render.useQuality();
+    check(2560, 1440, 1.5, uhd, target, quality === 'high' ? 0.8 : 1);
+  }
+  settings.motionBlur = false;
+  render.applySettings();
+  check(2560, 1440, 1.5, uhd, high, 0.8);
+  assert.equal(render.options.motionBlur, false);
+  check(2560, 1440, 1, [2560, 1440], [2560, 1440, 2]);
+});
+
+test('adaptive High steps down from 80%, recovers to that ceiling, and resets when leaving 4K', t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const settings = { quality: 'high', autoScale: false, get(key) { return this[key]; } };
+  const resolution = new Resolution(settings);
+  const frames = (n, ms) => { for (let i = 0; i < n; i++) { now += ms; resolution.measure(); } };
+  resolution.setOutput(3840, 2160);
+  frames(200, 20);
+  assert.equal(resolution.scale, 0.8);
+  settings.autoScale = true;
+  frames(65, 20);
+  assert.equal(resolution.scale, 0.7);
+  assert.equal(resolution.setOutput(3840, 2160), false);
+  assert.equal(resolution.scale, 0.7);
+  frames(500, 32);
+  assert.equal(resolution.relief, true);
+  assert.equal(resolution.scale, 0.54);
+  frames(30000, 16);
+  assert.equal(resolution.relief, false);
+  assert.equal(resolution.scale, 0.8);
+  frames(500, 32);
+  assert.equal(resolution.relief, true);
+  resolution.setOutput(1920, 1080);
+  assert.equal(resolution.relief, false);
+  assert.equal(resolution.scale, 1);
+});
 
 test('only identical pages share a layer, including every channel and distant mip', () => {
   const map = last => new THREE.CompressedTexture([

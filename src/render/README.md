@@ -52,6 +52,12 @@ bake, so a change of mood needs no new bake.
 **Loading.** The engine awaits `render.prepare()` before `engine:ready`: static shadows and probes over many frames, shaders,
 textures (uncompressed ones over 1K are halved, see `shrink.js`), and on the first start a benchmark that picks the preset.
 
+**4K High.** When the WebGL drawing buffer reaches 3840 pixels on the long edge and 2160 on the short edge,
+High starts at 80% of each output dimension with scene MSAA off and SMAA on. The canvas stays full size.
+For example, a 2560 × 1440 CSS viewport at the 1.5 pixel-ratio cap gives 3840 × 2160 output and a
+3072 × 1728 scene. Automatic scaling can drop below 80% and recover up to it. Smaller buffers and all
+other presets keep their CSS-based sizing and usual antialiasing.
+
 **Measuring.** `?stats=1` shows a readout, `?bench=1` tours the views for 40 s per preset (`&seconds=` changes that) and
 shows a table. `info()` covers one frame with all passes; `draws` counts the parts of multi-draws.
 
