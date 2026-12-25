@@ -2,6 +2,7 @@
 /.tools/
 /build/
 /build-next/
+/share/
 /data/
 *.uid
 *.import

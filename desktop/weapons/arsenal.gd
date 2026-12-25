@@ -2,6 +2,8 @@ extends Node3D
 ## First-person weapons. Clip event times, ballistics and loadout come from src/weapons.
 signal sound(cue: String, at: Vector3)
 signal hit_confirmed
+## One pull of the trigger, and whether any of its rounds met a soldier.
+signal fired(landed: bool)
 signal recoil(up: float, right: float)
 signal feedback(event: String, strength: float)
 
@@ -227,7 +229,7 @@ func _poll_pad() -> void:
 func _input(event: InputEvent) -> void:
 	if not player or debug_spec or not event.is_pressed() or event.is_echo():
 		return
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not (pad and pad.simulated_capture(event)):
+	if (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or player.get("held_still")) and not (pad and pad.simulated_capture(event)):
 		return
 	if event is InputEventMouseButton:
 		match event.button_index:
@@ -499,9 +501,12 @@ func _eject() -> void:
 func _fire() -> void:
 	var s: Dictionary = definition.spread
 	if native_player and player.third_person: player.shoulder.fire()
+	elif ordnance.blasts: ordnance.blasts.light(_aim() * Vector3(0.05, -0.05, -0.95), Color("ffa95c"), 26.0 * definition.flash * randf_range(0.65, 1.2), 0.055)
+	var landed := false
 	for i in int(definition.get("pellets", 1)):
 		var drift := Vector2.from_angle(randf() * TAU) * tan(spread) * sqrt(randf()) * randf_range(0.55,1.0)
-		_trace(Vector3(drift.x, drift.y, -1), false)
+		landed = _trace(Vector3(drift.x, drift.y, -1), false) or landed
+	fired.emit(landed)
 	var r: Dictionary = definition.recoil
 	var step := shot_index
 	if step >= r.pattern.size():
@@ -550,18 +555,21 @@ func _trace(local_direction: Vector3, melee: bool) -> bool:
 	if result.collider.has_method("strike_prop"):
 		var force: float = data.melee.impulse if melee else definition.damage * _falloff(eye.origin.distance_to(result.position)) * 0.045
 		result.collider.strike_prop(result.position, direction * force, not melee, melee or definition.get("pellets", 1) == 1)
-		if not melee: ordnance.impact(result.position, result.normal)
+		if not melee: ordnance.impact(result.position, result.normal, direction, result.collider)
 		return melee
 	if not result.collider.has_method("hit"):
 		if not melee:
-			ordnance.impact(result.position, result.normal)
+			ordnance.impact(result.position, result.normal, direction, result.collider)
 			if definition.get("pellets", 1) == 1: sound.emit("impact", result.position)
 		return false
 	var damage: float = data.melee.damage if melee else definition.damage * _falloff(eye.origin.distance_to(result.position))
+	if ordnance.blasts and not melee: ordnance.blasts.blood(result.position, direction)
+	if squad: squad.set("cause", "melee" if melee else "")
 	if result.has("zone"):
 		result.collider.hit(damage, result.position, direction, {} if melee else definition, result.zone)
 	else:
 		result.collider.hit(damage, result.position, direction, {} if melee else definition)
+	if squad: squad.set("cause", "")
 	hit_confirmed.emit()
 	return true
 

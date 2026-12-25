@@ -14,6 +14,9 @@ func run(root, args: PackedStringArray) -> void:
 	if "--gamepad" in args:
 		var test := preload("res://controller_test.gd").new()
 		await test.run(self,"--screens" in args)
+	elif "--look" in args:
+		var look := preload("res://look.gd").new()
+		await look.run(self, args[-1] if not args[-1].begins_with("--") else "")
 	elif "--combat" in args:
 		await _combat()
 	elif "--death" in args:
@@ -28,7 +31,12 @@ func run(root, args: PackedStringArray) -> void:
 		await _benchmark()
 	game.audio.enabled = false
 	game.audio.stop()
-	await get_tree().process_frame
+	for voice in game.audio.find_children("*","AudioStreamPlayer",true,false):
+		voice.stop()
+		voice.stream = null
+	# The mixer lets go of a stopped sound a moment later.
+	for i in 40: await get_tree().process_frame
+	await get_tree().create_timer(1.0,true,false,true).timeout
 	print("IRONTIDE CHECK ", "FAILED" if failed else "PASSED")
 	get_tree().quit(1 if failed else 0)
 
@@ -60,7 +68,7 @@ func _capture() -> void:
 	game.player.invulnerable = true
 	await _frames(113)
 	await _shot("Yard")
-	game.hud.radio_time = 0
+	game.hud.clear()
 	game.squad.spawn("rifleman",Vector3(-5.5,0,12.3))
 	game.squad.spawn("rusher",Vector3(-1,0,14.7))
 	game.squad.spawn("heavy",Vector3(-3,0,11.0))
@@ -73,7 +81,7 @@ func _capture() -> void:
 	game.dusk = true
 	game.apply_settings()
 	game.player.respawn(Vector3(-11,0,-19),-1.42)
-	game.hud.radio_time = 0
+	game.hud.clear()
 	await _frames(18)
 	await _shot("Market")
 	game._state("paused")
@@ -249,39 +257,65 @@ func _benchmark() -> void:
 	game.player.invulnerable = true
 	game.mission.process_mode = Node.PROCESS_MODE_DISABLED
 	game.mission.detail = "Wave 1 / 3"
-	game.hud.radio_time = 0
+	game.hud.clear()
 	for pos in [Vector3(-5,0,12),Vector3(0,0,12),Vector3(5,0,14),Vector3(10,0,13),Vector3(14,0,13)]:
 		game.squad.spawn("rifleman",pos)
 	await _frames(60)
 	game.squad.process_mode = Node.PROCESS_MODE_DISABLED
-	var presets := [1,0,2,1,2]
+	var enhanced: bool = game.enhanced
+	var presets := [1,0,2,3,1,2,3,3] if enhanced else [1,0,2,1,2]
+	var live := 4 if enhanced else 3
 	for pass_index in presets.size():
 		var q: int = presets[pass_index]
-		if pass_index == 3:
+		if pass_index == live:
 			game.squad.process_mode = Node.PROCESS_MODE_INHERIT
 			print("Live AI and incoming fire, same five enemies")
 		game.quality = q
 		game.apply_settings()
-		check(game.squad.can_process() == (pass_index >= 3), "Benchmark AI state")
+		check(game.squad.can_process() == (pass_index >= live), "Benchmark AI state")
 		var env: Environment = game.harbour._env
 		print("Effects / SSAO ",env.ssao_enabled," SSIL ",env.ssil_enabled," SSR ",env.ssr_enabled," glow ",env.glow_enabled,
 			" AA ",get_viewport().msaa_3d," AI ", game.squad.is_physics_processing() and game.squad.can_process())
+		if "--double" in OS.get_cmdline_user_args(): # As many pixels as a screen of twice the size.
+			get_viewport().scaling_3d_scale *= 2.0
+			if q > 1: get_viewport().msaa_3d = Viewport.MSAA_2X
+		var fight := pass_index == 7
+		if fight: print("Heavy fight: an explosion each second and ten bullet hits a second")
 		for i in 80:
 			await RenderingServer.frame_post_draw
 		var samples := []
 		var begin := Time.get_ticks_usec()
 		var prev := begin
+		var due := begin
+		var hits := 0
 		for i in 360:
+			if fight and prev >= due:
+				due += 100000
+				_storm(hits)
+				hits += 1
 			await RenderingServer.frame_post_draw
 			var now := Time.get_ticks_usec()
 			samples.append((now-prev)/1000.0)
 			prev = now
 		samples.sort()
+		if "--adapt" in OS.get_cmdline_user_args():
+			print("3D resolution %d%%, slowest frame %.1f ms" % [roundi(game.pace.scale*100),samples[-1]])
 		print("BENCH ",game.PRESETS[q]," ",get_window().size," 360 frames: %.1f FPS, median %.2f ms, p95 %.2f ms, %d draws, %d primitives, %.1f MiB textures" % [
 			360000000.0/(prev-begin),samples[180],samples[341],
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)/1048576.0])
+
+# What the player sees of a fight, without its damage.
+func _storm(count: int) -> void:
+	var blasts = game.harbour.blasts
+	var view: Transform3D = get_viewport().get_camera_3d().global_transform
+	var way := (-view.basis.z + view.basis.x * randf_range(-0.5,0.5) + view.basis.y * randf_range(-0.25,0.1)).normalized()
+	var hit: Dictionary = blasts._ray(view.origin,way,60.0)
+	if hit.is_empty(): return
+	blasts.impact(hit.position,hit.normal,way,hit.collider)
+	blasts.tracer(view.origin + view.basis.x,hit.position)
+	if count % 10 == 0: blasts.explosion(hit.position + hit.normal * 0.3,7.0)
 
 func _paired() -> void:
 	var dir := path.path_join("paired")

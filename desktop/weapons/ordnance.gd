@@ -4,6 +4,7 @@ const ROOT := "res://data/weapons/"
 const SHADER := preload("res://weapons/effects.gdshader")
 var arsenal
 var props
+var blasts # The browser's effects, Forward+ only.
 var grenade: Dictionary
 var screen: Dictionary
 var books: Dictionary
@@ -60,6 +61,7 @@ func _build_canister(source: Dictionary) -> void:
 func clear() -> void:
 	flights.clear()
 	effects.clear()
+	if blasts: blasts.clear()
 	for child in get_children():
 		child.queue_free()
 
@@ -169,8 +171,21 @@ func _smoke(at: Vector3) -> void:
 		if offset == Vector3.ZERO:
 			cloud.set_meta("radius", 0.0)
 			cloud.add_to_group("smoke_cloud")
+		if blasts: cloud.hide() # Still hides the player from soldiers.
+	if blasts: blasts.smoke(at, screen.seconds, screen.radius, screen.fill)
 
-func impact(at: Vector3, normal: Vector3) -> void:
+## Smoke that marks a place. Nobody's sight stops at it.
+func signal_smoke(at: Vector3, seconds: float) -> void:
+	if blasts:
+		blasts.smoke(at, seconds, 1.7, 2.0)
+		return
+	for offset in [Vector3(0, 1.0, 0), Vector3(0.9, 0.7, 0.6), Vector3(-0.9, 0.8, -0.6)]:
+		_effect("billow", at + offset, 0.01, seconds + screen.linger)
+
+func impact(at: Vector3, normal: Vector3, direction := Vector3.DOWN, body: Object = null) -> void:
+	if blasts:
+		blasts.impact(at, normal, direction, body)
+		return
 	if effects.size() < 18:
 		_effect("puff", at + normal * 0.12, 0.75, 0.32)
 
@@ -179,6 +194,9 @@ func explosion(at: Vector3, radius := 6.0) -> void:
 	var eye: Vector3 = arsenal.player.eye if "eye" in arsenal.player else arsenal.global_position
 	var near := 1.0 - eye.distance_to(at) / (radius * 4.5)
 	if near > 0.0: arsenal.feedback.emit("blast", near)
+	if blasts:
+		blasts.explosion(at, radius)
+		return
 	_effect("explosion", at + Vector3.UP * 2.5, 5.8, 1.4)
 	var light := OmniLight3D.new()
 	add_child(light)
@@ -196,6 +214,8 @@ func blast(at: Vector3, barrel: Dictionary = {}) -> void:
 	if props: props.explode(at, spec.radius, spec.impulse)
 	var actors := get_tree().get_nodes_in_group("hostile")
 	actors.append(arsenal.player)
+	if arsenal.squad: arsenal.squad.set("cause", "grenade" if barrel.is_empty() else "barrel")
+	arsenal.player.set("threat", {"kind": "player" if barrel.is_empty() else "barrel", "at": at})
 	for actor in actors:
 		if not is_instance_valid(actor) or actor.is_queued_for_deletion():
 			continue
@@ -227,3 +247,4 @@ func blast(at: Vector3, barrel: Dictionary = {}) -> void:
 		else:
 			actor.hit(grenade.damage * power, center, at.direction_to(center))
 			arsenal.hit_confirmed.emit()
+	if arsenal.squad: arsenal.squad.set("cause", "")

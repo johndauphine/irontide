@@ -19,7 +19,7 @@ const read = file => JSON.parse(readFileSync(input(file)));
 mkdirSync(out('audio'), {recursive:true});
 const banks = read('audio/bank.json');
 const sounds = {};
-for (const id of ['shots','tails','ui','handling','impacts','steps','world','blasts','beds','spots']) {
+for (const id of ['shots','tails','ui','handling','impacts','steps','world','blasts','beds','spots','voices']) {
   const { file, clips } = banks[id];
   copyFileSync(input('audio/' + file), out('audio/' + file));
   for (const [key, [start, duration]] of Object.entries(clips)) {

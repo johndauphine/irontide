@@ -3,7 +3,6 @@ setlocal
 cd /d "%~dp0"
 set "game=%~dp0build"
 if not exist "%game%\Irontide.exe" goto missing
-if not exist "%game%\Irontide.pck" goto missing
 set "renderer="
 if /i "%~1"=="--compatibility" (
   set "renderer=--rendering-method gl_compatibility --rendering-driver opengl3"

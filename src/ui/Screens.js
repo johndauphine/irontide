@@ -7,12 +7,12 @@ import { SETTINGS, DIFFICULTIES } from './settingsRows.js';
 import { creditSections } from './creditsText.js';
 import { clock, el, reducedMotion, setClass, setText, setTransform, svg, thousands } from './dom.js';
 
-const BINDS = [
+export const BINDS = [
   ['Move', [['Walk', 'W A S D', 'Left stick'], ['Sprint', 'Shift', 'L3'], ['Jump, mantle', 'Space', 'A'], ['Crouch, slide', 'C', 'B'], ['Look', 'Mouse', 'Right stick'], ['Pause', 'Esc or P', 'Menu']]],
   ['Fight', [['Fire', 'Left mouse', 'RT'], ['Aim down sights', 'Right mouse', 'LT'], ['Reload', 'R', 'X'], ['Frag grenade', 'G', 'RB'], ['Smoke grenade', 'H', 'LB'], ['Melee', 'V', 'R3'], ['Fire mode', 'B', 'D-pad ←']]],
   ['Equipment', [['Select weapon', '1, 2 or 3', ''], ['Cycle weapons', 'Wheel', 'D-pad →'], ['Swap weapon', 'Q', 'Y'], ['Interact (hold)', 'E or F', 'X (hold)'], ['Inspect weapon', 'T', 'D-pad ↑'], ['First or third person', '', 'D-pad ↓']]],
 ];
-const DIFFICULTY_NOTES = {
+export const DIFFICULTY_NOTES = {
   recruit: 'Hostiles aim slower and you take less damage.',
   regular: 'The intended balance.',
   veteran: 'Hostiles are quick and accurate. More of them come at once.',

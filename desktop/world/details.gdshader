@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://world/daylight.gdshaderinc"
 
 // Same projected wear masks as YardDetail, FactoryDetail, MarketDetail
 // and VehicleDetail in src/world/. Geometry is already in world space.
@@ -55,6 +56,10 @@ void fragment() {
 		METALLIC = UV2.y * (1.0 - 0.67 * abrasion);
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? sqrt(colour) : colour;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	mat3 turn = mat3(INV_VIEW_MATRIX);
+	daylight(point, turn * NORMAL, turn * NORMAL, turn * VIEW, ROUGHNESS, 1.0, 1.0, vec4(0.0), IRRADIANCE, RADIANCE);
+#endif
 	if (finish == 4) {
 		EMISSION = ALBEDO;
 		ALBEDO = vec3(0.0);
