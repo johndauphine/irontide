@@ -39,13 +39,16 @@ function blank() { const map = new THREE.DataTexture(new Uint8Array([128, 128, 1
 
 /** All geometries of one material in one draw call. */
 class Batch {
-  constructor(entry, bytes, material, instances) {
+  constructor(entry, bytes, material, instances, pages) {
     this.entry = entry;
     const attributes = {};
     for (const [key, [name, Type, size, normalized]] of Object.entries(STREAMS)) {
       const stride = Type.BYTES_PER_ELEMENT * size, data = new Uint8Array(entry.vertices * stride);
       const [offset, length] = entry.streams[key];
       MeshoptDecoder.decodeGltfBuffer(data, entry.vertices, stride, bytes.subarray(offset, offset + length), 'ATTRIBUTES');
+      if (key === 'lay' && pages) {
+        for (let i = 0; i < data.length; i += stride) data[i] = pages[data[i]];
+      }
       attributes[name] = { array: new Type(data.buffer), size, normalized };
     }
     const index = new Uint8Array(entry.indices * 4);
@@ -82,14 +85,14 @@ export class LevelArt {
       assets.texture('level/noise.webp', { repeat: true, flipY: false }), assets.texture('level/ground.webp', { flipY: false }),
       this.#bake(), MeshoptDecoder.ready,
     ]);
-    const maps = await loadTextureArrays(this.ctx, data.counts);
+    const { maps, pages } = await loadTextureArrays(this.ctx, data.counts);
     this.windTime = { value: 0 };
     const shared = { noise, light: bake.map, lightRange: bake.range, metal: data.metal, layers: data.layers, control, area: data.ground, windTime: this.windTime };
     this.materials = createMaterials(maps, shared);
     this.reflections = new WetReflections();
     this.materials.ground = groundMaterial(maps, shared, this.reflections.uniforms);
     this.data = data;
-    this.#build(new Uint8Array(buffer));
+    this.#build(new Uint8Array(buffer), pages);
     this.yard = new YardDetail(this.ctx, this.props, noise);
     this.factory = new FactoryDetail(this.ctx, this.props, noise);
     this.vehicles = new VehicleDetail(this.ctx, this.props, noise);
@@ -121,7 +124,7 @@ export class LevelArt {
     }
   }
 
-  #build(bytes) {
+  #build(bytes, pages) {
     const { data, materials } = this;
     const matrix = new THREE.Matrix4();
     const wanted = { own: [0, 0], prop: [0, 0], cut: [0, 0] };
@@ -129,7 +132,8 @@ export class LevelArt {
     this.batches = {};
     for (const entry of data.batches) {
       const { name } = entry, fixed = !wanted[name];
-      const batch = this.batches[name] = new Batch(entry, bytes, materials[name], fixed ? entry.items.length : wanted[name][0]);
+      const batch = this.batches[name] = new Batch(entry, bytes, materials[name], fixed ? entry.items.length : wanted[name][0],
+        name === 'decal' ? pages.cut : pages[name]);
       batch.mesh.castShadow = !['decal', 'glass', 'ground'].includes(name); batch.mesh.receiveShadow = true;
       if (name === 'cut') batch.mesh.customDepthMaterial = materials.cutDepth;
       if (name === 'decal') { batch.mesh.renderOrder = -5e5; batch.mesh.sortObjects = false; }
@@ -138,7 +142,7 @@ export class LevelArt {
     }
     // Props that physics can push live in a second batch that casts moving shadows.
     const source = data.batches.find((entry) => entry.name === 'prop');
-    this.moving = new Batch(source, bytes, materials.prop, wanted.prop[1]);
+    this.moving = new Batch(source, bytes, materials.prop, wanted.prop[1], pages.prop);
     this.moving.mesh.name = 'level moving props'; this.moving.mesh.userData.shadow = 'dynamic';
     this.moving.mesh.castShadow = this.moving.mesh.receiveShadow = true;
     this.ctx.scene.add(this.moving.mesh);

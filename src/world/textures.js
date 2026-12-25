@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { createLogger } from '../core/logger.js';
+import { uniquePages } from '../render/mips.js';
 
 const log = createLogger('world');
 const pad = (n) => String(n).padStart(2, '0');
@@ -29,7 +30,7 @@ function join(layers, firstMip) {
 /**
  * @param {object} ctx engine context
  * @param {{arch: number, prop: number, cut: number}} counts layers per set
- * @returns {Promise<Record<string, THREE.CompressedArrayTexture>>} for example `arch_c`, `prop_n`, `cut_c`
+ * @returns {Promise<{maps: Record<string, THREE.CompressedArrayTexture>, pages: object}>} maps and page indices for the vertex streams
  */
 export async function loadTextureArrays(ctx, counts) {
   const loader = new KTX2Loader().setTranscoderPath('./assets/level/basis/').setWorkerLimit(4).detectSupport(ctx.render.renderer);
@@ -37,25 +38,32 @@ export async function loadTextureArrays(ctx, counts) {
   const config = loader.workerConfig;
   if (config.dxtSupported) config.bptcSupported = false;
   else if (config.etc2Supported) config.astcSupported = false;
-  const sets = [['arch', 'c'], ['arch', 'n'], ['arch', 'r'], ['prop', 'c'], ['prop', 'n'], ['prop', 'r'], ['cut', 'c'], ['cut', 'n']];
-  const out = {};
+  const sets = { arch: ['c', 'n', 'r'], prop: ['c', 'n', 'r'], cut: ['c', 'n'] };
+  const out = {}, pages = {};
   const quality = ctx.settings.get('quality');
-  await Promise.all(sets.map(async ([set, map]) => {
-    const layers = await Promise.all(Array.from({ length: counts[set] }, async (_, i) => {
+  await Promise.all(Object.entries(sets).map(async ([set, channels]) => {
+    const load = async (i, map) => {
       const buffer = await ctx.assets.buffer(`level/tex/${set}${pad(i)}_${map}.ktx2`);
       return new Promise((resolve, reject) => { loader.parse(buffer, resolve, reject); });
-    }));
-    // Keep the lettering and architectural colour maps sharp. Smaller presets can
-    // use the prefiltered mip for secondary surfaces without decoding any pixels.
-    const trim = quality === 'low' ? (map !== 'c' || set === 'prop')
-      : quality === 'medium' && (map === 'r' || (set !== 'arch' && map === 'n'));
-    const texture = join(layers, trim && layers[0].mipmaps.length > 1 ? 1 : 0);
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = false; texture.anisotropy = ctx.assets.maxAnisotropy; texture.needsUpdate = true;
-    out[`${set}_${map}`] = texture;
+    };
+    const all = await Promise.all(Array.from({ length: counts[set] }, (_, i) => Promise.all(channels.map(map => load(i, map)))));
+    // Ground blending and relief depend on named architectural layer numbers. Only
+    // props and cutouts can be renumbered entirely in the geometry, once at load time.
+    const { unique, indices } = set === 'arch' ? { unique: all } : uniquePages(all);
+    pages[set] = indices;
+    channels.forEach((map, channel) => {
+      const layers = unique.map(page => page[channel]);
+      // Keep lettering sharp. Smaller presets use prefiltered mips on secondary surfaces.
+      const trim = quality === 'low' ? (map !== 'c' || set === 'prop')
+        : quality === 'medium' && (map === 'r' || (set !== 'arch' && map === 'n'));
+      const texture = join(layers, trim && layers[0].mipmaps.length > 1 ? 1 : 0);
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
+      texture.generateMipmaps = false; texture.anisotropy = ctx.assets.maxAnisotropy; texture.needsUpdate = true;
+      out[`${set}_${map}`] = texture;
+    });
   }));
   loader.dispose();
   log.info(`texture arrays loaded, format ${out.arch_c.format}`);
-  return out;
+  return { maps: out, pages };
 }

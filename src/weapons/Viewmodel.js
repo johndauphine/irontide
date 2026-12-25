@@ -88,7 +88,7 @@ export class Viewmodel {
   async load(definitions) {
     const { assets, viewScene, viewCamera } = this.ctx;
     viewCamera.fov = VIEW_FOV; viewCamera.near = 0.012; viewCamera.far = 6; viewCamera.updateProjectionMatrix();
-    const [arm, glove] = await Promise.all([assets.gltf('weapons/arm.glb'), loadMaterial(assets, 'glove', { metalness: 0, side: THREE.DoubleSide })]); // Glove and sleeve share one map.
+    const [arm, glove] = await Promise.all([assets.gltf('weapons/arm.glb'), loadMaterial(this.ctx, 'glove', { metalness: 0, side: THREE.DoubleSide })]); // Glove and sleeve share one map.
     const make = (mirrored) => {
       const model = cloneSkinned(arm.scene);
       model.traverse((o) => { if (o.isMesh) { o.material = glove; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } });
@@ -99,7 +99,7 @@ export class Viewmodel {
     this.right = make(false); this.left = make(true);
     // One missing file must not disarm the player, so a gun that fails to load is only left out.
     await Promise.all(Object.values(definitions).map(async (d) => {
-      try { this.guns.set(d.id, await new GunModel(d).load(assets)); } catch (error) { log.error(`${d.id} is not available`, error); }
+      try { this.guns.set(d.id, await new GunModel(d).load(this.ctx)); } catch (error) { log.error(`${d.id} is not available`, error); }
     }));
     await this.#loadProps(assets);
     for (const [id, gun] of this.guns) { gun.group.visible = false; this.gunSpace.add(gun.group); this.anchors.set(id, this.#buildAnchors(gun)); gun.surface.dispose(); }
@@ -109,8 +109,8 @@ export class Viewmodel {
   async #loadProps(assets) {
     const [shell, frag] = await Promise.all([assets.gltf('weapons/shell.glb'), assets.gltf('weapons/frag.glb')]);
     const dress = (geometry, stuff) => { const mesh = new THREE.Mesh(geometry, stuff); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mesh.visible = false; return mesh; };
-    this.carried.shell = dress(shell.scene.children[0].geometry, await loadMaterial(assets, 'shell'));
-    this.fragMaterial = await loadMaterial(assets, 'frag'); this.fragGeometry = frag.scene.children[0].geometry;
+    this.carried.shell = dress(shell.scene.children[0].geometry, await loadMaterial(this.ctx, 'shell'));
+    this.fragMaterial = await loadMaterial(this.ctx, 'frag'); this.fragGeometry = frag.scene.children[0].geometry;
     this.carried.frag = dress(this.fragGeometry, this.fragMaterial);
     /** Looks of the grenade in the left hand, by kind. */
     this.grenades = { frag: { geometry: this.fragGeometry, material: this.fragMaterial }, smoke: createCanister(this.fragMaterial) };

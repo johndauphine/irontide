@@ -13,7 +13,6 @@ import * as THREE from 'three';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass, colorTarget } from './fullscreen.js';
 import { shared } from './chunks.js';
-import { THIN } from './shadows.js';
 import { FOG, SUN_INTENSITY, SUN_TINT, VIEW_DEPTH_RANGE } from './lighting.js';
 
 const HDR = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type };
@@ -450,19 +449,26 @@ export class PostChain {
     const half = [Math.max(1, width >> 1), Math.max(1, height >> 1)];
     const depthTexture = new THREE.DepthTexture(width, height, THREE.FloatType);
     this.scene = new THREE.WebGLRenderTarget(width, height, { ...HDR, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture, samples });
-    this.depthCopy = new THREE.WebGLRenderTarget(width, height, { ...THIN, depthTexture: new THREE.DepthTexture(width, height, THREE.FloatType) });
-    this.extra = [0, 1].map(() => colorTarget(...half, { filter: THREE.NearestFilter }));
+    // With separate MSAA renderbuffers the resolved depth is idle until the gun has drawn.
+    // Single-sample and render-to-texture paths must not sample an active attachment.
+    const separate = samples > 0 && !this.renderer.extensions.has('WEBGL_multisampled_render_to_texture');
+    this.depthCopy = separate ? this.scene : new THREE.WebGLRenderTarget(width, height, {
+      format: THREE.RedFormat, depthTexture: new THREE.DepthTexture(width, height, THREE.FloatType),
+    });
+    this.extra = [colorTarget(...half), colorTarget(...half, { filter: THREE.NearestFilter })];
     this.mips = []; this.ups = [];
     for (let i = 0; i < BLOOM_LEVELS; i += 1) {
       const w = Math.max(2, width >> (i + 1)), h = Math.max(2, height >> (i + 1));
       this.mips.push(colorTarget(w, h, HDR));
       if (i > 0 && i < BLOOM_LEVELS - 1) this.ups[i] = (colorTarget(w, h, HDR));
     }
-    this.soft = [0, 1].map(() => colorTarget(Math.max(1, width >> 1), Math.max(1, height >> 1)));
-    const ldr = { type: THREE.UnsignedByteType };
-    this.display = [0, 1].map(() => colorTarget(width, height, ldr));
+    // SMOOTH has consumed the first half-size image (via texelFetch) before aim blur starts.
+    this.soft = [this.extra[0], colorTarget(...half)];
+    // SMAA's last pass reads just weights and the input. Reuse its byte RGBA edge target.
     this.smaa.setSize(width, height);
-    this.targets = [this.scene, this.depthCopy, ...this.extra, ...this.soft, ...this.mips, ...this.ups.filter(Boolean), ...this.display];
+    this.display = [colorTarget(width, height, { type: THREE.UnsignedByteType }), this.smaa._edgesRT];
+    this.targets = [...new Set([this.scene, this.depthCopy, ...this.extra, ...this.soft, ...this.mips,
+      ...this.ups.filter(Boolean), ...this.display, this.smaa._weightsRT])];
     this.occlusion.u.texel.value.set(1 / width, 1 / height);
     this.composite.u.size.value.set(width, height);
     this.finish.u.texel.value.set(1 / width, 1 / height);

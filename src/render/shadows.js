@@ -21,16 +21,40 @@ const _corner = new THREE.Vector3();
 const _center = new THREE.Vector3();
 const _matrix = new THREE.Matrix4();
 
-/** Options of the smallest colour texture, for targets of which only the depth counts. */
-export const THIN = { format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-
-function depthTarget(width, height, type) {
+/** Three normally gives a shadow map a full-size colour attachment too. Use its external
+ * framebuffer path to keep only depth. Three still owns the sampler, viewport and scissor. */
+export function depthTarget(width, height, type) {
   const texture = new THREE.DepthTexture(width, height, type);
   texture.compareFunction = THREE.LessEqualCompare;
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   shareTexture(texture);
-  // three needs a colour texture on every target, so give it the smallest one.
-  return new THREE.WebGLRenderTarget(width, height, { ...THIN, depthTexture: texture });
+  return new THREE.WebGLRenderTarget(width, height, { depthTexture: texture });
+}
+
+/** Recreate the attachment after resize (which dispatches dispose) or context restore. */
+function prepareDepth(renderer, target) {
+  const { properties, state } = renderer;
+  if (properties.get(target).__webglFramebuffer) return;
+  const gl = renderer.getContext(), depth = target.depthTexture;
+  depth.image.width = target.width; depth.image.height = target.height;
+  depth.needsUpdate = true;
+  renderer.initTexture(depth);
+  const previous = state.getBoundFramebuffer(gl.FRAMEBUFFER);
+  const fbo = gl.createFramebuffer();
+  state.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, properties.get(depth).__webglTexture, 0);
+  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  state.bindFramebuffer(gl.FRAMEBUFFER, previous);
+  renderer.setRenderTargetFramebuffer(target, fbo);
+  function dispose() {
+    target.removeEventListener('dispose', dispose);
+    // A restored context has its own properties, texture and framebuffer.
+    if (properties !== renderer.properties) return;
+    gl.deleteFramebuffer(fbo);
+    properties.remove(target);
+    depth.dispose();
+  }
+  target.addEventListener('dispose', dispose);
 }
 
 /** Metres from the light's near plane to the nearest blocker, from 4 x 4 texels of the static map. */
@@ -137,6 +161,7 @@ export class DepthView {
   render(renderer, scene, viewer, layer) {
     this.camera.layers.set(layer);
     insideRender(renderer, () => {
+      prepareDepth(renderer, this.light.shadow.map);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.render(this.lights, scene, viewer);
       renderer.shadowMap.enabled = false;

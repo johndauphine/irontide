@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { sameMips } from '../render/mips.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createLogger } from '../core/logger.js';
 import { MotionLibrary, Pose } from './motion.js';
@@ -24,6 +25,18 @@ function describeSupport() {
   const names = new Set(context?.getSupportedExtensions() ?? []);
   const find = (name) => (names.has(name) ? name : names.has(`WEBKIT_${name}`) ? `WEBKIT_${name}` : null);
   return { isWebGPURenderer: false, extensions: { has: (name) => find(name) !== null, get: (name) => context?.getExtension(find(name) ?? name) } };
+}
+
+/** The same equipment is packed into several GLBs. Only share byte-identical mip chains.
+ * Keep each Texture's UV transform and let three cache compatible samplers by Source. */
+function shareEquipment(looks) {
+  const first = looks[0].materials[1];
+  for (const { materials } of looks.slice(1)) {
+    for (const name of ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+      const a = first[name], b = materials[1][name];
+      if (sameMips(a, b)) { b.source = a.source; b.mipmaps = a.mipmaps; }
+    }
+  }
 }
 
 /** Side of the tile of cloth in the detail map, in texels, and the threads across it. */
@@ -100,6 +113,8 @@ export class SoldierAssets {
 
   async load() {
     const ktx2 = new KTX2Loader().setTranscoderPath(`${ROOT}basis/`).setWorkerLimit(2).detectSupport(describeSupport());
+    // Same native ETC1S transcode as the level. Opaque blocks use BC1 on S3TC hardware.
+    if (ktx2.workerConfig.dxtSupported) ktx2.workerConfig.bptcSupported = false;
     const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
     const { assets } = this.ctx;
     const [motions, ...files] = await Promise.all([
@@ -113,6 +128,7 @@ export class SoldierAssets {
       Promise.all(GUNS.map((gun) => model(`gun_${gun}`))),
     ]);
     LOOKS.forEach((look, i) => { this.looks[look].materials = this.#materials(maps[i].scene, this.looks[look].cloth); });
+    shareEquipment(Object.values(this.looks));
     GUNS.forEach((gun, i) => { this.guns[gun] = this.#gun(guns[i].scene); this.guns[gun].grips = this.#grips(GRIPS[gun]); });
     ktx2.dispose();
     this.#motion(motions);
@@ -135,6 +151,8 @@ export class SoldierAssets {
         map.anisotropy = 8;
         map.offset.set(0, 0); map.repeat.set(1, 1); // gltfpack adds a transform for its own quantised quads.
       }
+      // The loader clones the packed ORM map. A different sampler uploads all its mips twice.
+      if (material.metalnessMap) material.metalnessMap.anisotropy = material.roughnessMap.anisotropy;
       mesh.geometry.dispose();
       return dressMaterial(material, cloth[index]);
     });

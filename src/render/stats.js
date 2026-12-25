@@ -52,7 +52,7 @@ export class StatsPanel {
     const s = this.times.summary(), i = this.render.info();
     const text = `${s.fps.toFixed(0)} fps  ${s.ms.toFixed(1)} ms  1% low ${s.low.toFixed(0)}\n${i.calls} calls (${i.draws} parts)  ${(i.triangles / 1e6).toFixed(2)} M tris\n${i.width}x${i.height}  scale ${i.scale}${i.relief ? ' relief' : ''}  ${i.preset}\n${this.render.gpu}`;
     this.element.textContent = text;
-    if (now - this.logged > 10000) { this.logged = now; log.info(text.replaceAll('\n', ' | '), `textures ${this.render.textureMemory().total} MB`); }
+    if (now - this.logged > 10000) { this.logged = now; log.info(text.replaceAll('\n', ' | '), `textures ${this.render.textureMemory().total} MiB`); }
   }
 }
 

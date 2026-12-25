@@ -302,7 +302,7 @@ export default class RenderSystem {
     this.rehearse(); await nextFrame();
     if (this.chooser.wanted) await this.chooser.choose(() => this.draw(1 / 60), this.renderer.getContext());
     else if (!this.ctx.engine.harness) { this.draw(0); await nextFrame(); } // Uploads the textures now.
-    log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);
+    log.info(`level prepared in ${Math.round(performance.now() - started)} ms, textures ${this.textureMemory().total} MiB, preset ${this.ctx.settings.get('quality')}, ${this.gpu}`);
   }
 
   *#levelSteps(probes) {
@@ -329,27 +329,48 @@ export default class RenderSystem {
     this.panel?.frame(ms, now); this.bench?.frame(ms, now);
   }
 
-  /** Megabytes of texture memory in use, computed from formats and sizes, because WebGL does not report it. */
+  /** Estimated live application storage in MiB. Count actual uploads, including preloaded actors,
+   * shared attachments, and separate MSAA buffers. WebGL cannot report driver padding or copies. */
   textureMemory() {
-    const seen = new Set(), sizes = { level: 0, other: 0, targets: 0 };
-    const bytes = (t) => {
-      const i = t.image;
-      if (t.mipmaps?.length && t.mipmaps[0].data) return t.mipmaps.reduce((sum, m) => sum + m.data.byteLength, 0);
-      if (!i?.width) return 0;
-      const texel = t.type === THREE.HalfFloatType ? 8 : t.format === THREE.RedFormat ? 1 : 4;
-      return i.width * i.height * (i.depth ?? 1) * texel * (t.generateMipmaps ? 1.333 : 1);
+    const { properties } = this.renderer, seen = new Set(), sizes = { level: 0, other: 0, targets: 0 };
+    const bytes = t => {
+      if (t.mipmaps?.[0]?.data) return t.mipmaps.reduce((sum, m) => sum + m.data.byteLength, 0);
+      const { width, height, depth = 1 } = t.isCubeTexture ? t.image[0] : t.image;
+      if (t.isDepthTexture) return width * height * (t.type === THREE.UnsignedShortType ? 2 : 4);
+      const channels = t.format === THREE.RedFormat ? 1 : t.format === THREE.RGFormat ? 2 : 4;
+      const component = t.type === THREE.HalfFloatType ? 2 : t.type === THREE.FloatType ? 4 : 1;
+      const levels = t.generateMipmaps ? 1 + Math.floor(Math.log2(Math.max(width, height))) : t.mipmaps.length || 1;
+      let pixels = 0;
+      for (let i = 0; i < levels; i++) pixels += Math.max(1, width >> i) * Math.max(1, height >> i) * (t.isData3DTexture ? Math.max(1, depth >> i) : depth);
+      return pixels * channels * component * (t.isCubeTexture ? 6 : 1);
     };
-    const add = (t) => { if (t?.isTexture && !t.isDepthTexture && !t.isRenderTargetTexture && !seen.has(t.source) && this.renderer.properties.get(t).__webglTexture) { seen.add(t.source); sizes[t.isCompressedArrayTexture ? 'level' : 'other'] += bytes(t); } };
+    const add = (t, group) => {
+      if (!t?.isTexture) return;
+      const handle = properties.get(t).__webglTexture;
+      if (!handle || seen.has(handle)) return;
+      seen.add(handle);
+      sizes[group ?? (t.isCompressedArrayTexture ? 'level' : 'other')] += bytes(t);
+    };
+    const { post, shadows, ctx } = this;
+    for (const target of new Set([...post.targets, ...post.meters, post.dirt, shadows.staticTarget, shadows.movingTarget,
+      shadows.blockers, this.sky.target, ctx.world?.art?.reflections?.target])) {
+      if (!target) continue;
+      const p = properties.get(target);
+      if (!p.__webglFramebuffer) continue;
+      add(target.texture, 'targets'); add(target.depthTexture, 'targets');
+      if (p.__webglMultisampledFramebuffer) sizes.targets += target.samples * (bytes(target.texture) + bytes(target.depthTexture));
+      if (p.__webglDepthbuffer && !target.depthTexture) sizes.targets += target.width * target.height * 3;
+    }
+    add(post.smaa._areaTexture); add(post.smaa._searchTexture);
+    for (const t of ctx.enemies?.assets?.resources?.().textures ?? []) add(t);
+    for (const t of ctx.weapons?.view?.retained ?? []) add(t);
     for (const root of [this.ctx.scene, this.ctx.viewScene]) root.traverse((o) => {
+      add(o.skeleton?.boneTexture);
       for (const m of [o.material].flat()) if (m) {
         for (const value of Object.values(m)) add(value);
         for (const uniform of Object.values(this.renderer.properties.get(m).uniforms ?? {})) add(uniform?.value);
       }
     });
-    const target = (t) => { const texel = t.texture.type === THREE.HalfFloatType ? 8 : t.texture.format === THREE.RedFormat ? 1 : 4; const depth = t.depthTexture ? (t.depthTexture.type === THREE.UnsignedShortType ? 2 : 4) : 0; sizes.targets += t.width * t.height * (texel + depth); };
-    [...this.post.targets, this.shadows.staticTarget, this.shadows.movingTarget].forEach(target);
-    const mirror = this.ctx.world?.art?.reflections?.target;
-    if (mirror) sizes.targets += mirror.width * mirror.height * 8;
     const mb = Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, Math.round(v / 1048576)]));
     return { ...mb, total: mb.level + mb.other + mb.targets };
   }

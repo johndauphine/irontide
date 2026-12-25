@@ -60,7 +60,9 @@ function boundsTexture(bounds, layers) {
 export async function loadFlipbooks(assets, small) {
   const info = await assets.json(`${DIR}flipbooks.json`);
   const size = small ? 128 : 256, half = size / 2, { layers, columns } = info;
-  const main = new Uint8Array(size * size * 4 * layers), low = new Uint8Array(half * half * 4 * layers).fill(128);
+  // Colour-only sprites at the end of the book never sample lighting or motion. Keep layer IDs.
+  const litLayers = Math.max(1, ...Object.values(info.books).filter(b => b.kind !== 'color').map(b => b.start + b.count));
+  const main = new Uint8Array(size * size * 4 * layers), low = new Uint8Array(half * half * 4 * litLayers).fill(128);
   await Promise.all(Object.entries(info.books).map(async ([name, book]) => {
     const { start, count } = book;
     copyTiles(await pixels(assets, `${name}_main.webp`, small), columns, size, count, main, size, start, [[0, 0], [1, 1], [2, 2]]);
@@ -82,7 +84,7 @@ export async function loadFlipbooks(assets, small) {
     }
     copyTiles(wide, columns, 128, count, low, half, start, [[0, 2], [1, 3]]);
   }));
-  return { main: arrayTexture(main, size, layers), low: arrayTexture(low, half, layers), books: info.books, bounds: boundsTexture(info.bounds, layers) };
+  return { main: arrayTexture(main, size, layers), low: arrayTexture(low, half, litLayers), books: info.books, bounds: boundsTexture(info.bounds, layers) };
 }
 
 /**

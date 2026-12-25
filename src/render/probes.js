@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 import { Pass, colorTarget } from './fullscreen.js';
-import { DepthView, THIN } from './shadows.js';
+import { DepthView, depthTarget } from './shadows.js';
 import { shared, shareTexture } from './chunks.js';
 import { GROUND_ALBEDO, LAYER_STATIC, SKY_RADIANCE, SUN_INTENSITY } from './lighting.js';
 import { SUN_COLOR } from '../shared/constants.js';
@@ -52,8 +52,7 @@ export class ProbeGrid {
     const count = [Math.ceil(size.x / SPACING[0]), Math.ceil(size.y / SPACING[1]), Math.ceil(size.z / SPACING[2])];
     const spacing = new THREE.Vector3(size.x / count[0], size.y / count[1], size.z / count[2]);
     const results = colorTarget(count[0] * count[1], count[2], { count: 2, filter: THREE.NearestFilter });
-    const depth = new THREE.WebGLRenderTarget(MAP_SIZE, MAP_SIZE, { ...THIN, depthTexture: new THREE.DepthTexture(MAP_SIZE, MAP_SIZE, THREE.UnsignedIntType) });
-    Object.assign(depth.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const depth = depthTarget(MAP_SIZE, MAP_SIZE, THREE.UnsignedIntType);
     const view = new DepthView(depth);
     const pass = new Pass(EVALUATE, { map: depth.depthTexture, matrix: view.matrix, direction: new THREE.Vector3(), origin: box.min, spacing, count: new THREE.Vector3(...count), sun: 0 },
       { blending: THREE.CustomBlending, outputs: '' });

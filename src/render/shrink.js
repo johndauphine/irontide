@@ -7,6 +7,13 @@
  */
 const LIMIT = 1024;
 
+/** Apply the same surface-map size policy before packing channels or uploading an image. */
+export async function fitImage(image, limit = LIMIT) {
+  const { width, height } = image, scale = limit / Math.max(width, height);
+  if (scale >= 1) return image;
+  return createImageBitmap(image, { resizeWidth: Math.round(width * scale), resizeHeight: Math.round(height * scale), resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+}
+
 /**
  * @param {import('three').WebGLRenderer} renderer
  * @param {{scene: import('three').Scene, viewScene: import('three').Scene}} scenes
@@ -32,9 +39,9 @@ export async function shrinkTextures(renderer, { scene, viewScene }, preset) {
   });
   let count = 0;
   await Promise.all([...found].map(async ([source, { limit, textures }]) => {
-    const { width, height } = source.data, scale = limit / Math.max(width, height);
-    if (scale >= 1) return;
-    source.data = await createImageBitmap(source.data, { resizeWidth: Math.round(width * scale), resizeHeight: Math.round(height * scale), resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const image = await fitImage(source.data, limit);
+    if (image === source.data) return;
+    source.data = image;
     for (const texture of textures) texture.needsUpdate = true;
     count += 1;
   }));

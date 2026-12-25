@@ -11,9 +11,83 @@ import { FixtureField } from '../src/render/FixtureField.js';
 import { WetReflections, reflectCamera } from '../src/render/WetReflections.js';
 import { shared } from '../src/render/chunks.js';
 import { shrinkTextures } from '../src/render/shrink.js';
+import { sameMips, uniquePages } from '../src/render/mips.js';
+import { packChannels } from '../src/weapons/GunModel.js';
+import { PostChain } from '../src/render/post.js';
 import { WorkLights } from '../src/world/WorkLights.js';
 import { ContactShadows } from '../src/world/ContactShadows.js';
 import { createMaterials } from '../src/world/shaders.js';
+
+test('only identical pages share a layer, including every channel and distant mip', () => {
+  const map = last => new THREE.CompressedTexture([
+    { width: 8, height: 8, data: new Uint8Array(32) },
+    { width: 4, height: 4, data: new Uint8Array(8).fill(last) },
+  ], 8, 8, THREE.RGBA_S3TC_DXT1_Format);
+  const a = map(1), b = map(1);
+  assert.ok(sameMips(a, b));
+  b.colorSpace = THREE.SRGBColorSpace;
+  assert.ok(!sameMips(a, b));
+  const { unique, indices } = uniquePages([[a, map(2)], [map(1), map(3)], [map(1), map(2)], [b, map(2)]]);
+  assert.equal(unique.length, 3);
+  assert.deepEqual(indices, [0, 1, 0, 2]);
+});
+
+test('packed weapon channels preserve authored Z and the entire surface map', () => {
+  const normal = Uint8Array.of(14, 0, 223, 255, 123, 87, 196, 255);
+  const surface = Uint8Array.of(12, 40, 55, 255, 2, 39, 212, 255);
+  assert.deepEqual([...packChannels(normal, surface)], [14, 0, 123, 87]);
+  assert.deepEqual([...surface], [12, 40, 55, 223, 2, 39, 212, 196]);
+});
+
+test('storage counts hardware handles, preloads, cube mip faces and separate MSAA buffers once', () => {
+  const source = new THREE.Texture({ width: 512, height: 512 });
+  source.generateMipmaps = false;
+  const shared = source.clone(), otherSampler = source.clone();
+  const ctx = { scene: new THREE.Scene(), viewScene: new THREE.Scene(),
+    enemies: { assets: { resources: () => ({ textures: [source, shared, otherSampler] }) } } };
+  const render = new RenderSystem(ctx);
+  const target = new THREE.WebGLRenderTarget(512, 512, {
+    samples: 2, depthTexture: new THREE.DepthTexture(512, 512, THREE.FloatType),
+  });
+  const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
+  cube.texture.mipmaps = [256, 128, 64, 32, 16, 8].map(size => ({ width: size, height: size }));
+  render.shadows = {}; render.sky = { target: cube };
+  render.post = { targets: [target, target], meters: [], smaa: {} };
+  const handles = new Map();
+  render.renderer = { properties: { get: object => handles.get(object) ?? {} } };
+  for (const t of [source, otherSampler, target.texture, target.depthTexture, cube.texture]) handles.set(t, { __webglTexture: {} });
+  handles.set(shared, handles.get(source));
+  handles.set(target, { __webglFramebuffer: {}, __webglMultisampledFramebuffer: {} });
+  handles.set(cube, { __webglFramebuffer: [] });
+  assert.deepEqual(render.textureMemory(), { level: 0, other: 2, targets: 10, total: 12 });
+  handles.delete(otherSampler);
+  assert.equal(render.textureMemory().other, 1);
+});
+
+test('post targets reuse dead passes, with isolated depth whenever the scene draws into a texture', () => {
+  const vector = () => ({ value: new THREE.Vector2() });
+  const depthMap = {};
+  const post = Object.assign(Object.create(PostChain.prototype), {
+    renderer: { extensions: { has: () => false } },
+    smaa: { _edgesRT: new THREE.WebGLRenderTarget(), _weightsRT: new THREE.WebGLRenderTarget(), setSize() {} },
+    occlusion: { u: { depthMap, texel: vector() } }, finish: { u: { texel: vector() } },
+    near: { u: { depthMap, size: vector(), scene: {} } },
+    composite: { u: { depthMap, size: vector(), scene: {}, near: {}, halfScene: {}, bloom: {}, extra: {} } },
+  });
+  post.setSize(1920, 1080, 2);
+  assert.equal(post.depthCopy, post.scene);
+  assert.equal(post.soft[0], post.extra[0]);
+  assert.equal(post.display[1], post.smaa._edgesRT);
+  assert.equal(post.targets.length, new Set(post.targets).size);
+  let disposed = 0;
+  post.scene.addEventListener('dispose', () => disposed++);
+  post.setSize(960, 540, 0);
+  assert.equal(disposed, 1);
+  assert.notEqual(post.depthCopy.depthTexture, post.scene.depthTexture);
+  post.renderer.extensions.has = () => true;
+  post.setSize(1920, 1080, 4);
+  assert.notEqual(post.depthCopy.depthTexture, post.scene.depthTexture);
+});
 
 test('near detail follows preset switches and load shedding without reducing the sun atlas', () => {
   const settings = { get(key) { return this[key]; }, get gfx() { return QUALITY[this.quality]; } };
