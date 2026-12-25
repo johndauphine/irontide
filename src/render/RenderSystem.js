@@ -166,6 +166,10 @@ export default class RenderSystem {
     const pick = (name) => settings.get(name) ?? gfx[name];
     this.options = { ao: pick('ao'), bloom: pick('bloom'), motionBlur: pick('motionBlur'), volumetrics: pick('volumetrics'), smaa: gfx.shadowSize >= 2048, samples: gfx.shadowSize >= 4096 ? 4 : gfx.shadowSize >= 2048 ? 2 : 0 };
     if (this.resolution.relief) Object.assign(this.options, { ao: false, volumetrics: false, motionBlur: false, smaa: false, samples: 0 });
+    // One uniform keeps quality changes and automatic load shedding free of shader recompiles.
+    const quality = this.resolution.relief ? null : settings.get('quality');
+    shared.ironDetail.value[0] = quality === 'ultra' ? 1 : quality === 'high' ? 0.75 : 0;
+    shared.ironDetail.value[1] = quality === 'ultra' ? 8 : quality === 'high' ? 4 : 0;
     if (this.shadowSize !== gfx.shadowSize) { this.shadowSize = gfx.shadowSize; this.shadows.configure(gfx, this.renderer.capabilities.maxTextureSize); }
     this.sizeDirty = true;
   }

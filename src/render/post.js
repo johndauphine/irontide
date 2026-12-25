@@ -14,7 +14,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass, colorTarget } from './fullscreen.js';
 import { shared } from './chunks.js';
 import { THIN } from './shadows.js';
-import { SUN_INTENSITY, SUN_TINT, VIEW_DEPTH_RANGE } from './lighting.js';
+import { FOG, SUN_INTENSITY, SUN_TINT, VIEW_DEPTH_RANGE } from './lighting.js';
 
 const HDR = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type };
 const BLOOM_LEVELS = 6;
@@ -43,7 +43,7 @@ uniform vec2 texel; // of the full-size depth
 uniform mat4 viewToWorld, sunMatrix;
 uniform vec4 sun; // direction in view space, w: shafts on
 uniform vec2 gunTan; // tan(half fov) of the first-person camera, x times aspect
-uniform float strength, side, ahead;
+uniform float strength, contact, side, ahead;
 uniform sampler2DShadow sunMap;
 vec2 halfTan;
 vec3 place( vec2 at, float z ) { return vec3( ( at * 2.0 - 1.0 ) * halfTan * z, - z ); }
@@ -69,13 +69,16 @@ void main() {
     vec3 n = normalize( cross( abs( r.z ) < abs( l.z ) ? r : l, abs( u.z ) < abs( d.z ) ? u : d ) );
     p += n * z * 0.002;
     // The gun and the hands get their own small radius, for the contact between fingers, grip and rails.
-    float reach = gun ? 0.055 : 0.75, bias = gun ? 0.0015 + 0.004 * z : 0.015 + 0.0015 * z;
+    // Reuse the eight depth samples for a wider ambient falloff while keeping the inner taps near the contact.
+    float reach = gun ? 0.055 : mix( 0.75, 1.25, contact );
+    float bias = gun ? 0.0015 + 0.004 * z : ( 0.015 + 0.0015 * z ) * ( 1.0 - 0.38 * contact );
+    float inner = gun ? 0.04 : mix( 0.04, 0.018, contact );
     vec2 size = clamp( reach / ( z * halfTan * 2.0 ), vec2( 0.004 ), vec2( 0.16 ) );
     float sum = 0.0;
     for ( int i = 0; i < 8; i ++ ) {
       float k = ( float( i ) + grain ) / 8.0;
       float a = float( i ) * 2.399963 + grain * 6.2831853;
-      vec2 at = centre( here + vec2( cos( a ), sin( a ) ) * size * ( 0.04 + 0.96 * k * k ) );
+      vec2 at = centre( here + vec2( cos( a ), sin( a ) ) * size * ( inner + ( 1.0 - inner ) * k * k ) );
       if ( at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0 ) continue; // Nothing is known outside the picture.
       float other = textureLod( depthMap, at, 0.0 ).x;
       if ( ( other < GUN ) != gun ) continue;
@@ -402,7 +405,7 @@ export class PostChain {
     this.lens = new THREE.Vector4(); this.gunLens = new THREE.Vector2();
     this.focus = new THREE.Vector2(0, 20);
     const depth = { depthMap: null, lens: this.lens, gunLens: this.gunLens, focus: this.focus };
-    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, side: 0.02, ahead: 0.9, sunMap: null, gunTan: new THREE.Vector2() });
+    this.occlusion = new Pass(OCCLUSION, { ...depth, texel: new THREE.Vector2(), viewToWorld: new THREE.Matrix4(), sunMatrix: null, sun: new THREE.Vector4(), strength: 1, contact: 0, side: 0.02, ahead: 0.9, sunMap: null, gunTan: new THREE.Vector2() });
     this.occlusion.u.sunMatrix.value = shared.ironStaticMatrix.value;
     this.smooth = new Pass(SMOOTH, { map: null });
     this.near = new Pass(NEAR, { ...depth, scene: null, size: new THREE.Vector2() });
@@ -488,6 +491,9 @@ export class PostChain {
     if (extra) {
       const { u } = this.occlusion;
       u.strength.value = options.ao ? 1 : 0;
+      // Match the smoothed doorway transition. Protect visibility in the hall and under the dusk work lights.
+      const indoors = THREE.MathUtils.smoothstep(shared.ironFog.value[3], FOG.near, FOG.indoors);
+      u.contact.value = shared.ironDetail.value[0] * (1 - 0.85 * indoors) * (1 - 0.8 * shared.ironFog.value[2]);
       u.sun.value.set(frame.sunInView.x, frame.sunInView.y, frame.sunInView.z, options.volumetrics ? 1 : 0);
       // Indoors the beams stand out against dark walls from every side. Outdoors that would only be a veil.
       u.side.value += (0.008 + 0.15 * (1 - Math.min(1, frame.openness * 2)) - u.side.value) * (this.snap > 0 ? 1 : Math.min(1, frame.dt * 2));

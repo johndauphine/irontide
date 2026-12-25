@@ -16,6 +16,29 @@ drawn once. If one of them moves or is removed, the map is redrawn by itself, bu
 will move with `mesh.userData.shadow = 'dynamic'`. Hiding a static object keeps its shadow; set
 `ctx.render.shadows.dirty = true` after you hide one for good. Static objects must be visible at `engine:ready`.
 
+**Contact and contrast.** High and Ultra use the existing nine static sun samples. Each tap follows the slope of the
+receiving face so the shadow stays closer to its caster. The geometric normal keeps small bumps from moving the
+shadow. Grazing angles keep a conservative bias. The moving atlas, map sizes and blocker search are unchanged.
+The eight ambient occlusion samples cover a wider area while the inner samples stay near contact. The extra reach
+fades indoors and at dusk. The first-person gun keeps its own radius. Daylight fill is reduced only on bright bakes.
+
+**Close surfaces.** `applySettings()` writes `ironDetail` for the level materials. High traces at most four steps into
+nearby masonry, Ultra eight. Both use the existing roughness array and fade relief from 4 to 11 metres and toward
+grazing angles. Brick uses pale mortar and the occlusion channel because the facade kit has no displacement map.
+Use named layer entries in `RELIEF` in `src/world/shaders.js` only for tiling wall materials. Glass and atlas trims
+must keep their UVs. Fine normals reuse the level noise up to 9 metres. On ground they fade with wetness and never
+enter the mirror distortion. Low, Medium and automatic load shedding skip the height trace and extra noise reads.
+
+**Visual checks.** Compare the same preset and time at `yard` (yellow container edge and puddles), `street`
+(cable reel and doors), `containers` (diagonal shadows), and `factory` (dark catwalk). Repeat at dusk. For a
+grazing look at the brick joints, load `?harness=1&only=render,world&quality=ultra`, wait for `__game.ready` and run
+
+```js
+__game.freeCamera({ position: [-16.45, 1.55, 10.95], target: [-14.9, 1.6, 10], fov: 68, hideViewmodel: true });
+__game.step(2);
+__game.render();
+```
+
 **Transparent effects.** Additive materials need `fog: false`. `ctx.render.particleDepth` is filled just before the first
 transparent object. Give soft particles a `renderOrder` above -1e6 (any normal value). Colours are linear HDR: sunlit
 white is about 3, the sky about 0.6, so fire and flashes need 10 to 100.

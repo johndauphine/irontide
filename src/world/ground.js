@@ -104,6 +104,8 @@ const GROUND = /* glsl */`
   float wet = smoothstep( 0.03, 0.53, pool ), water = smoothstep( 0.47, 0.59, pool );
   damp = wet; puddle = water;
   puddleSlope = ( mid.rg - 0.5 ) * 0.004 + ( fine.rg - 0.5 ) * 0.005 + bend * ( 1.0 - water ) * 0.065;
+  // Add grit only to the exposed aggregate, after the mirror has taken its undisturbed slope.
+  bend += levelGrain( at, ironDetail.x * 0.20 * ( 1.0 - wet ) );
   colour *= mix( 1.0, 0.46, wet ); rough = mix( rough, rough * 0.55, wet );
   colour = mix( colour, colour * 0.42 + vec3( 0.006, 0.006, 0.005 ), water ); rough = mix( rough, 0.045, water ); bend = mix( bend, ( fine.rg - 0.5 ) * 0.012, water );
   diffuseColor.rgb = colour; levelRough = clamp( rough, 0.045, 1.0 ); levelMetal = 0.0; levelAo = mix( g.orh.r, 1.0, water ); levelNormalXy = bend * 1.1;

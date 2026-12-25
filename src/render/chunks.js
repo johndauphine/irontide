@@ -30,6 +30,8 @@ export const shared = {
   ironShadow: { value: new Float32Array(4) },
   /** Smallest and largest radius of the filter of the static map in metres. */
   ironSoft: { value: new Float32Array(2) },
+  /** x: nearby surface detail and contact shading, y: maximum masonry trace steps. */
+  ironDetail: { value: new Float32Array(2) },
   /** x: switch, zw: valid range in x of the shared atlas. */
   ironDynamic: { value: new Float32Array(4) },
   ironSun: { value: new Float32Array(4) }, // World direction to the sun, w: 1 when the maps are valid.
@@ -52,6 +54,7 @@ const COMMON = /* glsl */`
 #define IRON_COMMON
 uniform mat4 ironViewToWorld;
 uniform vec4 ironSun;
+uniform vec2 ironDetail;
 uniform vec4 ironFog;
 uniform vec3 ironFogColor;
 uniform vec3 ironFogSun;
@@ -91,11 +94,9 @@ uniform vec3 ironAmbientTint;
 
 // Keep comparison sampling out of varying loops. Some ANGLE drivers infer
 // gradients inside them even for depth textures with a single mip level.
-float ironFour( vec3 c, vec2 a, vec2 b ) {
-  return textureLod( ironStaticMap, c + vec3( a, 0.0 ), 0.0 )
-       + textureLod( ironStaticMap, c - vec3( a, 0.0 ), 0.0 )
-       + textureLod( ironStaticMap, c + vec3( b, 0.0 ), 0.0 )
-       + textureLod( ironStaticMap, c - vec3( b, 0.0 ), 0.0 );
+float ironFour( vec3 c, vec3 a, vec3 b ) {
+  return textureLod( ironStaticMap, c + a, 0.0 ) + textureLod( ironStaticMap, c - a, 0.0 )
+       + textureLod( ironStaticMap, c + b, 0.0 ) + textureLod( ironStaticMap, c - b, 0.0 );
 }
 
 /** Share of sunlight that reaches a point. */
@@ -111,15 +112,21 @@ float ironSunShadow( vec3 position, vec3 normal ) {
     float gap = max( c.z / ironShadow.z - textureLod( ironBlockers, c.xy, 0.0 ).r, 0.0 );
     float wide = clamp( gap * 0.0062, ironSoft.x, ironSoft.y ); // metres
     vec2 radius = ironShadow.xy * wide;
-    // The filter reaches beyond the point, so lift the receiver by what a tilted plane rises over that distance.
-    c.z -= ironShadow.z * wide * min( slope / max( facing, 0.2 ), 3.0 );
+    float lift = ironShadow.z * wide * min( slope / max( facing, 0.2 ), 3.0 );
     if ( ironShadow.w > 4.0 ) {
-      // Rotate the 3 x 3 tent with weights [0.28, 0.44, 0.28] so straight edges see all taps.
-      vec2 a = radius * vec2( 0.949, 0.316 ), b = radius * vec2( -0.316, 0.949 );
-      lit = 0.1936 * textureLod( ironStaticMap, c, 0.0 )
-          + 0.1232 * ironFour( c, a, b ) + 0.0784 * ironFour( c, a + b, a - b );
+      // Follow the receiver plane at each tap instead of lifting the entire shadow off the ground.
+      // Keep some bias for curved meshes and return to the conservative lift at grazing angles.
+      float follow = 0.8 * smoothstep( 0.18, 0.4, facing );
+      vec2 axis = vec2( 0.949, 0.316 ), across = vec2( -axis.y, axis.x );
+      vec2 tilt = ( mat3( ironStaticMatrix ) * normal ).xy / ironShadow.xy * ( wide * ironShadow.z * follow / max( facing, 0.2 ) );
+      vec3 a = vec3( radius * axis, dot( tilt, axis ) ), b = vec3( radius * across, dot( tilt, across ) );
+      c.z -= lift * ( 1.0 - follow );
+      // Slightly tighter tent [0.24, 0.52, 0.24]. Keep all nine taps and the minimum footprint.
+      lit = 0.2704 * textureLod( ironStaticMap, c, 0.0 )
+          + 0.1248 * ironFour( c, a, b ) + 0.0576 * ironFour( c, a + b, a - b );
     } else {
-      lit = 0.25 * ironFour( c, radius * 0.62, radius * vec2( -0.62, 0.62 ) );
+      c.z -= lift;
+      lit = 0.25 * ironFour( c, vec3( radius * 0.62, 0.0 ), vec3( radius * vec2( -0.62, 0.62 ), 0.0 ) );
     }
   }
   if ( ironDynamic.x > 0.0 && lit > 0.0 ) {

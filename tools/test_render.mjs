@@ -4,12 +4,64 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { QUALITY } from '../src/core/settings.js';
+import RenderSystem from '../src/render/RenderSystem.js';
+import { SunShadows } from '../src/render/shadows.js';
 import { FixtureField } from '../src/render/FixtureField.js';
 import { WetReflections, reflectCamera } from '../src/render/WetReflections.js';
 import { shared } from '../src/render/chunks.js';
 import { shrinkTextures } from '../src/render/shrink.js';
 import { WorkLights } from '../src/world/WorkLights.js';
 import { ContactShadows } from '../src/world/ContactShadows.js';
+import { createMaterials } from '../src/world/shaders.js';
+
+test('near detail follows preset switches and load shedding without reducing the sun atlas', () => {
+  const settings = { get(key) { return this[key]; }, get gfx() { return QUALITY[this.quality]; } };
+  const render = new RenderSystem({ settings });
+  render.renderer = { capabilities: { maxTextureSize: 8192 } };
+  render.shadows = new SunShadows(render.toSun);
+  render.resolution = { relief: false };
+  const detail = shared.ironDetail.value, saved = detail.slice();
+  try {
+    for (const [quality, steps, map] of [['ultra', 8, 8192], ['low', 0, 2816], ['medium', 0, 4224], ['high', 4, 5632]]) {
+      settings.quality = quality;
+      render.applySettings();
+      assert.equal(shared.ironDetail.value, detail);
+      assert.equal(detail[0] > 0, steps > 0);
+      assert.equal(detail[1], steps);
+      assert.equal(render.shadows.staticSize, map);
+      assert.equal(render.shadows.taps, steps ? 9 : 4);
+    }
+    render.resolution.relief = true;
+    render.applySettings();
+    assert.deepEqual([...detail], [0, 0]);
+    render.resolution.relief = false;
+    settings.ao = false;
+    render.applySettings();
+    assert.equal(detail[1], 4);
+    assert.equal(render.options.ao, false);
+  } finally { detail.set(saved); }
+});
+
+test('relief follows named masonry layers and reuses the packed maps, leaving glass, trims and paint flat', () => {
+  const layers = ['paint', 'plaster', 'trim', 'brick', 'windows', 'concrete', 'tarp', 'rubble', 'concrete_wall'];
+  const maps = { arch_r: new THREE.Texture(), arch_n: new THREE.Texture() }, noise = new THREE.Texture();
+  const { arch, prop } = createMaterials(maps, { noise, layers, metal: layers.map(() => 0) });
+  const compile = material => {
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader);
+    return shader.uniforms;
+  };
+  const uniforms = compile(arch);
+  assert.equal(uniforms.mapRough.value, maps.arch_r);
+  assert.equal(uniforms.mapNormal.value, maps.arch_n);
+  assert.equal(uniforms.noiseMap.value, noise);
+  assert.equal(Number(arch.defines.LEVEL_BRICK), layers.indexOf('brick'));
+  const depths = Object.fromEntries(layers.map((name, i) => [name, uniforms.reliefOf.value[i]]));
+  for (const name of ['paint', 'trim', 'windows', 'tarp']) assert.equal(depths[name], 0);
+  for (const name of ['plaster', 'brick', 'concrete', 'rubble', 'concrete_wall']) assert.ok(depths[name] > 0 && depths[name] < 0.025);
+  assert.equal(compile(prop).reliefOf, undefined);
+});
 
 test('contact shadows follow a tipped drum and vanish when lifted or removed', () => {
   const scene = new THREE.Scene(), matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion();

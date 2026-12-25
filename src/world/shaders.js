@@ -81,7 +81,54 @@ vec2 levelPlane() {
   vec3 a = abs( vWorldNormal );
   return a.y > 0.65 ? vWorld.xz : a.x > a.z ? vWorld.zy : vWorld.xy;
 }
+/** Fine slopes in world metres. Derivatives come before the distance branch so mips stay stable at the fade. */
+vec2 levelGrain( vec2 at, float gain ) {
+  vec2 dx = dFdx( at ), dy = dFdy( at );
+  float nearWeight = gain * ( 1.0 - smoothstep( 1.5, 9.0, length( vViewPosition ) ) );
+  if ( nearWeight <= 0.0 ) return vec2( 0.0 );
+  vec2 grain = textureGrad( noiseMap, at * 2.9, dx * 2.9, dy * 2.9 ).rg
+             + textureGrad( noiseMap, at * 7.3 + 0.37, dx * 7.3, dy * 7.3 ).ga - 1.0;
+  return grain * nearWeight;
+}
 vec3 levelBake( vec2 at ) { vec3 v = texture2D( lightMapLevel, at ).rgb; return v * v * lightRange.x; }
+`;
+
+/** Maximum relief in metres, keyed by the level's layer names. Atlas trims and glass must keep their original UVs. */
+const RELIEF = { brick: 0.016, plaster: 0.009, rubble: 0.012, concrete: 0.006, concrete_wall: 0.008 };
+
+/** Intersect the view ray with the height packed in the roughness array. */
+const MASONRY = /* glsl */`
+float wallDepth( vec2 at, vec2 dx, vec2 dy ) {
+  vec3 orh = textureGrad( mapRough, vec3( at, vLayer.x ), dx, dy ).rgb;
+  // The facade kit has no displacement. Its blue channel is luminance, so pale mortar is deep.
+  // Combine it with the baked crevices to keep the dark brick faces near the surface.
+  if ( vLayer.x == LEVEL_BRICK ) return clamp( ( orh.b - 0.2 ) * 0.75 + ( 1.0 - orh.r ) * 1.35, 0.0, 1.0 );
+  return 1.0 - orh.b;
+}
+vec2 wallUv( vec2 dx, vec2 dy, float depth, float steps ) {
+  vec3 px = dFdx( vWorld ), py = dFdy( vWorld );
+  vec3 eye = cameraPosition - vWorld;
+  float range = length( eye );
+  if ( steps == 0.0 || depth <= 0.0 || range >= 11.0 ) return vMapUv;
+  vec3 n = normalize( vWorldNormal );
+  float facing = dot( eye, n ) / max( range, 1e-4 );
+  // Fade on edge-on surfaces to avoid stretching the joints along a silhouette.
+  depth *= smoothstep( 0.12, 0.35, facing ) * ( 1.0 - smoothstep( 4.0, 11.0, range ) );
+  vec3 a = cross( py, n ), b = cross( n, px );
+  float area = dot( px, a );
+  if ( depth <= 0.0 || abs( area ) < 1e-12 ) return vMapUv;
+  // Convert metres to UVs using this triangle's frame. Explicit gradients keep the same mip on both sides of a joint.
+  vec2 run = -( dx * dot( eye, a ) + dy * dot( eye, b ) ) * ( depth / ( area * dot( eye, n ) ) );
+  vec2 stepUv = run / steps, at = vMapUv;
+  float before = wallDepth( at, dx, dy );
+  for ( int i = 1; i <= int( steps ); ++ i ) {
+    vec2 next = at + stepUv;
+    float after = wallDepth( next, dx, dy ) - float( i ) / steps;
+    if ( after <= 0.0 ) return mix( at, next, before / max( before - after, 1e-5 ) );
+    at = next; before = after;
+  }
+  return at;
+}
 `;
 
 /** Colour part of the building shader. */
@@ -91,10 +138,14 @@ const ARCH = /* glsl */`
   vec4 broad = texture2D( noiseMap, plane * 0.043 );
   vec4 fine = texture2D( noiseMap, plane * 0.31 );
   float wall = 1.0 - smoothstep( 0.5, 0.8, abs( vWorldNormal.y ) );
-  vec3 colour = texture( mapColor, vec3( vMapUv, vLayer.x ) ).rgb;
-  vec3 orh = texture( mapRough, vec3( vMapUv, vLayer.x ) ).rgb;
-  vec2 bend = texture( mapNormal, vec3( vMapUv, vLayer.x ) ).ga * 2.0 - 1.0;
-  float metal = metalOf[ int( vLayer.x + 0.5 ) ];
+  int layer = int( vLayer.x + 0.5 );
+  vec2 dx = dFdx( vMapUv ), dy = dFdy( vMapUv );
+  float depth = vLayer.w == 1.0 ? 0.0 : reliefOf[ layer ] * wall * ironDetail.x;
+  vec2 at = wallUv( dx, dy, depth, ironDetail.y );
+  vec3 colour = textureGrad( mapColor, vec3( at, vLayer.x ), dx, dy ).rgb;
+  vec3 orh = textureGrad( mapRough, vec3( at, vLayer.x ), dx, dy ).rgb;
+  vec2 bend = textureGrad( mapNormal, vec3( at, vLayer.x ), dx, dy ).ga * 2.0 - 1.0;
+  float metal = metalOf[ layer ];
   vec3 tint = vTint.rgb;
   if ( vLayer.w > 1.5 && vLayer.w < 2.5 ) { // Two-tone paint: dark green up to the chest.
     float line = smoothstep( 1.46, 1.48, vWorld.y + ( fine.a - 0.5 ) * 0.02 );
@@ -108,9 +159,10 @@ const ARCH = /* glsl */`
     float gap = field - ( 0.27 + damage * 0.42 );
     float bare = 1.0 - smoothstep( -0.012, 0.012, gap );
     float rim = 1.0 - smoothstep( 0.0, 0.055, abs( gap - 0.02 ) );
-    vec3 under = texture( mapColor, vec3( vMapUv * 1.17, vLayer.y ) ).rgb;
-    vec3 orhUnder = texture( mapRough, vec3( vMapUv * 1.17, vLayer.y ) ).rgb;
-    vec2 bendUnder = texture( mapNormal, vec3( vMapUv * 1.17, vLayer.y ) ).ga * 2.0 - 1.0;
+    vec3 lower = vec3( at * 1.17, vLayer.y );
+    vec3 under = textureGrad( mapColor, lower, dx * 1.17, dy * 1.17 ).rgb;
+    vec3 orhUnder = textureGrad( mapRough, lower, dx * 1.17, dy * 1.17 ).rgb;
+    vec2 bendUnder = textureGrad( mapNormal, lower, dx * 1.17, dy * 1.17 ).ga * 2.0 - 1.0;
     colour = mix( colour * ( 1.0 - rim * 0.22 ), under * ( 0.75 + 0.25 * smoothstep( 0.0, 0.03, -gap ) ), bare );
     orh = mix( orh, orhUnder, bare ); metal = mix( metal, metalOf[ int( vLayer.y + 0.5 ) ], bare );
     bend = mix( bend, bendUnder, bare );
@@ -121,6 +173,7 @@ const ARCH = /* glsl */`
     bend = ( broad.rg - 0.5 ) * 0.035;
   } else {
     // Dirt: broad tone changes, runs down the walls, splash and dust near the ground.
+    bend += levelGrain( plane, ironDetail.x * 0.16 );
     colour *= 0.80 + 0.42 * broad.r;
     float runs = texture2D( noiseMap, vec2( ( plane.x + plane.y * 0.02 ) * 0.17, plane.y * 0.036 ) ).b;
     colour *= mix( 1.0, 0.62 + 0.5 * runs, wall * 0.75 );
@@ -213,6 +266,7 @@ const PROP = /* glsl */`
   vec3 colour = texture( mapColor, vec3( vMapUv, vLayer.x ) ).rgb * vTint.rgb;
   vec3 arm = texture( mapRough, vec3( vMapUv, vLayer.x ) ).rgb;
   levelNormalXy = texture( mapNormal, vec3( vMapUv, vLayer.x ) ).ga * 2.0 - 1.0;
+  levelNormalXy += levelGrain( levelPlane(), ironDetail.x * 0.13 );
   colour *= 0.84 + 0.32 * fine.g;
   float dust = smoothstep( 0.55, 0.95, vWorldNormal.y ) * smoothstep( 0.35, 0.8, fine.r ) * 0.45;
   colour = mix( colour, vec3( 0.21, 0.18, 0.14 ), dust * step( 0.5, arm.g + 0.4 ) );
@@ -269,6 +323,8 @@ const AMBIENT = /* glsl */`
     float shape = dot( n, vec3( 0.0, 0.45, 0.0 ) + ironSun.xyz * vec3( 0.35, 0.0, 0.35 ) ) - dot( flatNormal, vec3( 0.0, 0.45, 0.0 ) + ironSun.xyz * vec3( 0.35, 0.0, 0.35 ) );
     probeLight = bakedLight * clamp( 1.0 + shape, 0.35, 1.8 );
     levelShade = clamp( dot( bakedLight, vec3( 0.3, 0.59, 0.11 ) ) / 1.6, 0.0, 1.0 );
+    // Pull back broad sky fill in daylight, protecting the darkest rooms and all of the dusk light balance.
+    probeLight *= 1.0 - 0.12 * ironDetail.x * ( 1.0 - ironFog.z ) * smoothstep( 0.28, 0.8, levelShade );
   }
   irradiance += probeLight;
 }`;
@@ -330,10 +386,11 @@ function cutDepthMaterial(uniforms) {
 export function createMaterials(maps, { noise, light, lightRange, metal, layers, windTime }) {
   const base = { noiseMap: { value: noise }, lightMapLevel: { value: light }, lightRange: { value: lightRange } };
   const of = (set) => ({ ...base, mapColor: { value: maps[`${set}_c`] }, mapNormal: { value: maps[`${set}_n`] }, mapRough: { value: maps[`${set}_r`] ?? null } });
-  const metals = { metalOf: { value: Float32Array.from(metal) } };
-  const metalHead = `uniform float metalOf[ ${metal.length} ];\n`;
+  const reliefOf = { value: Float32Array.from(layers, name => RELIEF[name] ?? 0) };
+  const archHead = `uniform float metalOf[ ${metal.length} ], reliefOf[ ${layers.length} ];\n${MASONRY}`;
   const standard = (name, options = {}) => new THREE.MeshStandardMaterial({ name, ...options });
-  const arch = levelMaterial(standard('level-arch'), ARCH, { ...of('arch'), ...metals, windTime }, metalHead, NORMAL, ROOMS);
+  const arch = levelMaterial(standard('level-arch'), ARCH, { ...of('arch'), metalOf: { value: Float32Array.from(metal) }, reliefOf, windTime }, archHead, NORMAL, ROOMS);
+  arch.defines.LEVEL_BRICK = layers.indexOf('brick').toFixed(1);
   arch.defines.STREET_FABRIC = layers.indexOf('tarp').toFixed(1);
   const prop = levelMaterial(standard('level-prop'), PROP, of('prop'));
   const cut = levelMaterial(standard('level-cut', { side: THREE.DoubleSide }), CUT, of('cut'));
