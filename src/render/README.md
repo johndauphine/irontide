@@ -56,3 +56,45 @@ textures (uncompressed ones over 1K are halved, see `shrink.js`), and on the fir
 shows a table. `info()` covers one frame with all passes; `draws` counts the parts of multi-draws.
 
 `?profile` in the URL fills `ctx.render.info().gpu` with GPU milliseconds per pass.
+
+### Combat benchmark and texture storage
+
+Use the same hardware, browser and production build settings for every run. Start a preview with
+`npm run build` and `npm run preview -- --host 127.0.0.1`. With Playwright for Node available and Edge
+installed, run the following from the repository root. Change the URL if the port is busy. Set
+`BROWSER_CHANNEL` to use another installed Chromium channel.
+
+```sh
+node tools/bench_combat.mjs trace http://127.0.0.1:4173/ shots/combat
+node tools/bench_combat.mjs time http://127.0.0.1:4173/ shots/combat/run1
+node tools/bench_combat.mjs uncapped http://127.0.0.1:4173/ shots/combat/uncapped1
+```
+
+The harness runs all systems at High, 1920 × 1080, scale 1. It uses a fixed 1/60 s simulation tick per
+frame and a seeded yard fight with mission waves, three extra hostiles, strafing, aiming, fire, a grenade
+and two weapon changes. The player is invulnerable to keep the fight going. Each run warms 264 frames
+then measures 420. Verify the GPU string, sample count, combat counters, scale and errors in the JSON.
+Use fresh output directories and alternate the builds for at least three runs each. Timing samples are
+wall-clock intervals between animation frames and include browser pacing. `uncapped` requests no browser
+frame limit or GPU vsync for that process. These numbers describe headless throughput. Display latency is unmeasured.
+
+Only `trace` wraps WebGL allocation and deletion calls. It saves live texture and renderbuffer sizes,
+per-frame totals, a peak reset at the end of warm-up, then a separate peak for a five-weapon inventory
+exercise. The PNGs and quality switches are outside the timing runs. Compare scenes at the same camera
+pose. Ambient particles may vary slightly. All storage figures are nominal bytes. Divide by 1,048,576
+for MiB. WebGL cannot report physical residency, driver alignment, retained driver copies or the cost
+of the window compositor. The tool measures the game's WebGL2 context and excludes the swap chain,
+CPU images, geometry and unrelated browser allocations. Check `unknown` and the reported GL errors
+before trusting a new format or device.
+
+The cheaper in-game `textureMemory()` estimates live storage by WebGL handle, including hidden preloads,
+cube faces, compressed mip chains, depth and MSAA. Keep the following lifetimes in sync with the passes.
+
+- Sun and probe targets use external depth-only framebuffers. Their depth textures still belong to three.
+- With separate MSAA renderbuffers, the scene's resolve texture holds the particle depth until the final
+  resolve. Other paths use a separate copy to prevent a framebuffer feedback loop.
+- The occlusion scratch image is free for near blur after smoothing. SMAA finishes reading edges before
+  its final blend, so the blend can overwrite those edges. Recheck these dependencies when upgrading three.
+- Packed weapon maps preserve all six source channels. The normal's Z component lives in the surface
+  texture's alpha so its filtered value survives at every distance. Soldiers use the level's native
+  S3TC transcode on supported hardware. Its rounding can differ from BC7. Texture sizes stay unchanged.
