@@ -36,6 +36,7 @@ const log = createLogger('render');
 const _quaternion = new THREE.Quaternion();
 const _matrix = new THREE.Matrix4();
 const noop = () => {};
+const outputRatio = () => Math.min(globalThis.devicePixelRatio || 1, 1.5);
 /** Lets the browser draw one frame. The timer is for hidden tabs, which get no frames. */
 const nextFrame = () => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 100); });
 
@@ -164,7 +165,9 @@ export default class RenderSystem {
   applySettings() {
     const { settings } = this.ctx, { gfx } = settings;
     const pick = (name) => settings.get(name) ?? gfx[name];
-    this.options = { ao: pick('ao'), bloom: pick('bloom'), motionBlur: pick('motionBlur'), volumetrics: pick('volumetrics'), smaa: gfx.shadowSize >= 2048, samples: gfx.shadowSize >= 4096 ? 4 : gfx.shadowSize >= 2048 ? 2 : 0 };
+    const samples = gfx.shadowSize >= 4096 ? 4 : gfx.shadowSize >= 2048 ? 2 : 0;
+    this.options = { ao: pick('ao'), bloom: pick('bloom'), motionBlur: pick('motionBlur'), volumetrics: pick('volumetrics'),
+      smaa: gfx.shadowSize >= 2048, samples: this.resolution.high4K ? 0 : samples };
     if (this.resolution.relief) Object.assign(this.options, { ao: false, volumetrics: false, motionBlur: false, smaa: false, samples: 0 });
     // One uniform keeps quality changes and automatic load shedding free of shader recompiles.
     const quality = this.resolution.relief ? null : settings.get('quality');
@@ -185,13 +188,19 @@ export default class RenderSystem {
   /** Fit the canvas and the targets to the window and to the current scale. */
   resize() {
     const { camera, viewCamera, settings } = this.ctx;
-    this.sizeDirty = false;
     // The canvas keeps the sharpness of the screen even when the scene is drawn smaller.
-    const screen = Math.min(globalThis.devicePixelRatio || 1, 1.5);
+    this.outputRatio = outputRatio();
     this.renderer.setPixelRatio(1);
-    this.renderer.setSize(Math.round(innerWidth * screen), Math.round(innerHeight * screen), false);
-    const scale = settings.gfx.scale * this.resolution.scale;
-    this.post.setSize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)), this.options.samples);
+    this.renderer.setSize(Math.round(innerWidth * this.outputRatio), Math.round(innerHeight * this.outputRatio), false);
+    const { drawingBufferWidth: width, drawingBufferHeight: height } = this.renderer.getContext();
+    if (this.resolution.setOutput(width, height)) this.applySettings();
+    this.sizeDirty = false;
+    // At 4K High, the 0.8 step is relative to the output. Other presets scale from CSS pixels.
+    const { high4K, scale } = this.resolution;
+    const sceneScale = high4K ? scale : settings.gfx.scale * scale;
+    const sceneWidth = (high4K ? width : innerWidth) * sceneScale;
+    const sceneHeight = (high4K ? height : innerHeight) * sceneScale;
+    this.post.setSize(Math.max(2, Math.round(sceneWidth)), Math.max(2, Math.round(sceneHeight)), this.options.samples);
     camera.aspect = viewCamera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   }
@@ -278,6 +287,7 @@ export default class RenderSystem {
 
   #restore() {
     log.info('graphics context restored');
+    this.sizeDirty = true;
     this.ctx.world?.art?.reflections?.invalidate();
     this.post.makeDirt(); this.post.snap = 3;
     this.ctx.scene.environment = this.ctx.viewScene.environment = this.sky.environment(this.renderer);
@@ -393,7 +403,7 @@ export default class RenderSystem {
     this.time += dt;
     if (this.resolution.measure()) { this.applySettings(); }
     this.#watch();
-    if (this.sizeDirty) this.resize();
+    if (this.sizeDirty || this.outputRatio !== outputRatio()) this.resize();
     renderer.info.reset();
     this.timings.begin();
 

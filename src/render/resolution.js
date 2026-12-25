@@ -11,11 +11,25 @@ const TARGET_MS = 16.4;
 
 export class Resolution {
   /** @param {object} settings @param {boolean} enabled false in harness mode, where the clock means nothing */
-  constructor(settings, enabled = true) { this.settings = settings; this.enabled = enabled; this.reset(); }
+  constructor(settings, enabled = true) { this.settings = settings; this.enabled = enabled; this.uhd = false; this.reset(); }
 
   get scale() { return STEPS[this.step]; }
+  get high4K() { return this.uhd && this.settings.get('quality') === 'high'; }
 
-  reset() { this.step = 0; this.relief = false; this.average = 16; this.slowFor = 0; this.fastFor = 0; this.patience = 8; this.last = 0; }
+  /** The output buffer determines the High preset's starting step, even with automatic scaling off. */
+  setOutput(width, height) {
+    const before = this.high4K;
+    this.uhd = Math.max(width, height) >= 3840 && Math.min(width, height) >= 2160;
+    if (this.high4K === before) return false;
+    this.reset();
+    return true;
+  }
+
+  reset() {
+    this.firstStep = this.high4K ? STEPS.indexOf(0.8) : 0;
+    this.step = this.firstStep;
+    this.relief = false; this.average = 16; this.slowFor = 0; this.fastFor = 0; this.patience = 8; this.last = 0;
+  }
 
   /** Call once per frame. @returns {boolean} true when the scale or `relief` has changed. */
   measure() {
@@ -40,7 +54,7 @@ export class Resolution {
       this.patience = Math.min(this.patience * 1.6, 120);
       return true;
     }
-    if (this.fastFor > this.patience && (this.relief || this.step > 0)) {
+    if (this.fastFor > this.patience && (this.relief || this.step > this.firstStep)) {
       if (this.relief) this.relief = false; else this.step -= 1;
       this.fastFor = 0;
       return true;
