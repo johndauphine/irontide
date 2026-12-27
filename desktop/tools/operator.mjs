@@ -1,7 +1,7 @@
 // Equip the operator using the same gun bounds, hand rotations, finger grips
 // and player-specific offsets as PlayerBody. No duplicate gun or soldier mesh.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { Quaternion, Texture, Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { B, BODY_BONES, RestSkeleton } from '../../src/enemies/skeleton.js';
 import { MotionLibrary } from '../../src/enemies/motion.js';
@@ -11,13 +11,11 @@ import { GunModel } from '../../src/weapons/GunModel.js';
 import { WEAPONS } from '../../src/weapons/definitions.js';
 import { bodyGun } from '../../src/player/bodyGuns.js';
 import { SHOULDER } from '../../src/player/tuning.js';
+import { gunContext } from './gun-context.mjs';
 
 const file = path => new URL('../data/operator/' + path, import.meta.url);
 const bytes = path => new Uint8Array(readFileSync(new URL('../../public/assets/' + path, import.meta.url))).buffer;
-const assets = {
-  gltf: path => new GLTFLoader().parseAsync(bytes(path), ''),
-  texture: async () => new Texture(),
-};
+const context = gunContext(path => new GLTFLoader().parseAsync(bytes(path), ''));
 const bin = bytes('enemies/rifleman.bin');
 const length = new DataView(bin).getUint32(0, true);
 const header = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, length)));
@@ -43,7 +41,7 @@ for (const [id, hands] of Object.entries(GRIPS)) {
 }
 const holds = {}, live = {};
 for (const [id, definition] of Object.entries(WEAPONS)) {
-  const model = await new GunModel(definition).load(assets);
+  const model = await new GunModel(definition).load(context);
   const hold = live[id] = bodyGun(model, guns);
   const { stock, butt, eye, sight, reach, guard, pump } = hold;
   const grips = {};

@@ -53,3 +53,7 @@ day_dusk={
 "type": "float",
 "value": 0.0
 }
+day_lamp_fill={
+"type": "float",
+"value": 1.0
+}

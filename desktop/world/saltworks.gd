@@ -36,6 +36,8 @@ var _open := PackedByteArray()
 var _indoors := 0.0
 var _eye := Vector3.INF
 var _quality := 1
+var _live := preload("res://world/live_light.gd").new()
+var _lit_from := Vector3.INF
 const MIRROR_LIGHT := 1 << 17
 static var _dressed := {}
 
@@ -64,6 +66,8 @@ func build(dusk: bool, quality: int) -> void:
 	if _hdr:
 		_build_mirror()
 	_build_lamps(index.fixtures)
+	if _hdr:
+		_live.setup(_lamps)
 	add_child(props)
 	if _hdr:
 		dress(self)
@@ -373,8 +377,11 @@ func set_quality(quality: int) -> void:
 		item.visibility_range_end = [16.0, 30.0, 48.0, 90.0][quality]
 		item.visibility_range_end_margin = 2.0
 		item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if quality >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Forward+ reads the browser's lamp field, unless live_light.gd lights the fixtures themselves.
+	var lit := _live.apply(quality == 3) if _hdr else quality > 0
+	_lit_from = Vector3.INF
 	for light in _lamps:
-		light.visible = quality > 0 and not _hdr # Forward+ reads the browser's lamp field.
+		light.visible = lit
 
 func set_dusk(dusk: bool) -> void:
 	var direction := _direction
@@ -534,6 +541,9 @@ func follow(dt: float) -> void:
 	if camera.global_position.distance_squared_to(_eye) > 25.0:
 		_film.snap = 3 # A respawn or a new view, not a step: meter the light at once.
 	_eye = camera.global_position
+	if _eye.distance_squared_to(_lit_from) > 1.0:
+		_lit_from = _eye
+		_live.follow(_eye)
 	var open := openness(_eye)
 	var closed := 1.0 - minf(1.0, open * 2.0)
 	var blend := 1.0 if _film.snap > 0 else minf(1.0, dt * 2.0)

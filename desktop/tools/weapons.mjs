@@ -1,7 +1,7 @@
 // Three is only needed at export time. The web rig solves finger contacts on
 // the actual gun, then Godot plays the original splines, springs and arm IK live.
 import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
-import { Scene, PerspectiveCamera, Texture, MeshStandardMaterial, Euler, Vector3 } from 'three';
+import { Scene, PerspectiveCamera, MeshStandardMaterial, Euler, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Viewmodel } from '../../src/weapons/Viewmodel.js';
@@ -11,6 +11,7 @@ import { LOADOUT, MAX_SLOTS, WEAPONS, GRENADE, SMOKE, MELEE } from '../../src/we
 import { POSES } from '../../src/weapons/poses.js';
 import { Debris } from '../../src/fx/Debris.js';
 import { GRAVITY } from '../../src/shared/constants.js';
+import { gunContext } from './gun-context.mjs';
 
 const source = new URL('../../public/assets/', import.meta.url);
 const out = new URL('../data/weapons/', import.meta.url);
@@ -30,16 +31,12 @@ globalThis.FileReader = class {
   }
 };
 globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };
-const assets = {
-  async gltf(path) {
-    const bytes = await readFile(new URL(path, source));
-    return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-  },
-  async texture(path) {
-    if (!motionOnly) await copyFile(new URL(path, source), new URL(path.split('/').pop(), out));
-    return new Texture();
-  }
-};
+const context = gunContext(async (path) => {
+  const bytes = await readFile(new URL(path, source));
+  return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+}, async (path) => {
+  if (!motionOnly) await copyFile(new URL(path, source), new URL(path.split('/').pop(), out));
+});
 const data = { weapons: WEAPONS, loadout: LOADOUT, max_slots: MAX_SLOTS, grenade: GRENADE,
   gravity: GRAVITY, smoke: SMOKE, melee: MELEE, open: [...POSES.open], relaxed: [...POSES.relaxed],
   clips: {}, rigs: {} };
@@ -98,14 +95,14 @@ function sampleMotion(vm, d, clips) {
 
 for (const d of Object.values(WEAPONS)) {
   const viewScene = new Scene();
-  const vm = new Viewmodel({ assets, viewScene, viewCamera: new PerspectiveCamera() });
+  const vm = new Viewmodel({ ...context, viewScene, viewCamera: new PerspectiveCamera() });
   await vm.load({ [d.id]: d });
   vm.equip(d.id, [d]);
   const clips = { ...CLIPS.any, ...CLIPS[d.clip] };
   data.clips[d.id] = Object.fromEntries(Object.entries(clips).map(([name, clip]) =>
     [name, { ...clip, seconds: clipSeconds(d.timing, name), hold: clip.hold ?? 1 }]));
   if (reference) {
-    const test = new Viewmodel({ assets, viewScene: new Scene(), viewCamera: new PerspectiveCamera() });
+    const test = new Viewmodel({ ...context, viewScene: new Scene(), viewCamera: new PerspectiveCamera() });
     await test.load({ [d.id]: d });
     test.equip(d.id, [d]);
     samples[d.id] = sampleMotion(test, d, clips);
