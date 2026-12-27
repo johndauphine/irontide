@@ -251,6 +251,7 @@ func _smoke() -> void:
 
 func _benchmark() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	game.dusk = "--dusk" in OS.get_cmdline_user_args()
 	game.deploy()
 	await _frames(90)
 	# Repeat an identical stationary combat view. Freeze AI after settling the poses.
@@ -265,6 +266,11 @@ func _benchmark() -> void:
 	var enhanced: bool = game.enhanced
 	var presets := [1,0,2,3,1,2,3,3] if enhanced else [1,0,2,1,2]
 	var live := 4 if enhanced else 3
+	var heavy := 7
+	if enhanced and "--ultra" in OS.get_cmdline_user_args(): # Still, live and heavy, Ultra only.
+		presets = [3,3,3]
+		live = 1
+		heavy = 2
 	for pass_index in presets.size():
 		var q: int = presets[pass_index]
 		if pass_index == live:
@@ -279,7 +285,7 @@ func _benchmark() -> void:
 		if "--double" in OS.get_cmdline_user_args(): # As many pixels as a screen of twice the size.
 			get_viewport().scaling_3d_scale *= 2.0
 			if q > 1: get_viewport().msaa_3d = Viewport.MSAA_2X
-		var fight := pass_index == 7
+		var fight := pass_index == heavy
 		if fight: print("Heavy fight: an explosion each second and ten bullet hits a second")
 		for i in 80:
 			await RenderingServer.frame_post_draw

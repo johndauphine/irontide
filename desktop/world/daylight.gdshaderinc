@@ -6,6 +6,7 @@ global uniform sampler3D day_lamps : filter_linear, repeat_disable;
 global uniform vec3 day_corner;
 global uniform vec3 day_extent;
 global uniform float day_dusk;
+global uniform float day_lamp_fill; // Below 1 while live_light.gd lights the fixtures.
 const vec3 DAY_TINT = vec3(0.26, 0.34, 0.47);
 const float DAY_ROWS = 10.0;
 
@@ -29,7 +30,7 @@ void daylight(vec3 day_at, vec3 day_face, vec3 day_normal, vec3 to_eye, float da
 	vec3 day_tint = mix(vec3(1.0), DAY_TINT, day_dusk);
 	vec3 day_lamp = vec3(0.0);
 	if (day_dusk > 0.5) {
-		day_lamp = textureLod(day_lamps, (day_at - vec3(-48.0, -1.5, -39.0)) / vec3(96.0, 18.0, 90.0), 0.0).rgb * 5.0;
+		day_lamp = textureLod(day_lamps, (day_at - vec3(-48.0, -1.5, -39.0)) / vec3(96.0, 18.0, 90.0), 0.0).rgb * 5.0 * day_lamp_fill;
 	}
 	float day_open = clamp(day_sky.x + dot(day_sky.yzw, day_normal), 0.0, 1.0) * day_gain;
 	day_open = min(day_open, 0.985) * (1.0 - day_baked.a);
