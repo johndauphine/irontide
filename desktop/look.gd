@@ -22,6 +22,8 @@ func run(runner, only: String) -> void:
 		await close()
 	if only == "effects":
 		await effects()
+	if only == "soldiers":
+		await soldiers()
 	if only in ["", "pages"]:
 		await pages()
 	if only in ["", "play"]:
@@ -118,6 +120,45 @@ func close() -> void:
 			await shot("close%d-%s" % [level, id])
 	game.hud.set_process(true)
 	game.hud.show()
+
+# Each kind of soldier in the sun of the yard, whole and from the chest up, then the player's hands.
+func soldiers() -> void:
+	game.deploy(false, true)
+	game.mission.process_mode = Node.PROCESS_MODE_DISABLED
+	game.player.invulnerable = true
+	await suite._frames(100)
+	game.hud.hide()
+	await shot("hands")
+	game.arsenal.hide()
+	var view: Dictionary = game.level.views.yard
+	var eye: Vector3 = game.player.vec(view.position)
+	var ahead := eye.direction_to(game.player.vec(view.target))
+	ahead = Vector3(ahead.x, 0, ahead.z).normalized()
+	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
+	var sun: Vector3 = game.player.vec(JSON.parse_string(FileAccess.get_file_as_string("res://data/world/world.json")).sun)
+	var at := eye + ahead * 4.0
+	for i in 400: # The nearest open spot in the sun.
+		var spot := eye + ahead * (3.0 + (i / 20) * 0.8) + ahead.cross(Vector3.UP) * ((i % 20) * 0.6 - 6.0)
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(spot, spot + sun.normalized() * 80.0, 1)).is_empty():
+			at = spot
+			break
+	game.lookout.make_current()
+	for kind in game.squad._types:
+		game.squad.clear()
+		seed(7)
+		game.squad.spawn(kind, at)
+		var actor = game.squad.alive.back()
+		actor.set_physics_process(false)
+		var feet: Vector3 = actor.global_position
+		var toward := (sun.slide(Vector3.UP).normalized() - ahead * 0.6).normalized()
+		actor.rig.reset(feet, atan2(-toward.x, -toward.z))
+		actor.rig.neutral()
+		for i in 60:
+			actor.rig.update(1.0 / 60.0)
+		for frame in [["", 2.6, 1.0, 48.0], ["-bust", 1.15, 1.45, 40.0]]:
+			game.lookout.fov = frame[3]
+			game.lookout.look_at_from_position(feet + toward.rotated(Vector3.UP, 0.45) * frame[1] + Vector3.UP * (frame[2] + 0.15), feet + Vector3.UP * frame[2])
+			await shot("soldier-" + kind + frame[0])
 
 ## One page as it looks once every transition has ended.
 func page(id: String) -> void:
