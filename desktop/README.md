@@ -10,6 +10,7 @@ After building from source (see [Rebuild](#rebuild)), double-click **Play.cmd** 
 - On High and Ultra the 3D picture drops to as little as 60% of the window's resolution when needed to hold 60 frames a second, and is then sharpened. Menus and text always keep every pixel. `world/pace.gd` does this.
 - **Medium** uses 85% resolution, 2× MSAA, nearer shadows and fewer effects. **Low** uses 67% resolution, smaller texture mips and fewer particles. It disables shadow maps and the extra screen effects.
 - Run `build\Irontide.exe --rendering-method forward_plus --rendering-driver vulkan -- --quality-plus` to start in the highest preset even when a different preset is saved. Opening the game leaves saved preferences intact.
+- High and Ultra load walls, ground, props, fences and plants at twice the browser's texture size when the build has them (see [Rebuild](#rebuild)). They take 0.9 GB of disk and 0.7 GB more graphics memory, and cost no measurable frame rate on an RTX Spark N1X. Medium and Low keep the browser's textures. Add `--web-textures` after the `--` to compare.
 - **Trial:** add `--live-light` after the `--` to light the lamps for real at dusk on Ultra. The three nearest cast shadows. It costs 3 to 5 ms a frame at 2880 x 1800 on an RTX Spark N1X, and the afternoon does not change. `world/live_light.gd` lists what else was tried.
 - **Play-Compatibility.cmd** starts the same build with OpenGL 3.3 and S3TC instead of the default Vulkan path. Try this with Low on a lower-power GPU.
 - **F5** switches between first-person and over-the-shoulder cameras. **F11** toggles fullscreen. Esc or P pauses. Hold Tab for mission statistics.
@@ -50,6 +51,8 @@ npm ci
 npm install --prefix desktop/.tools --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
 ./desktop/Build.ps1 -Check -Godot 'C:\tools\Godot_v4.8-stable_windows_arm64_console.exe' -Template 'C:\tools\templates\windows_release_arm64.exe'
 ```
+
+For the sharper textures of High and Ultra, run `node desktop/tools/originals.mjs` once before building. It fetches about 1.5 GB of CC0 originals from Poly Haven, the library the browser's textures came from, into `desktop/.tools/originals`. The build then packs them with `tools/sharpen.gd`. Without them the game uses the browser's textures on every preset.
 
 The optional `-Node` switch selects a portable Node executable. The build reads shared mission, tuning, weapon, AI and art sources. It creates a private Vite reference under `desktop/.tools`, decodes Saltworks, adapts the web material shader blocks and samples the actual animation and physics code. Repeat the bake after changing browser sources. The generated data, captures, build folders and tools cache stay out of Git and the web distribution. Open `desktop/project.godot` in Godot after the first bake.
 

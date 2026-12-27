@@ -86,6 +86,13 @@ try {
     }
     $baseArgs = @('--headless','--audio-driver','Dummy','--path',$PSScriptRoot,'--log-file',"$PSScriptRoot\.tools\build-engine.log")
     Invoke-IrontideCommand $Godot ($baseArgs + @('--import'))
+    if (Test-Path -LiteralPath '.tools\originals') {
+        # Sharper textures for High and Ultra. tools/originals.mjs fetches their sources.
+        if (-not $SkipBake) { Invoke-IrontideCommand $Godot ($baseArgs + @('--script','res://tools/sharpen.gd')) }
+    } else {
+        # A pack from an older bake may no longer fit the level.
+        Remove-Item -LiteralPath 'data\world\sharp.bin','data\world\sharp.json' -ErrorAction SilentlyContinue
+    }
     if ($Check) {
         foreach ($test in @('world/check.gd','tools/check-air.gd','enemies/check.gd','enemies/deaths.gd','weapons/test.gd','weapons/test_props.gd','weapons/parity.gd','tools/check-camera.gd','tools/check-gamepad.gd','operator/check.gd','operator/presentation.gd')) {
             Invoke-IrontideCommand $Godot ($baseArgs + @('--fixed-fps','60','--quit-after','3600','--script',"res://$test"))

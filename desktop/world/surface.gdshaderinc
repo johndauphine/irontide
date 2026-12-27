@@ -157,7 +157,7 @@ void fragment() {
 #ifdef CUT_SURFACE
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Keep the coverage of thin leaves and wires when they get smaller than a texel.
-	vec2 span = UV * 1024.0;
+	vec2 span = UV * vec2(textureSize(pigment, 0).xy);
 	float level = max(0.0, 0.5 * log2(max(dot(dFdx(span), dFdx(span)), dot(dFdy(span), dFdy(span)))));
 	if (texel.a * (1.0 + level * 0.28) < 0.45) discard;
 #else

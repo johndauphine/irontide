@@ -76,15 +76,22 @@ async function uniform(doc, look, scene) {
     }
     return data;
   }
+  const position = field('position', 3, 65535), normal = field('normal', 3, 127);
   const attributes = {
-    POSITION: access(doc, 'VEC3', field('position', 3, 65535)),
-    NORMAL: access(doc, 'VEC3', field('normal', 3, 127)),
+    POSITION: access(doc, 'VEC3', position),
+    NORMAL: access(doc, 'VEC3', normal),
     TANGENT: access(doc, 'VEC4', field('tangent', 4, 127)),
     TEXCOORD_0: access(doc, 'VEC2', field('uv', 2, 65535)),
     JOINTS_0: access(doc, 'VEC4', field('skinIndex', 4)),
     WEIGHTS_0: access(doc, 'VEC4', field('skinWeight', 4, 255)),
     COLOR_0: access(doc, 'VEC3', field('occlusion', 3, 255)),
   };
+  // The bind pose stays with each vertex, so that cloth.gdshader can lay its weave at one scale on every garment.
+  // Godot reads these pairs of UV sets as CUSTOM0 (position) and CUSTOM1 (normal).
+  for (const [set, source] of [[2, position], [4, normal]]) {
+    attributes['TEXCOORD_' + set] = access(doc, 'VEC2', Float32Array.from({ length: source.length / 3 * 2 }, (_, i) => source[(i >> 1) * 3 + i % 2]));
+    attributes['TEXCOORD_' + (set + 1)] = access(doc, 'VEC2', Float32Array.from({ length: source.length / 3 * 2 }, (_, i) => i % 2 ? 0 : source[(i >> 1) * 3 + 2]));
+  }
   const materials = (await io.read(join(src, look + '_maps.glb'))).getRoot().listMaterials();
   const mesh = doc.createMesh(look);
   // Start with LOD0. Godot creates its own distance LODs at import.

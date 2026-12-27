@@ -171,7 +171,7 @@ var _kneel := 0.0
 
 func _init(model: Node3D, actor: Dictionary, clips: Dictionary) -> void:
 	body = model
-	preload("res://enemies/clothing.gd").apply(model, actor.cloth, data().weave)
+	preload("res://enemies/clothing.gd").apply(model, data().weave)
 	skeleton = body.find_child("Skeleton3D", true, false)
 	var animations: AnimationPlayer = body.find_child("AnimationPlayer", true, false)
 	if animations:

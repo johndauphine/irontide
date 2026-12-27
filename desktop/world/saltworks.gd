@@ -17,7 +17,7 @@ var _materials: Dictionary = {}
 var _images: Dictionary = {}
 var _maps: Dictionary = {}
 var _texture_info: Dictionary
-var _reduced: bool
+var _map_detail := MAPS_WEB
 var _sky := ShaderMaterial.new()
 var _env := Environment.new()
 var _hdr := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -38,6 +38,7 @@ var _eye := Vector3.INF
 var _quality := 1
 var _live := preload("res://world/live_light.gd").new()
 var _lit_from := Vector3.INF
+enum { MAPS_HALF, MAPS_WEB, MAPS_SHARP }
 const MIRROR_LIGHT := 1 << 17
 static var _dressed := {}
 
@@ -48,7 +49,7 @@ func build(dusk: bool, quality: int) -> void:
 	add_child(_night)
 	_night.name = "NightFittings"
 	_texture_info = index.textures
-	_load_maps(file, quality == 0)
+	_load_maps(file, _wanted_maps(quality))
 	for key in index.images:
 		var image := Image.new()
 		var error := image.load_webp_from_buffer(_bytes(file, index.images[key]))
@@ -90,10 +91,26 @@ static func _bytes(file: FileAccess, span: Array) -> PackedByteArray:
 
 # The Performance preset skips mip zero in the file, before any CPU copy or
 # GPU upload. A live preset switch restores the full chain from disk.
-func _load_maps(file: FileAccess, reduced: bool) -> void:
-	_reduced = reduced
+# High and Ultra take surfaces and props from the sharper pack of
+# tools/sharpen.gd, where there is one.
+func _load_maps(file: FileAccess, detail: int) -> void:
+	_map_detail = detail
+	var sharp := {}
+	var pack: FileAccess
+	if detail == MAPS_SHARP:
+		sharp = JSON.parse_string(FileAccess.get_file_as_string(DATA + "sharp.json"))
+		pack = FileAccess.open(DATA + "sharp.bin", FileAccess.READ)
 	for key in _texture_info:
-		_maps[key] = _texture_array(file, _texture_info[key], reduced)
+		if sharp.has(key):
+			_maps[key] = _texture_array(pack, sharp[key], false)
+		else:
+			_maps[key] = _texture_array(file, _texture_info[key], detail == MAPS_HALF)
+
+func _wanted_maps(quality: int) -> int:
+	if quality == 0:
+		return MAPS_HALF
+	var sharp := _hdr and quality >= 2 and not OS.get_cmdline_user_args().has("--web-textures")
+	return MAPS_SHARP if sharp and FileAccess.file_exists(DATA + "sharp.bin") and FileAccess.file_exists(DATA + "sharp.json") else MAPS_WEB
 
 static func _texture_array(file: FileAccess, info: Dictionary, reduced: bool) -> Texture2DArray:
 	var layers: Array[Image] = []
@@ -352,9 +369,9 @@ func _build_contacts(contacts: Array) -> MultiMesh:
 	return stamps
 
 func set_quality(quality: int) -> void:
-	if _reduced != (quality == 0):
+	if _map_detail != _wanted_maps(quality):
 		var file := FileAccess.open(DATA + "world.bin", FileAccess.READ)
-		_load_maps(file, quality == 0)
+		_load_maps(file, _wanted_maps(quality))
 		file.close()
 		_bind_maps()
 	_air.set_quality(quality)
