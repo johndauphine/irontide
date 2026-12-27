@@ -68,6 +68,7 @@ try {
     if ($Template -ne "$PSScriptRoot\.tools\windows_release_arm64.exe") {
         Copy-Item -LiteralPath $Template -Destination '.tools\windows_release_arm64.exe'
     }
+    $sharpPack = @('data\world\sharp.bin', 'data\world\sharp.json')
     if (-not $SkipBake) {
         if (-not (Test-Path -LiteralPath '..\node_modules\three')) {
             throw 'Run npm ci from the repository root first.'
@@ -75,6 +76,8 @@ try {
         if (-not (Test-Path -LiteralPath '.tools\node_modules\playwright-core\index.mjs')) {
             throw 'Install playwright-core in desktop/.tools as described in desktop/README.md. It is used to bake the web artwork.'
         }
+        # A pack of sharper textures fits only the level it was made from, so it must not outlive that level.
+        Remove-Item -LiteralPath $sharpPack -ErrorAction SilentlyContinue
         foreach ($step in @('game','interface','world','lighting','effects','surfaces','enemies','weapons','operator','textures','details','air')) {
             Invoke-IrontideCommand $Node @("tools/$step.mjs")
         }
@@ -88,10 +91,12 @@ try {
     Invoke-IrontideCommand $Godot ($baseArgs + @('--import'))
     if (Test-Path -LiteralPath '.tools\originals') {
         # Sharper textures for High and Ultra. tools/originals.mjs fetches their sources.
-        if (-not $SkipBake) { Invoke-IrontideCommand $Godot ($baseArgs + @('--script','res://tools/sharpen.gd')) }
+        # -SkipBake keeps a finished pack, but makes one that is missing or was interrupted.
+        if (@($sharpPack | Where-Object { Test-Path -LiteralPath $_ }).Count -lt $sharpPack.Count) {
+            Invoke-IrontideCommand $Godot ($baseArgs + @('--script','res://tools/sharpen.gd'))
+        }
     } else {
-        # A pack from an older bake may no longer fit the level.
-        Remove-Item -LiteralPath 'data\world\sharp.bin','data\world\sharp.json' -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $sharpPack -ErrorAction SilentlyContinue
     }
     if ($Check) {
         foreach ($test in @('world/check.gd','tools/check-air.gd','enemies/check.gd','enemies/deaths.gd','weapons/test.gd','weapons/test_props.gd','weapons/parity.gd','tools/check-camera.gd','tools/check-gamepad.gd','operator/check.gd','operator/presentation.gd')) {

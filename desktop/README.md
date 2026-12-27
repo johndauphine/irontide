@@ -52,7 +52,7 @@ npm install --prefix desktop/.tools --ignore-scripts --no-audit --no-fund playwr
 ./desktop/Build.ps1 -Check -Godot 'C:\tools\Godot_v4.8-stable_windows_arm64_console.exe' -Template 'C:\tools\templates\windows_release_arm64.exe'
 ```
 
-For the sharper textures of High and Ultra, run `node desktop/tools/originals.mjs` once before building. It fetches about 1.5 GB of CC0 originals from Poly Haven, the library the browser's textures came from, into `desktop/.tools/originals`. The build then packs them with `tools/sharpen.gd`. Without them the game uses the browser's textures on every preset.
+For the sharper textures of High and Ultra, run `node desktop/tools/originals.mjs` once before building. It fetches about 1.5 GB of CC0 originals from Poly Haven, the library the browser's textures came from, into `desktop/.tools/originals`. The build then packs them with `tools/sharpen.gd`. A `-SkipBake` build packs them only if there is no pack yet. Without the originals the game uses the browser's textures on every preset.
 
 The optional `-Node` switch selects a portable Node executable. The build reads shared mission, tuning, weapon, AI and art sources. It creates a private Vite reference under `desktop/.tools`, decodes Saltworks, adapts the web material shader blocks and samples the actual animation and physics code. Repeat the bake after changing browser sources. The generated data, captures, build folders and tools cache stay out of Git and the web distribution. Open `desktop/project.godot` in Godot after the first bake.
 
@@ -77,7 +77,7 @@ Open `desktop/captures/paired/Compare.html` and `desktop/captures/death/Rifleman
 
 The build checks also run a combat regression. To repeat it in the exported game, run `./desktop/build/Irontide.exe --fixed-fps 60 -- --combat` from the repository root. It exercises 24 live carbine kills spaced far enough apart for bodies to expire. It verifies kill credit and cleanup without saving settings or scores.
 
-`Irontide.exe --resolution 1600x900 --fixed-fps 60 -- --look` photographs every menu page, the display in a fight and nine places into `desktop/captures/look`. Add `pages`, `play` or `places` for one set.
+`Irontide.exe --resolution 1600x900 --fixed-fps 60 -- --look` photographs every menu page, the display in a fight and nine places into `desktop/captures/look`. Add `pages`, `play` or `places` for one set, or `soldiers` for close views of each kind of soldier.
 
 `./desktop/Play.cmd --capture` records afternoon and dusk stills. Run `./desktop/build/Irontide.exe --resolution 1440x810 --disable-vsync --log-file desktop/captures/benchmark.log -- --benchmark` for short uncapped runs. Each pass warms up for 80 frames and times 360. Benchmarks keep the resolution fixed. Add `--adapt` to let it follow the load as in play. `--ultra` measures that preset only, and `--dusk` measures at dusk. Three passes use a fixed five-soldier scene, followed by Medium and High with active AI. The camera stays at the yard spawn.
 

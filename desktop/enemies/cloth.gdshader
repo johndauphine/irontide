@@ -41,7 +41,8 @@ void fragment() {
 	float tone = 0.0;
 	vec3 lean = threads(NORMAL, VERTEX, bind.zy * SQUARES, side.x, tone)
 		+ threads(NORMAL, VERTEX, bind.xz * SQUARES, side.y, tone)
-		+ threads(NORMAL, VERTEX, bind.xy * SQUARES, side.z, tone);	float cloth = smoothstep(0.76, 0.84, packed.g);
+		+ threads(NORMAL, VERTEX, bind.xy * SQUARES, side.z, tone);
+	float cloth = smoothstep(0.76, 0.84, packed.g);
 	vec3 albedo = texture(paint, UV).rgb;
 	// Baked vertex occlusion is linear in Three. Compatibility multiplies
 	// colours in display space, so convert it prior to modulation.

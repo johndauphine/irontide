@@ -63,6 +63,10 @@ func _init() -> void:
 		printerr("Run tools/originals.mjs first: ", _originals, " is missing.")
 		quit(1)
 		return
+	# Drop the old pack first. If this run fails, the game falls back to the browser's textures.
+	for old in ["sharp.json", "sharp.bin"]:
+		if FileAccess.file_exists(WORLD + old):
+			DirAccess.remove_absolute(WORLD + old)
 	var index: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(WORLD + "world.json"))
 	_info = index.textures
 	_layers = index.layers
