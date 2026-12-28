@@ -1,9 +1,9 @@
 extends RefCounted
-## Trial: real lamps at dusk for the desktop's Ultra preset. Start the game with `-- --live-light`.
+## Real lamps at dusk for the desktop's Ultra preset. Start the game with `-- --no-live-light` to compare without them.
 ##
-## Without it, the light of the lamps is a coarse volume copied from the browser (day_lamps in
+## Without them, the light of the lamps is a coarse volume copied from the browser (day_lamps in
 ## daylight.gdshaderinc). That volume shines through walls, casts no shadows and makes no highlights.
-## With it, the fixtures near the camera are real lights, and the nearest ones cast shadows.
+## With them, the fixtures near the camera are real lights, and the nearest ones cast shadows.
 ## The afternoon, the other presets and the Compatibility renderer are unchanged.
 ##
 ## Tried and left out, because each looked worse than the baked light it replaced or added to:
@@ -27,7 +27,7 @@ func setup(lamps: Array[OmniLight3D]) -> void:
 
 ## Follow the preset and return whether the lamps are lit. Any preset but Ultra restores the volume.
 func apply(ultra: bool) -> bool:
-	_active = ultra and "--live-light" in OS.get_cmdline_user_args()
+	_active = ultra and "--no-live-light" not in OS.get_cmdline_user_args()
 	RenderingServer.global_shader_parameter_set("day_lamp_fill", FILL if _active else 1.0)
 	return _active
 
